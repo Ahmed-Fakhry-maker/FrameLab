@@ -106,7 +106,12 @@ try {
   };
   const until = async (expression, label) => {
     for (let i = 0; i < 100; i++) {
-      if (await evaluate(expression)) return;
+      try {
+        if (await evaluate(expression)) return;
+      } catch (error) {
+        // Chromium can replace the execution context between reload and polling.
+        if (!/Inspected target navigated or closed|Execution context was destroyed|Cannot find context/.test(error.message)) throw error;
+      }
       await sleep(120);
     }
     throw new Error(`Not ready: ${label}`);
@@ -201,6 +206,88 @@ try {
   );
   assert.equal(await count(), 8);
   pass("Starter poster loads with eight editable layers");
+  const hover = async (selector) => {
+    const point = await evaluate(`(() => {
+      const el = document.querySelector(${JSON.stringify(selector)});
+      el.scrollIntoView({block: 'center'});
+      const r = el.getBoundingClientRect();
+      return {x: r.x + r.width / 2, y: r.y + r.height / 2};
+    })()`);
+    const reachable = await evaluate(`(() => {
+      const el = document.querySelector(${JSON.stringify(selector)});
+      return {hit: document.elementFromPoint(${point.x}, ${point.y})?.outerHTML.slice(0, 250), inert: !!el.closest('[inert]'), panel: document.querySelector('#assets-panel').className};
+    })()`);
+    assert.equal(reachable.inert, false, JSON.stringify(reachable));
+    await S("Input.dispatchMouseEvent", {type: "mouseMoved", ...point});
+    await until(`!!document.querySelector('[role="tooltip"]')`, `hover description ${selector} at ${JSON.stringify(point)}`);
+    await sleep(50);
+  };
+  const checkTooltip = async (text) => {
+    const state = await evaluate(`(() => {
+      const el = document.querySelector('[role="tooltip"]');
+      const r = el.getBoundingClientRect();
+      const style = getComputedStyle(el);
+      return {
+        text: el.textContent,
+        portal: el.parentElement === document.body,
+        visible: style.visibility === 'visible',
+        inside: r.left >= 8 && r.right <= innerWidth - 8 && r.top >= 8 && r.bottom <= innerHeight - 8,
+        unclipped: el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight,
+        onTop: document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === el,
+      };
+    })()`);
+    assert.equal(state.text, text);
+    for (const key of ['portal', 'visible', 'inside', 'unclipped', 'onTop'])
+      assert.equal(state[key], true, `${key}: ${JSON.stringify(state)}`);
+  };
+  for (const [width, height] of [[1440, 900], [1024, 768], [390, 844], [320, 568]]) {
+    await S("Emulation.setDeviceMetricsOverride", {
+      width, height, deviceScaleFactor: 1, mobile: false,
+    });
+    await sleep(180);
+    await click('[aria-label="Shapes"]');
+    await evaluate(`[...document.querySelectorAll('.asset-categories button')].find(el => el.textContent === 'Icons').click()`);
+    await sleep(180);
+    for (const theme of ['light', 'dark']) {
+      await evaluate(`document.documentElement.dataset.theme = '${theme}'`);
+      for (const name of ['lightning', 'check', 'arrow left']) {
+        const selector = `[aria-label="Add ${name} icon"]`;
+        await hover(selector);
+        await checkTooltip(`Add ${name} icon`);
+        // Moving onto the description keeps it available for reading.
+        const point = await evaluate(`(() => {
+          const r = document.querySelector('[role="tooltip"]').getBoundingClientRect();
+          return {x: r.x + r.width / 2, y: r.y + r.height / 2};
+        })()`);
+        await S("Input.dispatchMouseEvent", {type: 'mouseMoved', ...point});
+        await sleep(180);
+        await checkTooltip(`Add ${name} icon`);
+        if (name === 'check') {
+          const {data} = await S('Page.captureScreenshot', {format: 'png'});
+          fs.writeFileSync(path.join(responsiveShots, `tooltip-${theme}-${width}.png`), Buffer.from(data, 'base64'));
+        }
+        await key('Escape');
+        assert.equal(await evaluate(`!!document.querySelector('[role="tooltip"]')`), false);
+      }
+    }
+    // Put keyboard focus on the item and reveal its description without a mouse.
+    await S('Input.dispatchMouseEvent', {type: 'mouseMoved', x: width - 2, y: 2});
+    await evaluate(`document.querySelector('[aria-label="Add arrow right icon"]').focus()`);
+    await key('Tab', 8);
+    await key('Tab');
+    await until(`!!document.querySelector('[role="tooltip"]')`, 'keyboard description');
+    await checkTooltip('Add arrow right icon');
+    assert.equal(await evaluate(`document.activeElement.getAttribute('aria-describedby') === document.querySelector('[role="tooltip"]').id`), true);
+    await key('Escape');
+    await evaluate(`document.activeElement.blur()`);
+    await hover('[aria-label="Add shield icon"]');
+    await evaluate(`document.querySelector('.asset-scroll').dispatchEvent(new Event('scroll'))`);
+    assert.equal(await evaluate(`!!document.querySelector('[role="tooltip"]')`), false);
+    if (width < 900) await click('[aria-label="Close assets and layers"]');
+    pass(`Hover descriptions escape clipping, stay readable, and support keyboard at ${width}px in both themes`);
+  }
+  await S('Emulation.setDeviceMetricsOverride', {width: 1440, height: 900, deviceScaleFactor: 1, mobile: false});
+  await reload();
   if (process.env.FEATURE_ONLY !== "1") {
   const artworkBeforeTheme = JSON.stringify((await project()).pages);
   await S("Emulation.setEmulatedMedia", {
@@ -495,6 +582,10 @@ try {
           `document.querySelector('#assets-panel').contains(document.activeElement)`,
         ),
       );
+      if (await evaluate(`!!document.querySelector('[role="tooltip"]')`)) {
+        await key("Escape");
+        assert.equal(await evaluate(`document.querySelector('#assets-panel').getAttribute('role')`), "dialog");
+      }
       await key("Escape");
       assert.equal(
         await evaluate(`document.activeElement.getAttribute('aria-label')`),

@@ -73,6 +73,7 @@ import { useTheme } from "./useTheme";
 import { ArtboardCanvas } from "./ArtboardCanvas";
 import { iconLibrary, makeIcon } from "./icons";
 import { dropPoint } from "./geometry";
+import { TooltipButton } from "./TooltipButton";
 import "./App.css";
 
 type Tool = "select" | "hand" | "text" | "shapes" | "images" | "templates";
@@ -133,7 +134,7 @@ function IconButton({
   controls?: string;
 }) {
   return (
-    <button
+    <TooltipButton
       className={`icon-button ${active ? "active" : ""} ${className}`}
       title={label}
       aria-label={label}
@@ -144,7 +145,7 @@ function IconButton({
       disabled={disabled}
     >
       <Icon size={17} />
-    </button>
+    </TooltipButton>
   );
 }
 function Flower({ size = 24 }: { size?: number }) {
@@ -906,14 +907,14 @@ function App() {
           </span>
         </button>
         <div className="header-divider" />
-        <button
+        <TooltipButton
           className="back-button"
           onClick={() => setModal("projects")}
           title="Back to projects"
           aria-label="Back to projects"
         >
           <ArrowLeft size={16} />
-        </button>
+        </TooltipButton>
         <div className="project-title">
           <input
             aria-label="Project name"
@@ -958,7 +959,7 @@ function App() {
           />
         </div>
         <div className="header-actions">
-          <button
+          <TooltipButton
             className="avatar"
             onClick={() =>
               notify(
@@ -968,7 +969,7 @@ function App() {
             title="Your workspace"
           >
             JD
-          </button>
+          </TooltipButton>
           <button
             className="outline-button preview-button"
             aria-label="Preview design"
@@ -1060,7 +1061,7 @@ function App() {
                 },
               ] as const
             ).map((item) => (
-              <button
+              <TooltipButton
                 key={item.id}
                 className={`rail-item ${tool === item.id ? "selected" : ""}`}
                 title={`${item.label}${item.key ? ` (${item.key})` : ""}`}
@@ -1080,7 +1081,7 @@ function App() {
               >
                 <item.icon size={21} />
                 <span>{item.label}</span>
-              </button>
+              </TooltipButton>
             ))}
           </div>
           <div className="rail-bottom">
@@ -1316,7 +1317,7 @@ function App() {
                         </div>
                         <div className="shape-grid">
                           {filteredShapes.map(([kind, label]) => (
-                            <button
+                            <TooltipButton
                               key={kind}
                               title={`Add ${label.toLowerCase()}`}
                               aria-label={`Add ${label.toLowerCase()}`}
@@ -1327,7 +1328,7 @@ function App() {
                               onClick={() => add(kind)}
                             >
                               <span className={`shape shape-${kind}`} />
-                            </button>
+                            </TooltipButton>
                           ))}
                         </div>
                         {!filteredShapes.length && (
@@ -1347,10 +1348,10 @@ function App() {
                         </label>
                         <div className="icon-grid">
                           {filteredIcons.map(({ id, name, icon: Icon }) =>
-                            <button key={id} title={`Add ${name.toLowerCase()} icon`} aria-label={`Add ${name.toLowerCase()} icon`}
+                            <TooltipButton key={id} title={`Add ${name.toLowerCase()} icon`} aria-label={`Add ${name.toLowerCase()} icon`}
                               draggable onDragStart={(e) => e.dataTransfer.setData("icon", id)} onClick={() => void addIcon(id)}>
                               <Icon size={25} strokeWidth={1.5} /><span>{name}</span>
-                            </button>)}
+                            </TooltipButton>)}
                         </div>
                         {!filteredIcons.length &&
                           <p className="panel-note">No matching icons. Try another search or category.</p>}
@@ -1395,7 +1396,7 @@ function App() {
                           </button>
                         </div>
                         <div className="photo-grid">
-                          <button
+                          <TooltipButton
                             title="Add botanical photograph"
                             onClick={() =>
                               void addImage("/images/botanical.jpg")
@@ -1412,8 +1413,8 @@ function App() {
                               src="/images/botanical.jpg"
                               alt="Fresh green rubber plant leaves"
                             />
-                          </button>
-                          <button
+                          </TooltipButton>
+                          <TooltipButton
                             title="Add gardening photograph"
                             draggable onDragStart={(e) => e.dataTransfer.setData("image", "/images/garden.jpg")}
                             onClick={() => void addImage("/images/garden.jpg")}
@@ -1423,7 +1424,7 @@ function App() {
                               src="/images/garden.jpg"
                               alt="Garden tools and fresh potting soil"
                             />
-                          </button>
+                          </TooltipButton>
                         </div>
                         <button
                           className="upload-button"
@@ -1442,7 +1443,7 @@ function App() {
                         </div>
                         <div className="palette-grid">
                           {palette.map((color) => (
-                            <button
+                            <TooltipButton
                               key={color}
                               style={{ background: color }}
                               title={`Use ${color}`}
@@ -1546,7 +1547,7 @@ function App() {
               />
             </div>
             <div className="toolbar-group">
-              <button
+              <TooltipButton
                 className={`snapping-button ${snap ? "enabled" : ""}`}
                 onClick={() => setSnap(!snap)}
                 title="Toggle snapping"
@@ -1555,7 +1556,7 @@ function App() {
               >
                 <span className="status-dot" />
                 <span>{snap ? "Snapping on" : "Snapping off"}</span>
-              </button>
+              </TooltipButton>
               <IconButton
                 icon={Settings2}
                 label="Open properties"
@@ -1732,13 +1733,13 @@ function App() {
                 label="Zoom out"
                 onClick={() => changeZoom(zoom - 0.1)}
               />
-              <button
+              <TooltipButton
                 className="zoom-value"
                 onClick={() => changeZoom(1)}
                 title="Reset to 100%"
               >
                 {Math.round(zoom * 100)}%<ChevronDown size={11} />
-              </button>
+              </TooltipButton>
               <IconButton
                 className="tooltip-up"
                 icon={Plus}
@@ -1788,14 +1789,14 @@ function App() {
                   </div>
                 </button>
               ))}
-              <button
+              <TooltipButton
                 className="add-artboard"
                 onClick={newPage}
                 title="Add artboard"
                 aria-label="Add artboard"
               >
                 <Plus size={17} />
-              </button>
+              </TooltipButton>
             </div>
             <IconButton
               className="tooltip-up"
@@ -2206,7 +2207,7 @@ function App() {
                   </div>
                   <div className="recent-swatches">
                     {palette.slice(0, 6).map((color) => (
-                      <button
+                      <TooltipButton
                         key={color}
                         title={`Apply ${color}`}
                         aria-label={`Apply color ${color}`}

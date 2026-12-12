@@ -166,35 +166,24 @@ select {
 svg {
   stroke-width: 1.65;
 }
-button[title] {
-  position: relative;
-}
-button[title]:hover:after {
-  content: attr(title);
-  position: absolute;
-  top: calc(100% + 9px);
-  left: 50%;
-  transform: translateX(-50%);
+.tooltip {
+  position: fixed;
+  visibility: hidden;
+  width: max-content;
+  max-width: min(280px, calc(100vw - 16px));
+  max-height: calc(100dvh - 16px);
+  overflow: auto;
   background: var(--rail);
-  color: white;
-  padding: 6px 9px;
+  color: #ffffff;
+  padding: 8px 10px;
   border-radius: 5px;
-  white-space: nowrap;
-  font-size: 10px;
-  font-weight: 450;
-  z-index: 100;
-  pointer-events: none;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  line-height: 1.5;
+  font-weight: 500;
+  z-index: 300;
   box-shadow: var(--shadow-small);
-}
-@media (hover: none) {
-  button[title]:hover:after {
-    display: none;
-  }
-}
-button.theme-toggle[title]:hover:after {
-  left: auto;
-  right: 0;
-  transform: none;
 }
 @media (prefers-reduced-motion: reduce) {
   *,
@@ -204,8 +193,4 @@ button.theme-toggle[title]:hover:after {
     transition: none !important;
     scroll-behavior: auto !important;
   }
-}
-button.tooltip-up[title]:hover:after {
-  top: auto;
-  bottom: calc(100% + 8px);
 }
