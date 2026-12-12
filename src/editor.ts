@@ -1,0 +1,220 @@
+import {
+  Canvas,
+  Rect,
+  Circle,
+  Textbox,
+  FabricImage,
+  FabricObject,
+  Line,
+  Path,
+  Polygon,
+} from "fabric";
+FabricObject.customProperties = ["id", "layerName"];
+Object.assign(FabricObject.ownDefaults, { originX: "left", originY: "top" });
+export type DesignObject = FabricObject & { id?: string; layerName?: string };
+export const palette = [
+  "#234b37",
+  "#7d9471",
+  "#b9c6aa",
+  "#e5e6d6",
+  "#f6f3e9",
+  "#d5bda0",
+  "#c77b59",
+  "#272b28",
+];
+export function named<T extends FabricObject>(object: T, name: string): T {
+  Object.assign(object, {
+    id: crypto.randomUUID(),
+    layerName: name,
+    cornerColor: "#ffffff",
+    cornerStrokeColor: "#43745b",
+    borderColor: "#43745b",
+    cornerSize: 8,
+    transparentCorners: false,
+    borderScaleFactor: 1.4,
+    padding: 2,
+  });
+  return object;
+}
+export async function loadDesignImage(url: string) {
+  let source = url;
+  if (!url.startsWith("data:")) {
+    const response = await fetch(url);
+    if (!response.ok) throw new Error("Image could not be loaded");
+    const blob = await response.blob();
+    source = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(blob);
+    });
+  }
+  return FabricImage.fromURL(source);
+}
+export function exportSVG(canvas: Canvas): string {
+  let svg = canvas.toSVG();
+  const applyBlend = (objects: FabricObject[]) => {
+    for (const object of objects) {
+      const id = (object as DesignObject).id;
+      if (id && object.globalCompositeOperation === "multiply") {
+        svg = svg.replace(
+          `id="${id}"`,
+          `id="${id}" style="mix-blend-mode:multiply"`,
+        );
+      }
+      if ("getObjects" in object && typeof object.getObjects === "function")
+        applyBlend(object.getObjects());
+    }
+  };
+  applyBlend(canvas.getObjects());
+  return svg;
+}
+export async function seedCanvas(canvas: Canvas) {
+  canvas.backgroundColor = "#f6f3e9";
+  const image = await loadDesignImage("/images/botanical.jpg");
+  image.set({
+    left: 0,
+    top: 242,
+    scaleX: 540 / image.width,
+    scaleY: 540 / image.width,
+    globalCompositeOperation: "multiply",
+  });
+  canvas.add(named(image, "Botanical photograph"));
+  canvas.add(
+    named(
+      new Rect({ left: 0, top: 0, width: 540, height: 288, fill: "#f6f3e9" }),
+      "Cream background",
+    ),
+  );
+  canvas.add(
+    named(
+      new Textbox("THE BOTANICAL EDIT", {
+        left: 42,
+        top: 39,
+        width: 420,
+        fontFamily: "Arial",
+        fontSize: 11,
+        charSpacing: 220,
+        fill: "#35503a",
+      }),
+      "Edition label",
+    ),
+  );
+  canvas.add(
+    named(
+      new Textbox("Let good\nthings grow.", {
+        left: 38,
+        top: 87,
+        width: 470,
+        fontFamily: "Georgia",
+        fontSize: 80,
+        lineHeight: 0.99,
+        charSpacing: -45,
+        fill: "#294836",
+      }),
+      "Let good things grow.",
+    ),
+  );
+  canvas.add(
+    named(
+      new Textbox("A little care. A lot of possibility.", {
+        left: 43,
+        top: 275,
+        width: 450,
+        fontFamily: "Arial",
+        fontSize: 14,
+        fill: "#35503a",
+      }),
+      "Supporting text",
+    ),
+  );
+  canvas.add(
+    named(
+      new Rect({ left: 0, top: 647, width: 540, height: 53, fill: "#294836" }),
+      "Forest green footer",
+    ),
+  );
+  canvas.add(
+    named(
+      new Textbox("ROOTED IN THE EVERYDAY", {
+        left: 30,
+        top: 668,
+        width: 365,
+        fontFamily: "Arial",
+        fontSize: 9,
+        charSpacing: 170,
+        fill: "#f6f3e9",
+      }),
+      "Footer text",
+    ),
+  );
+  canvas.add(
+    named(
+      new Textbox("EST. 2024", {
+        left: 428,
+        top: 668,
+        width: 90,
+        fontFamily: "Arial",
+        fontSize: 9,
+        charSpacing: 100,
+        fill: "#f6f3e9",
+      }),
+      "Established",
+    ),
+  );
+  canvas.discardActiveObject();
+  canvas.renderAll();
+}
+export function makeElement(kind: string, color = "#7d9471"): FabricObject {
+  const base = { left: 180, top: 240, fill: color };
+  if (kind === "circle")
+    return named(new Circle({ ...base, radius: 65 }), "Circle");
+  if (kind === "triangle")
+    return named(
+      new Polygon(
+        [
+          { x: 65, y: 0 },
+          { x: 130, y: 120 },
+          { x: 0, y: 120 },
+        ],
+        base,
+      ),
+      "Triangle",
+    );
+  if (kind === "line")
+    return named(
+      new Line([0, 0, 180, 0], { ...base, stroke: color, strokeWidth: 3 }),
+      "Line",
+    );
+  if (kind === "star") {
+    const points = Array.from({ length: 16 }, (_, i) => {
+      const a = (i * Math.PI) / 8 - Math.PI / 2;
+      const r = i % 2 ? 35 : 65;
+      return { x: 65 + Math.cos(a) * r, y: 65 + Math.sin(a) * r };
+    });
+    return named(new Polygon(points, base), "Starburst");
+  }
+  if (kind === "heart")
+    return named(
+      new Path(
+        "M 50 90 C 0 55 0 0 28 5 C 45 5 50 20 50 20 C 50 20 60 0 78 5 C 110 10 100 60 50 90 Z",
+        base,
+      ),
+      "Heart",
+    );
+  if (kind === "arch")
+    return named(
+      new Path("M 0 160 L 0 65 A 65 65 0 0 1 130 65 L 130 160 Z", base),
+      "Arch",
+    );
+  return named(
+    new Rect({
+      ...base,
+      width: 140,
+      height: 110,
+      rx: kind === "rounded" ? 22 : 0,
+      ry: kind === "rounded" ? 22 : 0,
+    }),
+    kind === "rounded" ? "Rounded rectangle" : "Rectangle",
+  );
+}

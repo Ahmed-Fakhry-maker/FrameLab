@@ -1,0 +1,229 @@
+GATE: OPEN 44 (rounds used up)
+
+The editor implementation passes its production build, TypeScript checks, Oxlint, and 41 browser integration checks. The separate website design audit remains open; its individual findings are recorded below rather than reported as a pass.
+
+## Functional verification
+
+`npm run test:browser` uses a fresh Chromium profile and a separate download directory for every run. The latest run checked the current combined source, including the responsive-panel changes.
+
+1. Starter poster contains eight editable layers.
+2. Add a shape.
+3. Undo and redo.
+4. Duplicate a selection.
+5. Change a layer's fill.
+6. Group and ungroup layers.
+7. Add editable text and inspect its font settings.
+8. Add an artboard and undo to an empty canvas.
+9. Reload and restore a blank artboard.
+10. Switch artboards while preserving content.
+11. Open the full-design preview.
+12. Download a PNG with the expected 1080 × 1400 dimensions at 2×.
+13. Download an SVG with embedded image data and the photograph's blend styling.
+14. Download a valid PDF.
+15. Download a complete project file.
+16. Import the file and restore its layers.
+17. Hide and show a layer.
+18. Reject an unsupported layer type without replacing the current project.
+19. Create an editable artboard from a template.
+20. Open the mobile asset panel without overflowing the document.
+21. Complete the flow without uncaught browser errors.
+
+The expanded suite also passed 16 viewport cases (320 × 568 through 1920 × 1080, including phone landscape), touch asset insertion and drawer closing, two-finger pinch zoom without modifying artwork, touch panning and fit reset, and reduced-motion behavior. These add 20 checks to the core flow, for 41 total.
+
+## Visual direction and checks
+
+This is a software application: cream and sage surfaces, a forest-green accent, DM Sans interface typography, and Georgia in the sample artwork. The first screen is the working editor. There is no marketing hero, scroll-driven animation, or promotional section sequence. The botanical poster and avatar are demo content, not claims about a real business or user.
+
+Desktop and phone screenshots were inspected, along with 1024 × 768, 820 × 1180, and 768 × 1024 views. Additional screenshots verify the combined responsive implementation. Browser profiles and captures are local, ignored files in `.taste-skill`.
+
+The website design skill's third and final audit recorded 44 open findings with no waivers. Many concern marketing-page conventions (hero sections, a single `.wrap`, calls to action, section heights, and a limited number of button variants). Other findings concern visible labels on compact editor controls, clipped ruler labels, and a shader identifier inside Fabric's vendor code. This audit ran before the final responsive-panel consolidation; it is retained as an audit record and is not a claim of full accessibility or design-audit compliance.
+
+The standalone production-load check, recorded before the last responsive consolidation, completed with zero failures and seven warnings across desktop and phone. Warnings covered the graphics-library JavaScript size, image dimensions/thumbnails, and one desktop first-paint measurement. This was a single local CPU-rendered run, not a field-performance benchmark. No broken requests were observed in the completed run.
+
+The two local demo photos are credited in the README. Custom artwork can be supplied through image upload; no external image service is required to open a saved project. The DM Sans web font has a system-font fallback.
+
+## Practical limits
+
+- Project storage is local to this browser. There is no cloud account or collaboration service.
+- Large image-heavy projects can exceed browser storage; use downloadable `.framelab` files. Storage failures are reflected in the save indicator.
+- Undo history is capped at 60 snapshots and resets after reload.
+- PDF export contains a raster rendering of the active artboard. SVG preserves vector shapes and text.
+- Export targets the active artboard; the project file contains all artboards.
+
+## Recorded open design-audit findings
+
+1. **shader-lint** (1440 px): a shader uses "sample" as a name (line 19: vec4 sample = texture2D(uTexture, vTexCoord + uDelta * percent);): GLSL ES reserves it, so a strict GPU rejects the whole shader and the picture stays empty
+
+   Target: `deps/fabric.js "sample"`
+
+2. **hero-fill** (1440 px): the next section shows on the first screen: it starts at 818px on a 900px screen (the hero ends at 818px)
+
+   Target: `div.app-shell > div.editor-body > main.main-editor > div.artboard-bar "Artboards 1 Botanical poster 01"`
+
+3. **flush** (1440, 390 px): its last line sits 0px above the lower edge of div.workspace, where the ground changes to div.artboard-bar
+
+   Target: `div.editor-body > main.main-editor > div.workspace > div.ruler-vertical "0 100 200 300 400 500 600 700 800 900 10"`
+
+4. **overlap-text** (1440 px): lies over the text "1100" (div.ruler-horizontal > span:nth-of-type(12))
+
+   Target: `div#root > div.app-shell > div.editor-body > aside.properties-panel "Design Arrange Artboard W H ° Custom siz"`
+
+5. **button-styles** (1440, 390 px): 5 button styles on one screen: soft, outline #e1e5db ("Preview"); soft, fill #edf2e5, outline #dfe7d4 ("All"); soft, fill #345b3f ("Export"); soft, fill #e6eddc ("Select"); soft, fill #f4f7ed, outline #90a477 ("Botanical poster 01"); the odd ones out: "Export", "Select", "Botanical poster 01"
+
+   Target: `(one screen)`
+
+6. **button-styles** (1440, 390 px): 5 button styles on the page: soft, outline #e1e5db x4 ("Preview"); soft, fill #345b3f x1 ("Export"); soft, fill #e6eddc x1 ("Select"); soft, fill #edf2e5, outline #dfe7d4 x3 ("All"); soft, fill #f4f7ed, outline #90a477 x1 ("Botanical poster 01")
+
+   Target: `(the page)`
+
+7. **button-styles** (1440 px): one button style (soft, fill #edf2e5, outline #dfe7d4) in 3 heights: 27, 33, 47px ("Add a heading H1" 47px, "All" 27px)
+
+   Target: `aside.asset-panel > div.asset-scroll > section.asset-section.text-section > button.text-asset.heading-asset "Add a heading H1"`
+
+8. **cta** (1440, 390 px): the hero has no button (the nav's does not count)
+
+   Target: `div.app-shell > div.editor-body > main.main-editor > div.workspace`
+
+9. **copy-headline** (1440 px): the page has no visible h1
+
+   Target: `(the page)`
+
+10. **copy-headings** (1440 px): "A few good words" names no product, part, place or section (2 headings like it; at most one brand line per page) (and 1 more like it: "A touch of nature")
+
+   Target: `div.asset-scroll > section.asset-section.text-section > div.section-heading > h2 "A few good words"`
+
+11. **off-grid** (1440 px): left edge at 200.5px, 5.5px off a common edge of its section at 195px (5 elements, like button:nth-of-type(3))
+
+   Target: `aside.asset-panel > div.panel-tabs > button:nth-of-type(2) > span "8"`
+
+12. **off-grid** (1440 px): left edge at 130px, 12px off a common edge of its section at 142px (3 elements, like button:nth-of-type(2))
+
+   Target: `div.editor-body > aside.asset-panel > div.asset-categories > button:nth-of-type(2) "Shapes"`
+
+13. **off-grid** (1440 px): left edge at 245.5px, 5.5px off a common edge of its section at 251px (3 elements, like button:nth-of-type(4))
+
+   Target: `div.editor-body > aside.asset-panel > div.asset-categories > button:nth-of-type(4) "Photos"`
+
+14. **off-grid** (1440 px): left edge at 138px, 4px off a common edge of its section at 142px (3 elements, like button:nth-of-type(3))
+
+   Target: `div.editor-body > aside.asset-panel > div.asset-footer > span:nth-of-type(2) "A little space for your next big idea."`
+
+15. **field-label** (1440 px): a input[type=text] without a label you can see: only an aria-label names it
+
+   Target: `div.app-shell > header.app-header > div.project-title:nth-of-type(2) > input`
+
+16. **field-label** (1440 px): a input[type=text] without a label you can see: only a placeholder ("Search your inspiration") names it
+
+   Target: `div.editor-body > aside.asset-panel:nth-of-type(1) > div.asset-search:nth-of-type(2) > input`
+
+17. **field-label** (1440 px): a input[type=text] without a label you can see: only an aria-label names it
+
+   Target: `aside.properties-panel:nth-of-type(2) > div.properties-scroll:nth-of-type(2) > div.properties-section.object-properties:nth-of-type(1) > input.name-input`
+
+18. **field-label** (1440 px): a input[type=color] without a label you can see: only an aria-label names it
+
+   Target: `div.properties-scroll:nth-of-type(2) > div.properties-section:nth-of-type(2) > div.color-field:nth-of-type(2) > input`
+
+19. **field-label** (1440 px): a input[type=range] without a label you can see: only an aria-label names it
+
+   Target: `aside.properties-panel:nth-of-type(2) > div.properties-scroll:nth-of-type(2) > div.properties-section:nth-of-type(3) > input.opacity-slider`
+
+20. **field-label** (1440 px): a select[type=select-one] without a label you can see: only an aria-label names it
+
+   Target: `div.properties-scroll:nth-of-type(2) > div.properties-section.export-section:nth-of-type(4) > div.export-settings:nth-of-type(2) > select:nth-of-type(1)`
+
+21. **focus-hidden** (1440 px): Tab stop 8, "Select" is wholly under vite-error-overlay: a keyboard user cannot see where they are
+
+   Target: `div.editor-body > nav.tool-rail > div.rail-main:nth-of-type(1) > button.rail-item.selected:nth-of-type(1) "Select"`
+
+22. **focus-hidden** (1440 px): Tab stop 9, "Hand" is wholly under vite-error-overlay: a keyboard user cannot see where they are
+
+   Target: `div.editor-body > nav.tool-rail > div.rail-main:nth-of-type(1) > button.rail-item:nth-of-type(2) "Hand"`
+
+23. **focus-hidden** (1440 px): Tab stop 10, "Text" is wholly under vite-error-overlay: a keyboard user cannot see where they are
+
+   Target: `div.editor-body > nav.tool-rail > div.rail-main:nth-of-type(1) > button.rail-item:nth-of-type(3) "Text"`
+
+24. **moment-none** (1440 px): a software page (--type) deals no moment: every kind carries one, two on a long page (moments.md)
+
+   Target: `(the page)`
+
+25. **hero-screen** (1440 px): the hero ends at 121px on a 900px screen, 779px above the fold: it ends at the fold, 1px either way (SR-1)
+
+   Target: `div.app-shell > div.editor-body > main.main-editor > div.canvas-toolbar "SelectSnapping on"`
+
+26. **hero-screen** (1440 px): 779px of the next section shows on the first screen (from 121px on a 900px screen): nothing below the hero shows at load (SR-1)
+
+   Target: `div.app-shell > div.editor-body > main.main-editor > div.workspace "0100200300400500600700800900100011001200"`
+
+27. **section-height** (1440 px): the section is 82px tall (0.1 screens), 818px short of one screen (900px): every section after the hero is one screen or two, 2px either way (SR-2)
+
+   Target: `div.app-shell > div.editor-body > main.main-editor > div.artboard-bar "Artboards1Botanical poster01"`
+
+28. **section-height** (1440 px): the section is 697px tall (0.8 screens), 203px short of one screen (900px): every section after the hero is one screen or two, 2px either way (SR-2)
+
+   Target: `div.app-shell > div.editor-body > main.main-editor > div.workspace "0100200300400500600700800900100011001200"`
+
+29. **section-height** (1440 px): the section starts at 68px, 68px below the screen grid (0 x 900px): sections start on whole screens (SR-2)
+
+   Target: `div.app-shell > div.editor-body > main.main-editor > div.canvas-toolbar "SelectSnapping on"`
+
+30. **section-air** (1440 px): 34px of air between the content of these two sections: 128-480px (64-600px WARN) (SR-3)
+
+   Target: `div.app-shell > div.editor-body > main.main-editor > div.workspace / div.app-shell > div.editor-body > main.main-editor > div.artboard-bar`
+
+31. **one-section** (1440 px): the screen at scroll 0px (stride 0) shows 82px of section 3 and the content of 3 sections, over 24px each beside section 2: a screen shows one section (another may peek 8px, 24px WARN) (SR-4)
+
+   Target: `div.app-shell > div.editor-body > main.main-editor > div.artboard-bar "Artboards1Botanical poster01"`
+
+32. **one-section** (1440 px): a <div> sits directly in <main>: every part of <main> is a <section> (SR-4)
+
+   Target: `div.app-shell > div.editor-body > main.main-editor > div.canvas-toolbar "SelectSnapping on"`
+
+33. **one-section** (1440 px): a <div> sits directly in <main>: every part of <main> is a <section> (SR-4)
+
+   Target: `div.app-shell > div.editor-body > main.main-editor > div.workspace "0100200300400500600700800900100011001200"`
+
+34. **container-edges** (1440 px): the nav's content runs 24px from the left and 24px from the right (read from its outermost blocks: no .wrap): the page's container starts at 336px; the margin is 64-120px at 1440px (one container, equal margins, 2px either way) (SR-6)
+
+   Target: `div#root > div.app-shell > header.app-header "framelab.Personal projectAll changes sav"`
+
+35. **container-edges** (1440 px): the content of section 2 runs 338px from the left and 246px from the right (read from its outermost blocks: no .wrap): 338 and 246px are not one margin; the margin is 64-120px at 1440px (one container, equal margins, 2px either way) (and 2 more like it: "Artboards1Botanical post", "SelectSnapping on") (SR-6)
+
+   Target: `div.app-shell > div.editor-body > main.main-editor > div.workspace "0100200300400500600700800900100011001200"`
+
+36. **container-edges** (1440 px): a <div> at the top of the page, outside header.nav, main, footer.closing and nav.actionbar (SR-6)
+
+   Target: `div#root "framelab.Personal projectAll changes sav"`
+
+37. **container-edges** (1440 px): the section needs exactly one in-flow child .wrap (it has 3 in-flow children, 0 .wrap) (and 7 more like it: "010020030040050060070080", div.editor-body > main.main-editor > div.workspace > div.ruler-corner, "010020030040050060070080") (SR-6)
+
+   Target: `div.app-shell > div.editor-body > main.main-editor > div.canvas-toolbar "SelectSnapping on"`
+
+38. **container-edges** (1440 px): "framelab." runs 24-212px, outside the container lines of the nav at 336-1194px: full width is for background layers and grounds only (SR-6)
+
+   Target: `div#root > div.app-shell > header.app-header > button.brand "framelab."`
+
+39. **container-edges** (1440 px): "framelab." runs 60-126px, outside the container lines of the nav at 336-1194px: full width is for background layers and grounds only (and 21 more like it: "Export", "Export", "lab") (SR-6)
+
+   Target: `div.app-shell > header.app-header > button.brand > span:nth-of-type(2) "framelab."`
+
+40. **container-edges** (1440 px): 1 text block starts on a left line at x 570, 234px from the container's left: text starts on the container's left, or on one split line (x 704, 777, 851) (SR-6)
+
+   Target: `div.artboard-position > div.artboard-label > div > span "01 — Botanical poster"`
+
+41. **container-edges** (1440 px): 1 text block starts on a left line at x 358, 22px from the container's left: text starts on the container's left, or on one split line (x 704, 777, 851) (SR-6)
+
+   Target: `main.main-editor > div.artboard-bar > div.pages-label > span:nth-of-type(1) "Artboards"`
+
+42. **row-lines** (1440 px): a clipped carousel: 1 item cut at rest (SR-7)
+
+   Target: `div.editor-body > main.main-editor > div.workspace > div.ruler-horizontal "0100200300400500600700800900100011001200"`
+
+43. **hero-fill** (390 px): the next section shows on the first screen: it starts at 770px on a 844px screen (the hero ends at 770px)
+
+   Target: `div.app-shell > div.editor-body > main.main-editor > div.artboard-bar "Botanical poster 01"`
+
+44. **container** (1440, 390 px): no .wrap
+
+   Target: `page`
