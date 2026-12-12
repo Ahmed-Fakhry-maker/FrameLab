@@ -17,7 +17,6 @@ import {
   Check,
   CheckCheck,
   CircleHelp,
-  CloudCheck,
   Copy,
   Download,
   Eye,
@@ -55,6 +54,9 @@ import {
   Trash2,
   RotateCw,
   Palette,
+  Grid2X2,
+  Moon,
+  Sun,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import {
@@ -67,9 +69,14 @@ import {
 } from "./editor";
 import type { DesignObject } from "./editor";
 import { parseProject, useProject } from "./store";
+import { useTheme } from "./useTheme";
+import { ArtboardCanvas } from "./ArtboardCanvas";
+import { iconLibrary, makeIcon } from "./icons";
+import { dropPoint } from "./geometry";
 import "./App.css";
 
 type Tool = "select" | "hand" | "text" | "shapes" | "images" | "templates";
+type Placement = { x: number; y: number; canvas: Canvas; pageId: string };
 type Modal = "export" | "shortcuts" | "projects" | "preview" | null;
 function useMediaQuery(query: string) {
   const [matches, setMatches] = useState(
@@ -164,14 +171,13 @@ function Flower({ size = 24 }: { size?: number }) {
   );
 }
 function App() {
+  const { theme, toggleTheme } = useTheme();
   const project = useProject();
-  const canvasNode = useRef<HTMLCanvasElement>(null);
+  const canvases = useRef(new Map<string, Canvas>());
   const canvas = useRef<Canvas | null>(null);
   const workspace = useRef<HTMLDivElement>(null);
   const importing = useRef<HTMLInputElement>(null);
   const imageInput = useRef<HTMLInputElement>(null);
-  const suppress = useRef(false);
-  const loadedPage = useRef("");
   const clipboard = useRef<FabricObject | null>(null);
   const [ready, setReady] = useState(false);
   const [tool, setTool] = useState<Tool>("select");
@@ -184,7 +190,7 @@ function App() {
   const [zoom, setZoom] = useState(0.78);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [snap, setSnap] = useState(true);
-  const [guide, setGuide] = useState(false);
+  const [iconCategory, setIconCategory] = useState("All icons");
   const [modal, setModal] = useState<Modal>(null);
   const [menu, setMenu] = useState(false);
   const [format, setFormat] = useState("PNG");
@@ -208,6 +214,22 @@ function App() {
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const activePage =
     project.pages.find((p) => p.id === project.activeId) || project.pages[0];
+  const boardLayout = project.pages.map((page, index) => ({
+    page, x: project.pages.slice(0, index).reduce((x, p) => x + p.width + 80, 0), y: 0,
+  }));
+  const boardWidth = project.pages.reduce((width, p) => width + p.width + 80, -80);
+  const focusBoard = useCallback((id: string, scale: number) => {
+    const pages = useProject.getState().pages;
+    let x = 0;
+    for (const page of pages) {
+      if (page.id === id) {
+        setPan({ x: -(x + page.width / 2 - pages[0].width / 2) * scale,
+          y: -(page.height / 2 - pages[0].height / 2) * scale });
+        break;
+      }
+      x += page.width + 80;
+    }
+  }, []);
   useEffect(() => {
     if (!modal && !activeDrawer) return;
     const previous = document.activeElement as HTMLElement | null;
@@ -294,8 +316,9 @@ function App() {
     const el = workspace.current;
     if (!el || !ready) return;
     const resize = new ResizeObserver(() => {
-      setZoom(fittedZoom(el, activePage.width, activePage.height, 0.9));
-      setPan({ x: 0, y: 0 });
+      const scale = fittedZoom(el, activePage.width, activePage.height, 0.9);
+      setZoom(scale);
+      focusBoard(useProject.getState().activeId, scale);
     });
     resize.observe(el);
     const wheel = (event: WheelEvent) => {
@@ -306,7 +329,7 @@ function App() {
       resize.disconnect();
       el.removeEventListener("wheel", wheel);
     };
-  }, [ready, activePage.width, activePage.height]);
+  }, [ready, activePage.width, activePage.height, focusBoard]);
   const notify = useCallback((text: string) => {
     setToast(text);
     if (toastTimer.current) clearTimeout(toastTimer.current);
@@ -320,184 +343,80 @@ function App() {
     setBackgroundState(String(c.backgroundColor || "#f6f3e9"));
     redraw((n) => n + 1);
   }, []);
-  const commit = useCallback(() => {
-    const c = canvas.current;
-    if (!c || suppress.current) return;
+  const commitCanvas = useCallback((id: string, c: Canvas) => {
     const s = useProject.getState();
+    if (!s.pages.some((p) => p.id === id)) return;
     const json = JSON.stringify(c.toJSON());
     let thumbnail = "";
     try {
-      thumbnail = c.toDataURL({
-        format: "png",
-        multiplier: 0.18 / c.getZoom(),
-      });
-    } catch {
-      /* Project serialization remains available. */
+      thumbnail = c.toDataURL({ format: "png", multiplier: 0.18 / c.getZoom() });
+    } catch { /* Serialization remains available. */ }
+    s.commit(s.pages.map((p) => p.id === id ? { ...p, json, thumbnail } : p));
+    if (canvas.current === c) sync();
+  }, [sync]);
+  const commit = useCallback(() => {
+    const s = useProject.getState();
+    const c = canvases.current.get(s.activeId);
+    if (c) commitCanvas(s.activeId, c);
+  }, [commitCanvas]);
+  const activateCanvas = useCallback((id: string, c: Canvas) => {
+    if (canvas.current !== c) {
+      canvas.current?.discardActiveObject();
+      canvas.current?.requestRenderAll();
     }
-    s.commit(
-      s.pages.map((p) => (p.id === s.activeId ? { ...p, json, thumbnail } : p)),
-    );
+    canvas.current = c;
+    if (useProject.getState().activeId !== id) useProject.getState().navigate(id);
+    setReady(true);
     sync();
   }, [sync]);
+  const registerCanvas = useCallback((id: string, c: Canvas | null) => {
+    if (c) canvases.current.set(id, c);
+    else {
+      if (canvas.current === canvases.current.get(id)) canvas.current = null;
+      canvases.current.delete(id);
+    }
+  }, []);
   useEffect(() => {
-    if (!canvasNode.current) return;
-    const c = new Canvas(canvasNode.current, {
-      width: 540,
-      height: 700,
-      backgroundColor: "#f6f3e9",
-      preserveObjectStacking: true,
-      selectionColor: "#43745b18",
-      selectionBorderColor: "#43745b",
-      selectionLineWidth: 1,
-      enableRetinaScaling: true,
-    });
-    canvas.current = c;
-    let disposed = false;
-    suppress.current = true;
-    c.on("selection:created", sync);
-    c.on("selection:updated", sync);
-    c.on("selection:cleared", sync);
-    c.on("object:modified", commit);
-    c.on("text:editing:exited", commit);
-    const init = async () => {
-      const state = useProject.getState();
-      const page =
-        state.pages.find((p) => p.id === state.activeId) || state.pages[0];
-      try {
-        if (page.json) await c.loadFromJSON(JSON.parse(page.json));
-        else if (page.id === "page-1") await seedCanvas(c);
-      } catch {
-        if (!disposed) {
-          c.clear();
-          await seedCanvas(c);
-        }
-      }
-      if (disposed) return;
-      loadedPage.current = page.id;
-      suppress.current = false;
-      c.setDimensions({ width: page.width * 0.78, height: page.height * 0.78 });
-      c.setZoom(0.78);
-      c.renderAll();
-      sync();
-      commit();
-      setReady(true);
-    };
-    void init();
-    return () => {
-      disposed = true;
-      canvas.current = null;
-      void c.dispose();
-    };
-  }, [commit, sync]);
-  useEffect(() => {
-    const c = canvas.current;
-    if (!c || !ready) return;
-    const controller = new AbortController();
-    const load = async () => {
-      if (
-        loadedPage.current !== activePage.id ||
-        (activePage.json === null
-          ? c.getObjects().length > 0
-          : activePage.json !== JSON.stringify(c.toJSON()))
-      ) {
-        suppress.current = true;
-        try {
-          c.discardActiveObject();
-          if (activePage.json)
-            await c.loadFromJSON(JSON.parse(activePage.json), undefined, {
-              signal: controller.signal,
-            });
-          else {
-            c.clear();
-            c.backgroundColor = "#f6f3e9";
-          }
-          loadedPage.current = activePage.id;
-          setPan({ x: 0, y: 0 });
-          sync();
-        } catch {
-          if (!controller.signal.aborted)
-            notify(
-              "This artboard could not be restored. Try reopening your project file.",
-            );
-        } finally {
-          if (!controller.signal.aborted) suppress.current = false;
-        }
-        if (!controller.signal.aborted) c.renderAll();
-      }
-    };
-    void load();
-    return () => controller.abort();
-  }, [activePage.id, activePage.json, ready, sync, notify]);
-  useEffect(() => {
-    const c = canvas.current;
-    if (!c) return;
-    c.setDimensions({
-      width: activePage.width * zoom,
-      height: activePage.height * zoom,
-    });
-    c.setZoom(zoom);
-    c.requestRenderAll();
-  }, [zoom, activePage.width, activePage.height, ready]);
-  useEffect(() => {
-    const c = canvas.current;
-    if (!c) return;
-    c.selection = tool !== "hand";
-    c.defaultCursor = tool === "hand" ? "grab" : "default";
-    c.getObjects().forEach((o) => o.set({ selectable: tool !== "hand" }));
-    c.requestRenderAll();
-  }, [tool, ready]);
-  useEffect(() => {
-    const c = canvas.current;
-    if (!c) return;
-    const move = ({ target }: { target: FabricObject }) => {
-      if (!snap) return;
-      const cx = target.left + target.getScaledWidth() / 2;
-      const cy = target.top + target.getScaledHeight() / 2;
-      let show = false;
-      if (Math.abs(cx - activePage.width / 2) < 7) {
-        target.set("left", activePage.width / 2 - target.getScaledWidth() / 2);
-        show = true;
-      }
-      if (Math.abs(cy - activePage.height / 2) < 7) {
-        target.set("top", activePage.height / 2 - target.getScaledHeight() / 2);
-        show = true;
-      }
-      setGuide(show);
-    };
-    c.on("object:moving", move);
-    const end = () => setGuide(false);
-    c.on("mouse:up", end);
-    return () => {
-      c.off("object:moving", move);
-      c.off("mouse:up", end);
-    };
-  }, [snap, ready, activePage.width, activePage.height]);
+    const c = canvases.current.get(activePage.id);
+    if (c && canvas.current !== c) activateCanvas(activePage.id, c);
+  }, [activePage.id, activateCanvas]);
   const patch = (values: Record<string, unknown>) => {
     const c = canvas.current;
     if (!c) return;
     const obj = c.getActiveObject();
     if (!obj) return;
+    if (obj instanceof Group && (obj as DesignObject).iconName && typeof values.fill === "string") {
+      const color = values.fill;
+      const recolor = (o: FabricObject) => {
+        if (o.stroke && o.stroke !== "none") o.set("stroke", color);
+        if (o.fill && o.fill !== "none" && o.fill !== "transparent") o.set("fill", color);
+        if (o instanceof Group) o.getObjects().forEach(recolor);
+        o.set("dirty", true);
+      };
+      obj.getObjects().forEach(recolor);
+    }
     obj.set(values);
     obj.setCoords();
     c.requestRenderAll();
     commit();
   };
   const add = useCallback(
-    (kind: string) => {
-      const c = canvas.current;
+    (kind: string, placement?: Placement) => {
+      const c = placement?.canvas || canvas.current;
       if (!c) return;
       const obj = makeElement(kind);
+      if (placement) obj.set({ left: placement.x, top: placement.y });
       c.add(obj);
       c.setActiveObject(obj);
       setTool("select");
       setLeftOpen(false);
-      commit();
+      commitCanvas(placement?.pageId || useProject.getState().activeId, c);
     },
-    [commit],
+    [commitCanvas],
   );
   const addText = useCallback(
-    (kind = "heading") => {
-      const c = canvas.current;
+    (kind = "heading", placement?: Placement) => {
+      const c = placement?.canvas || canvas.current;
       if (!c) return;
       const obj = named(
         new Textbox(
@@ -522,30 +441,49 @@ function App() {
             ? "Subheading"
             : "Body text",
       );
+      if (placement) obj.set({ left: placement.x, top: placement.y });
       c.add(obj);
       c.setActiveObject(obj);
       setTool("select");
       setLeftOpen(false);
-      commit();
+      commitCanvas(placement?.pageId || useProject.getState().activeId, c);
     },
-    [commit],
+    [commitCanvas],
   );
-  const addImage = async (url: string) => {
+  const addImage = async (url: string, placement?: Placement) => {
     try {
-      const c = canvas.current;
+      const c = placement?.canvas || canvas.current;
+      const pageId = placement?.pageId || useProject.getState().activeId;
       if (!c) return;
       const img = await loadDesignImage(url);
+      if (canvases.current.get(pageId) !== c) return;
       img.scaleToWidth(330);
-      img.set({ left: 100, top: 230 });
+      img.set({ left: placement?.x ?? 100, top: placement?.y ?? 230 });
       c.add(named(img, "Image"));
       c.setActiveObject(img);
       setTool("select");
       setLeftOpen(false);
-      commit();
+      commitCanvas(pageId, c);
       notify("Image added to your canvas");
     } catch {
       notify("This image could not be opened. Try another file.");
     }
+  };
+  const addIcon = async (id: string, placement?: Placement) => {
+    const c = placement?.canvas || canvas.current;
+    const pageId = placement?.pageId || useProject.getState().activeId;
+    if (!c) return;
+    try {
+      const obj = await makeIcon(id);
+      if (canvases.current.get(pageId) !== c) return;
+      if (placement) obj.set({ left: placement.x, top: placement.y });
+      c.add(obj);
+      c.setActiveObject(obj);
+      c.requestRenderAll();
+      setTool("select");
+      setLeftOpen(false);
+      commitCanvas(pageId, c);
+    } catch { notify("This icon could not be inserted. Please try again."); }
   };
   const remove = useCallback(() => {
     const c = canvas.current;
@@ -587,9 +525,30 @@ function App() {
   const fit = useCallback(() => {
     const el = workspace.current;
     if (!el) return;
-    setZoom(fittedZoom(el, activePage.width, activePage.height, 1));
-    setPan({ x: 0, y: 0 });
-  }, [activePage.width, activePage.height]);
+    const scale = fittedZoom(el, activePage.width, activePage.height, 1);
+    setZoom(scale);
+    focusBoard(activePage.id, scale);
+  }, [activePage.id, activePage.width, activePage.height, focusBoard]);
+  const fitAll = () => {
+    const el = workspace.current;
+    if (!el) return;
+    const width = boardWidth;
+    const height = Math.max(...project.pages.map((p) => p.height));
+    const scale = fittedZoom(el, width, height, 1);
+    setZoom(scale);
+    setPan({ x: -(width / 2 - project.pages[0].width / 2) * scale,
+      y: -(height / 2 - project.pages[0].height / 2) * scale });
+  };
+  const changeZoom = (next: number, origin?: { x: number; y: number }) => {
+    const scale = Math.max(0.01, Math.min(2.5, next));
+    const ratio = scale / zoom;
+    const scene = workspace.current?.querySelector(".canvas-scene")?.getBoundingClientRect();
+    setPan((p) => origin && scene
+      ? { x: p.x + (origin.x - scene.left - scene.width / 2) * (1 - ratio),
+          y: p.y + (origin.y - scene.top - scene.height / 2) * (1 - ratio) }
+      : { x: p.x * ratio, y: p.y * ratio });
+    setZoom(scale);
+  };
   const saveFile = (blob: Blob, filename: string) => {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
@@ -693,6 +652,7 @@ function App() {
       ],
       id,
     );
+    focusBoard(id, zoom);
     notify("New artboard created");
   };
   const createTemplate = async () => {
@@ -730,6 +690,7 @@ function App() {
       );
       setTool("select");
       setLeftOpen(false);
+      focusBoard(id, zoom);
       notify("Template added. Make it yours.");
     } catch {
       notify("This template could not be opened. Please try again.");
@@ -893,7 +854,6 @@ function App() {
       if (file.size > 20 * 1024 * 1024)
         throw new Error("Project file is too large");
       const data = parseProject(JSON.parse(await file.text()));
-      loadedPage.current = "";
       project.restore(data);
       setModal(null);
       notify("Project opened");
@@ -915,6 +875,10 @@ function App() {
   ];
   const filteredShapes = shapeItems.filter(([kind, label]) =>
     `${kind} ${label}`.toLowerCase().includes(query.toLowerCase()),
+  );
+  const filteredIcons = iconLibrary.filter((entry) =>
+    (iconCategory === "All icons" || entry.category === iconCategory) &&
+    `${entry.name} ${entry.category} ${entry.tags}`.toLowerCase().includes(query.toLowerCase()),
   );
   const dragStart = useRef({ x: 0, y: 0, px: 0, py: 0, active: false });
   const touchPoints = useRef(new Map<number, { x: number; y: number }>());
@@ -968,21 +932,30 @@ function App() {
           </button>
         </div>
         <span className="project-tag">Personal project</span>
-        <div
-          className="header-save"
-          title={
-            project.savedLocally
-              ? "All changes saved in this browser"
-              : "Storage full. Download your project."
-          }
-          role="status"
-        >
-          <CloudCheck size={16} />
-          <span>
-            {project.savedLocally
-              ? "All changes saved"
-              : "Storage full · Download project"}
-          </span>
+        <div className="header-utilities">
+          <div
+            className={`header-save ${project.savedLocally ? "" : "storage-warning"}`}
+            title={
+              project.savedLocally
+                ? "All changes saved in this browser"
+                : "Storage full. Download your project."
+            }
+            role="status"
+            aria-label={project.savedLocally ? "All changes saved in this browser" : "Storage full. Download your project."}
+          >
+            <CheckCheck size={16} />
+            <span>
+              {project.savedLocally
+                ? "All changes saved"
+                : "Storage full · Download project"}
+            </span>
+          </div>
+          <IconButton
+            icon={theme === "dark" ? Sun : Moon}
+            label={`Switch to ${theme === "dark" ? "light" : "dark"} theme`}
+            onClick={toggleTheme}
+            className="theme-toggle"
+          />
         </div>
         <div className="header-actions">
           <button
@@ -1052,6 +1025,10 @@ function App() {
             >
               <Keyboard size={15} />
               Keyboard shortcuts
+            </button>
+            <button onClick={toggleTheme}>
+              {theme === "dark" ? <Sun size={15} /> : <Moon size={15} />}
+              Switch to {theme === "dark" ? "light" : "dark"} theme
             </button>
           </div>
         )}
@@ -1277,7 +1254,7 @@ function App() {
                 <kbd>⌘ K</kbd>
               </div>
               <div className="asset-categories">
-                {["All", "Shapes", "Text", "Photos"].map((t) => (
+                {["All", "Shapes", "Text", "Photos", "Icons"].map((t) => (
                   <button
                     key={t}
                     className={assetTab === t ? "selected" : ""}
@@ -1360,26 +1337,48 @@ function App() {
                         )}
                       </section>
                     )}
+                    {(assetTab === "All" || assetTab === "Icons") && (
+                      <section className="asset-section icon-library">
+                        <div className="section-heading"><h2>Icon library</h2><span>{iconLibrary.length} icons</span></div>
+                        <label className="icon-category-label">Category
+                          <select aria-label="Icon category" value={iconCategory} onChange={(e) => setIconCategory(e.target.value)}>
+                            {["All icons", "Nature", "Symbols", "Arrows", "Interface", "Media"].map((category) => <option key={category}>{category}</option>)}
+                          </select>
+                        </label>
+                        <div className="icon-grid">
+                          {filteredIcons.map(({ id, name, icon: Icon }) =>
+                            <button key={id} title={`Add ${name.toLowerCase()} icon`} aria-label={`Add ${name.toLowerCase()} icon`}
+                              draggable onDragStart={(e) => e.dataTransfer.setData("icon", id)} onClick={() => void addIcon(id)}>
+                              <Icon size={25} strokeWidth={1.5} /><span>{name}</span>
+                            </button>)}
+                        </div>
+                        {!filteredIcons.length &&
+                          <p className="panel-note">No matching icons. Try another search or category.</p>}
+                      </section>
+                    )}
                     {(assetTab === "All" || assetTab === "Text") && (
                       <section className="asset-section text-section">
                         <div className="section-heading">
-                          <h2>A few good words</h2>
+                          <h2>Typography</h2>
                           <Type size={14} />
                         </div>
                         <button
                           className="text-asset heading-asset"
+                          draggable onDragStart={(e) => e.dataTransfer.setData("text-kind", "heading")}
                           onClick={() => addText()}
                         >
                           Add a heading<span>H1</span>
                         </button>
                         <button
                           className="text-asset subheading-asset"
+                          draggable onDragStart={(e) => e.dataTransfer.setData("text-kind", "subheading")}
                           onClick={() => addText("subheading")}
                         >
                           Add a subheading<span>H2</span>
                         </button>
                         <button
                           className="text-asset body-asset"
+                          draggable onDragStart={(e) => e.dataTransfer.setData("text-kind", "body")}
                           onClick={() => addText("body")}
                         >
                           Add a little body text<span>Body</span>
@@ -1389,7 +1388,7 @@ function App() {
                     {(assetTab === "All" || assetTab === "Photos") && (
                       <section className="asset-section">
                         <div className="section-heading">
-                          <h2>A touch of nature</h2>
+                          <h2>Photos</h2>
                           <button onClick={() => imageInput.current?.click()}>
                             Upload
                             <ArrowUpFromLine size={12} />
@@ -1416,6 +1415,7 @@ function App() {
                           </button>
                           <button
                             title="Add gardening photograph"
+                            draggable onDragStart={(e) => e.dataTransfer.setData("image", "/images/garden.jpg")}
                             onClick={() => void addImage("/images/garden.jpg")}
                           >
                             <img
@@ -1437,7 +1437,7 @@ function App() {
                     {(assetTab === "All" || assetTab === "Shapes") && (
                       <section className="asset-section palette-section">
                         <div className="section-heading">
-                          <h2>Colors that feel good</h2>
+                          <h2>Document colors</h2>
                           <Palette size={14} />
                         </div>
                         <div className="palette-grid">
@@ -1575,25 +1575,38 @@ function App() {
             ref={workspace}
             onWheel={(e) => {
               if (e.ctrlKey || e.metaKey) {
-                setZoom((z) =>
-                  Math.max(0.01, Math.min(2.5, z - e.deltaY * 0.002)),
-                );
-              } else if (e.shiftKey) {
-                setPan((p) => ({ x: p.x - e.deltaY, y: p.y }));
+                changeZoom(zoom - e.deltaY * 0.002, { x: e.clientX, y: e.clientY });
+              } else {
+                setPan((p) => ({ x: p.x - (e.shiftKey ? e.deltaY : e.deltaX), y: p.y - (e.shiftKey ? 0 : e.deltaY) }));
               }
             }}
             onDragOver={(e) => e.preventDefault()}
             onDrop={(e) => {
               e.preventDefault();
+              const target = (e.target as HTMLElement).closest<HTMLElement>("[data-artboard-id]");
+              const pageId = target?.dataset.artboardId || useProject.getState().activeId;
+              const page = useProject.getState().pages.find((p) => p.id === pageId);
+              const c = canvases.current.get(pageId);
+              const surface = target?.querySelector(".upper-canvas") || c?.upperCanvasEl;
+              if (!c || !page || !surface) return;
+              const point = dropPoint({ x: e.clientX, y: e.clientY }, surface.getBoundingClientRect(), page);
+              const placement = { ...point, canvas: c, pageId };
+              activateCanvas(pageId, c);
               const kind = e.dataTransfer.getData("shape");
               const image = e.dataTransfer.getData("image");
-              if (kind) add(kind);
-              if (image) void addImage(image);
-              const file = e.dataTransfer.files[0];
-              if (file?.type.startsWith("image/")) {
-                const reader = new FileReader();
-                reader.onload = () => void addImage(reader.result as string);
-                reader.readAsDataURL(file);
+              const icon = e.dataTransfer.getData("icon");
+              const text = e.dataTransfer.getData("text-kind");
+              if (kind) add(kind, placement);
+              else if (icon) void addIcon(icon, placement);
+              else if (text) addText(text, placement);
+              else if (image) void addImage(image, placement);
+              else {
+                for (const file of e.dataTransfer.files) {
+                  if (!file.type.startsWith("image/")) continue;
+                  const reader = new FileReader();
+                  reader.onload = () => void addImage(reader.result as string, placement);
+                  reader.readAsDataURL(file);
+                }
               }
             }}
             onPointerDownCapture={(e) => {
@@ -1629,7 +1642,7 @@ function App() {
               if (touchPoints.current.size === 2 && pinch.current) {
                 const [a, b] = [...touchPoints.current.values()];
                 const distance = Math.hypot(a.x - b.x, a.y - b.y);
-                setZoom(
+                changeZoom(
                   Math.max(
                     0.01,
                     Math.min(
@@ -1638,6 +1651,7 @@ function App() {
                         Math.max(1, pinch.current.distance),
                     ),
                   ),
+                  { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 },
                 );
                 e.preventDefault();
                 e.stopPropagation();
@@ -1691,50 +1705,24 @@ function App() {
                 <span key={i}>{i * 100}</span>
               ))}
             </div>
-            <div
-              className="artboard-position"
-              style={{ transform: `translate(${pan.x}px,${pan.y}px)` }}
-            >
-              <div className="artboard-label">
-                <div>
-                  <Frame size={12} />
-                  <span>
-                    {String(project.pages.indexOf(activePage) + 1).padStart(
-                      2,
-                      "0",
-                    )}{" "}
-                    — {activePage.name}
-                  </span>
-                </div>
-                <span>
-                  {activePage.width} × {activePage.height}
-                </span>
-              </div>
-              <div className="artboard">
-                <canvas
-                  ref={canvasNode}
-                  aria-label="Design canvas. Use the assets and layers panel to select and edit objects."
-                />
-                {guide && (
-                  <>
-                    <div className="snap-guide vertical" />
-                    <div className="snap-guide horizontal" />
-                  </>
-                )}
-                {!ready && (
-                  <div className="canvas-loading">
-                    <Flower size={35} />
-                    <span>Growing your workspace…</span>
-                  </div>
-                )}
-              </div>
+            <div className="canvas-scene" style={{
+              width: project.pages[0].width * zoom,
+              height: project.pages[0].height * zoom,
+              transform: `translate(${pan.x}px,${pan.y}px)`,
+            }}>
+              {boardLayout.map(({ page, x, y }, index) => <ArtboardCanvas
+                key={page.id} page={page} index={index} x={x} y={y}
+                active={page.id === project.activeId} zoom={zoom} hand={tool === "hand"}
+                snap={snap} register={registerCanvas} activate={activateCanvas}
+                change={commitCanvas} refresh={sync} error={notify}
+              />)}
             </div>
             <div className="workspace-hint">
               <MousePointer2 size={12} />
               <span>
                 {tool === "hand"
                   ? "Drag to move around your canvas"
-                  : "A little idea. Endless possibilities."}
+                  : "Space to pan · Ctrl / ⌘ + scroll to zoom"}
               </span>
             </div>
             <div className="zoom-controls">
@@ -1742,11 +1730,11 @@ function App() {
                 className="tooltip-up"
                 icon={Minus}
                 label="Zoom out"
-                onClick={() => setZoom((z) => Math.max(0.01, z - 0.1))}
+                onClick={() => changeZoom(zoom - 0.1)}
               />
               <button
                 className="zoom-value"
-                onClick={() => setZoom(1)}
+                onClick={() => changeZoom(1)}
                 title="Reset to 100%"
               >
                 {Math.round(zoom * 100)}%<ChevronDown size={11} />
@@ -1755,7 +1743,7 @@ function App() {
                 className="tooltip-up"
                 icon={Plus}
                 label="Zoom in"
-                onClick={() => setZoom((z) => Math.min(2.5, z + 0.1))}
+                onClick={() => changeZoom(zoom + 0.1)}
               />
               <span />
               <IconButton
@@ -1764,6 +1752,7 @@ function App() {
                 label="Fit artboard to screen"
                 onClick={fit}
               />
+              <IconButton icon={Grid2X2} label="Fit all artboards" onClick={fitAll} />
             </div>
           </div>
           <div className="artboard-bar">
@@ -1783,6 +1772,7 @@ function App() {
                   onClick={() => {
                     commit();
                     project.navigate(page.id);
+                    focusBoard(page.id, zoom);
                   }}
                 >
                   <div className="page-thumbnail">
@@ -2294,7 +2284,7 @@ function App() {
           </div>
           <div className="inspector-footer">
             <span className="status-dot" />
-            <span>Made for a little more possibility.</span>
+            <span>FrameLab design workspace</span>
             <Leaf size={13} />
           </div>
         </aside>

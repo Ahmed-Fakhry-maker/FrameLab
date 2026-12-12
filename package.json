@@ -7,6 +7,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
+    "test:geometry": "node scripts/geometry.test.mjs",
     "test:browser": "node scripts/smoke.mjs",
     "preview": "vite preview"
   },

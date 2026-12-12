@@ -38,6 +38,8 @@ export function parseProject(value: unknown): Project {
       "itext",
       "image",
       "polygon",
+      "polyline",
+      "ellipse",
       "line",
       "path",
       "group",

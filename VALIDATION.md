@@ -1,3 +1,17 @@
+GATE: ERROR (separate website design audit timed out)
+
+## Current workspace feature verification
+
+The production build and TypeScript checks, Oxlint, 20 geometry checks, and all 60 browser checks pass on the combined source. The browser suite uses an isolated profile and leaves the user's saved project untouched.
+
+The new feature regressions verify that both artboards render together and remain mounted while editing and undoing; real pointer dragging snaps to object edges and equal gaps with live measurements; disabling snapping permits free movement; shapes, text, photos, uploaded files, and icons preserve the actual drop coordinates after zoom and pan; and vector icons support category filtering, empty search results, insertion, recoloring, and reload. The existing editing, project import/export, PNG/SVG/PDF downloads, 16 responsive viewports, touch gestures, reduced motion, and theme checks also pass.
+
+The shared-workspace screenshot was visually inspected. The asset categories fit on one row and both artboards remain visible with Fit all artboards.
+
+The separate design skill gate could not finish: its consistency checks could not walk the 1440px and 390px views, its layout check timed out, and copy checks had no rendered page to inspect. This is an incomplete audit, not a design-audit pass. The earlier findings below remain as a historical record; no waivers were added.
+
+## Earlier validation record
+
 GATE: OPEN 44 (rounds used up)
 
 The editor implementation passes its production build, TypeScript checks, Oxlint, and 41 browser integration checks. The separate website design audit remains open; its individual findings are recorded below rather than reported as a pass.

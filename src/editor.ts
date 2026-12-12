@@ -9,9 +9,9 @@ import {
   Path,
   Polygon,
 } from "fabric";
-FabricObject.customProperties = ["id", "layerName"];
+FabricObject.customProperties = ["id", "layerName", "iconName"];
 Object.assign(FabricObject.ownDefaults, { originX: "left", originY: "top" });
-export type DesignObject = FabricObject & { id?: string; layerName?: string };
+export type DesignObject = FabricObject & { id?: string; layerName?: string; iconName?: string };
 export const palette = [
   "#234b37",
   "#7d9471",

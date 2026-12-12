@@ -1,27 +1,42 @@
 @import url("https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;450;500;550;600;650;700&display=swap");
 @import "tailwindcss";
 :root {
-  --ink: #303b32;
-  --muted: #59684f;
-  --accent: #345b3f;
-  --accent-hover: #26482f;
-  --sage: #e9efdf;
+  --ink: #202832;
+  --muted: #596575;
+  --accent: #067268;
+  --accent-hover: #055d55;
+  --on-accent: #ffffff;
+  --accent-soft: #e5f4f0;
+  --accent-border: #a8d6cb;
+  --sage: var(--accent-soft);
   --cream: #f6f3e9;
-  --surface: #fffefb;
-  --surface-soft: #f7f8f2;
-  --border: #e1e6d9;
-  --focus: #43745b;
-  --header-height: 68px;
-  --rail-width: 72px;
-  --panel-width: 260px;
+  --surface: #ffffff;
+  --surface-soft: #f5f7f9;
+  --surface-hover: #edf1f4;
+  --surface-raised: #ffffff;
+  --border: #e4e8ed;
+  --border-strong: #cbd3dc;
+  --focus: #109c90;
+  --workspace: #e9edf2;
+  --grid: #c9d1dc;
+  --ruler: #f3f5f8;
+  --rail: #1c242d;
+  --rail-text: #aebac8;
+  --rail-hover: #2a3541;
+  --rail-active: #263f3e;
+  --rail-accent: #8ae4cc;
+  --shadow-color: #182738;
+  --shadow-small: 0 2px 8px #18273808;
+  --shadow-popup: 0 16px 48px #18273826;
+  --overlay: #10192366;
+  --success: #218168;
+  --warning: #a65d12;
+  --header-height: 72px;
+  --rail-width: 76px;
+  --panel-width: 272px;
   --tool-dock-height: 0px;
   font-family:
-    "DM Sans",
-    system-ui,
-    -apple-system,
-    BlinkMacSystemFont,
-    "Segoe UI",
-    sans-serif;
+    "DM Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   color: var(--ink);
   background: var(--surface-soft);
   font-synthesis: none;
@@ -31,6 +46,37 @@
   font-size: 13px;
   font-weight: 450;
   color-scheme: light;
+}
+:root[data-theme="dark"] {
+  --ink: #e6edf4;
+  --muted: #a2afbf;
+  --accent: #77deca;
+  --accent-hover: #9ae9d9;
+  --on-accent: #102c28;
+  --accent-soft: #203e3b;
+  --accent-border: #3e766c;
+  --surface: #161d26;
+  --surface-soft: #1e2733;
+  --surface-hover: #283443;
+  --surface-raised: #202a36;
+  --border: #2b3644;
+  --border-strong: #46566b;
+  --focus: #77deca;
+  --workspace: #10161f;
+  --grid: #2b3646;
+  --ruler: #151d28;
+  --rail: #111720;
+  --rail-text: #a4b1c2;
+  --rail-hover: #263240;
+  --rail-active: #213e39;
+  --rail-accent: #91e7d2;
+  --shadow-color: #000000;
+  --shadow-small: 0 2px 8px #00000020;
+  --shadow-popup: 0 16px 48px #00000050;
+  --overlay: #070c1499;
+  --success: #77deca;
+  --warning: #f0b66e;
+  color-scheme: dark;
 }
 * {
   box-sizing: border-box;
@@ -76,7 +122,7 @@ button svg {
   flex-shrink: 0;
 }
 button:hover:not(:disabled) {
-  filter: brightness(0.97);
+  filter: none;
 }
 input {
   min-width: 0;
@@ -89,7 +135,8 @@ a {
   color: inherit;
 }
 ::selection {
-  background: #d6e2c9;
+  background: var(--accent-soft);
+  color: var(--ink);
 }
 #root {
   min-height: 100dvh;
@@ -99,7 +146,7 @@ select {
   accent-color: var(--accent);
 }
 * {
-  scrollbar-color: #bcc9ae transparent;
+  scrollbar-color: var(--border-strong) transparent;
   scrollbar-width: thin;
 }
 .skip-link {
@@ -108,7 +155,7 @@ select {
   left: 12px;
   padding: 12px 16px;
   background: var(--accent);
-  color: white;
+  color: var(--on-accent);
   border-radius: 8px;
   z-index: 200;
   transform: translateY(-160%);
@@ -128,7 +175,7 @@ button[title]:hover:after {
   top: calc(100% + 9px);
   left: 50%;
   transform: translateX(-50%);
-  background: #29372d;
+  background: var(--rail);
   color: white;
   padding: 6px 9px;
   border-radius: 5px;
@@ -137,12 +184,17 @@ button[title]:hover:after {
   font-weight: 450;
   z-index: 100;
   pointer-events: none;
-  box-shadow: 0 3px 8px #0001;
+  box-shadow: var(--shadow-small);
 }
 @media (hover: none) {
   button[title]:hover:after {
     display: none;
   }
+}
+button.theme-toggle[title]:hover:after {
+  left: auto;
+  right: 0;
+  transform: none;
 }
 @media (prefers-reduced-motion: reduce) {
   *,

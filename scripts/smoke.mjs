@@ -111,6 +111,12 @@ try {
     }
     throw new Error(`Not ready: ${label}`);
   };
+  const reload = async () => {
+    await evaluate(`window.frameLabReloadPending = true`);
+    await S("Page.reload");
+    await until(`!window.frameLabReloadPending && !!document.querySelector('.upper-canvas') && !document.querySelector('.canvas-loading')`, "fresh editor document");
+    await evaluate(`new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))`);
+  };
   const click = async (selector) => {
     await evaluate(
       `(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) throw Error('Missing control: ' + ${JSON.stringify(selector)}); el.click(); return true; })()`,
@@ -141,6 +147,35 @@ try {
       p.pages.find((page) => page.id === p.activeId).json || '{"objects":[]}',
     ).objects.length;
   };
+  const responsiveShots = path.resolve(".taste-skill/shots/responsive");
+  fs.mkdirSync(responsiveShots, { recursive: true });
+  const pointerClick = async (selector) => {
+    const point = await evaluate(`(() => {
+      const element = document.querySelector(${JSON.stringify(selector)});
+      if (!element) throw Error('Missing control: ' + ${JSON.stringify(selector)});
+      const initialRect = element.getBoundingClientRect();
+      if (initialRect.top < 0 || initialRect.bottom > innerHeight || initialRect.left < 0 || initialRect.right > innerWidth) element.scrollIntoView({block: 'nearest', inline: 'nearest'});
+      const r = element.getBoundingClientRect();
+      const x = r.x + r.width / 2, y = r.y + r.height / 2;
+      if (!r.width || !r.height || !element.contains(document.elementFromPoint(x, y)))
+        throw Error('Control is not reachable: ' + ${JSON.stringify(selector)} +
+          ' at ' + JSON.stringify({x,y,width:r.width,height:r.height,hit:document.elementFromPoint(x,y)?.outerHTML.slice(0,200),scale:visualViewport.scale}));
+      return {x, y};
+    })()`);
+    await S("Input.dispatchMouseEvent", {
+      type: "mousePressed",
+      ...point,
+      button: "left",
+      clickCount: 1,
+    });
+    await S("Input.dispatchMouseEvent", {
+      type: "mouseReleased",
+      ...point,
+      button: "left",
+      clickCount: 1,
+    });
+    await sleep(100);
+  };
   const pass = (name) => {
     results.push(name);
     console.log(`PASS ${name}`);
@@ -166,6 +201,43 @@ try {
   );
   assert.equal(await count(), 8);
   pass("Starter poster loads with eight editable layers");
+  if (process.env.FEATURE_ONLY !== "1") {
+  const artworkBeforeTheme = JSON.stringify((await project()).pages);
+  await S("Emulation.setEmulatedMedia", {
+    features: [{ name: "prefers-color-scheme", value: "dark" }],
+  });
+  await until(`document.documentElement.dataset.theme === 'dark'`, "system dark theme");
+  pass("Editor theme follows the system preference");
+  await click('[aria-label="Switch to light theme"]');
+  assert.equal(await evaluate(`localStorage.getItem('framelab-theme')`), "light");
+  await reload();
+  await until(`!!document.querySelector('.upper-canvas') && !document.querySelector('.canvas-loading')`, "theme reload");
+  assert.equal(await evaluate(`document.documentElement.dataset.theme`), "light");
+  pass("Chosen theme survives reload and overrides the system preference");
+  await click('[aria-label="Switch to dark theme"]');
+  assert.equal(JSON.stringify((await project()).pages), artworkBeforeTheme);
+  pass("Changing the editor theme preserves artwork colors and project data");
+  await evaluate(`localStorage.removeItem('framelab-theme')`);
+  const { identifier: storageBlocker } = await S("Page.addScriptToEvaluateOnNewDocument", {
+    source: `for (const method of ['getItem', 'setItem']) {
+      const original = Storage.prototype[method];
+      Storage.prototype[method] = function(key, ...args) {
+        if (key === 'framelab-theme') throw new DOMException('Storage unavailable', 'SecurityError');
+        return original.call(this, key, ...args);
+      };
+    }`,
+  });
+  await reload();
+  await until(`!!document.querySelector('.upper-canvas') && !document.querySelector('.canvas-loading') && document.documentElement.dataset.theme === 'dark'`, "theme without storage");
+  await click('[aria-label="Switch to light theme"]');
+  assert.equal(await evaluate(`document.documentElement.dataset.theme`), "light");
+  pass("Theme switch remains usable when browser storage is unavailable");
+  await S("Page.removeScriptToEvaluateOnNewDocument", { identifier: storageBlocker });
+  await S("Emulation.setEmulatedMedia", {
+    features: [{ name: "prefers-color-scheme", value: "light" }],
+  });
+  await reload();
+  await until(`!!document.querySelector('.upper-canvas') && !document.querySelector('.canvas-loading') && document.documentElement.dataset.theme === 'light'`, "editor after theme checks");
   await click('[aria-label="Add circle"]');
   assert.equal(await count(), 9);
   pass("Add a shape");
@@ -213,7 +285,7 @@ try {
   await sleep(200);
   assert.equal(await count(), 0);
   pass("Artboards and undo to an empty canvas");
-  await S("Page.reload");
+  await reload();
   await sleep(1200);
   await until(
     `!!document.querySelector('.upper-canvas') && !document.querySelector('.canvas-loading')`,
@@ -353,33 +425,6 @@ try {
   pass("Mobile tool drawer and no page overflow");
   await key("Escape");
   // Check real pointer hit targets, not programmatic clicks on hidden controls.
-  const pointerClick = async (selector) => {
-    const point = await evaluate(`(() => {
-      const element = document.querySelector(${JSON.stringify(selector)});
-      if (!element) throw Error('Missing control: ' + ${JSON.stringify(selector)});
-      const initialRect = element.getBoundingClientRect();
-      if (initialRect.top < 0 || initialRect.bottom > innerHeight || initialRect.left < 0 || initialRect.right > innerWidth) element.scrollIntoView({block: 'nearest', inline: 'nearest'});
-      const r = element.getBoundingClientRect();
-      const x = r.x + r.width / 2, y = r.y + r.height / 2;
-      if (!r.width || !r.height || !element.contains(document.elementFromPoint(x, y)))
-        throw Error('Control is not reachable: ' + ${JSON.stringify(selector)} +
-          ' at ' + JSON.stringify({x,y,width:r.width,height:r.height,hit:document.elementFromPoint(x,y)?.outerHTML.slice(0,200),scale:visualViewport.scale}));
-      return {x, y};
-    })()`);
-    await S("Input.dispatchMouseEvent", {
-      type: "mousePressed",
-      ...point,
-      button: "left",
-      clickCount: 1,
-    });
-    await S("Input.dispatchMouseEvent", {
-      type: "mouseReleased",
-      ...point,
-      button: "left",
-      clickCount: 1,
-    });
-    await sleep(100);
-  };
   const sizes = [
     [320, 568],
     [360, 740],
@@ -398,8 +443,6 @@ try {
     [667, 375],
     [568, 320],
   ];
-  const responsiveShots = path.resolve(".taste-skill/shots/responsive");
-  fs.mkdirSync(responsiveShots, { recursive: true });
   for (const [width, height] of sizes) {
     await S("Emulation.setDeviceMetricsOverride", {
       width,
@@ -415,7 +458,7 @@ try {
     await pointerClick('[aria-label="Fit artboard to screen"]');
     const bounds = await evaluate(`(() => {
       const workspace = document.querySelector('.workspace').getBoundingClientRect();
-      const board = document.querySelector('.artboard').getBoundingClientRect();
+      const board = document.querySelector('.active-artboard .artboard').getBoundingClientRect();
       const toolbar = document.querySelector('.canvas-toolbar');
       return {overflow: document.documentElement.scrollWidth > innerWidth,
         toolbarOverflow: toolbar.scrollWidth > toolbar.clientWidth,
@@ -538,7 +581,7 @@ try {
   );
   const boardBeforePinch = JSON.stringify((await project()).pages);
   const touchCenter = await evaluate(`(() => {
-    const r = document.querySelector('.artboard').getBoundingClientRect();
+    const r = document.querySelector('.active-artboard .artboard').getBoundingClientRect();
     return {x:r.x + r.width / 2, y:r.y + r.height / 2};
   })()`);
   const touchPair = (spread) => [
@@ -579,7 +622,7 @@ try {
   fs.writeFileSync(path.join(responsiveShots, "390-pinch.png"), Buffer.from(pinchShot, "base64"));
   await pointerClick('[aria-label="Hand"]');
   const panBefore = await evaluate(
-    `getComputedStyle(document.querySelector('.artboard-position')).transform`,
+    `getComputedStyle(document.querySelector('.canvas-scene')).transform`,
   );
   await S("Input.dispatchTouchEvent", {
     type: "touchStart",
@@ -593,7 +636,7 @@ try {
   await sleep(100);
   assert.notEqual(
     await evaluate(
-      `getComputedStyle(document.querySelector('.artboard-position')).transform`,
+      `getComputedStyle(document.querySelector('.canvas-scene')).transform`,
     ),
     panBefore,
   );
@@ -611,6 +654,170 @@ try {
   );
   await key("Escape");
   pass("Reduced-motion preference is respected");
+  }
+  // Regression coverage for the shared workspace, vector assets, placement and guides.
+  await S("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+  await S("Emulation.setTouchEmulationEnabled", { enabled: false });
+  const rectangle = (id, left, top) => ({ type: "Rect", id, layerName: id, left, top,
+    width: 60, height: 80, fill: "#7d9471", strokeWidth: 0, originX: "left", originY: "top" });
+  const fixture = { version: 1, name: "Workspace regression", activeId: "one", pages: [
+    { id: "one", name: "First", width: 540, height: 700,
+      json: JSON.stringify({ objects: [rectangle("A", 50, 100), rectangle("B", 250, 100), rectangle("C", 380, 300)], background: "#ffffff" }) },
+    { id: "two", name: "Second", width: 540, height: 700, json: null },
+  ] };
+  await evaluate(`localStorage.setItem('framelab-project', ${JSON.stringify(JSON.stringify(fixture))})`);
+  await reload();
+  await until(`document.querySelectorAll('.upper-canvas').length === 2 && !document.querySelector('.canvas-loading')`, "shared canvases");
+  await click('[aria-label="Fit all artboards"]');
+  const shared = await evaluate(`(() => {
+    const w = document.querySelector('.workspace').getBoundingClientRect();
+    window.firstCanvas = document.querySelector('[data-artboard-id="one"] .upper-canvas');
+    return [...document.querySelectorAll('.artboard')].map(el => {
+      const r = el.getBoundingClientRect(); return { left:r.left, right:r.right, top:r.top, bottom:r.bottom,
+        fits: r.left >= w.left && r.right <= w.right + 1 && r.top >= w.top && r.bottom <= w.bottom + 1 };
+    });
+  })()`);
+  assert.ok(shared.every(board => board.fits), "both editable artboards fit in the same viewport: " + JSON.stringify(shared));
+  await pointerClick('[aria-label="Select artboard Second"]');
+  assert.equal((await project()).activeId, "two");
+  await click('[aria-label="Add circle"]');
+  assert.equal(await count(), 1);
+  assert.ok(await evaluate(`window.firstCanvas === document.querySelector('[data-artboard-id="one"] .upper-canvas')`));
+  await click('[aria-label="Undo (Ctrl Z)"]');
+  await until(`JSON.parse(localStorage.getItem('framelab-project')).pages[1].json === null`, "undo on second artboard");
+  pass("Shared artboards stay mounted, editable, and support undo");
+
+  await pointerClick('[aria-label="Select artboard First"]');
+  await click('[aria-label="Fit artboard to screen"]');
+  const drag = async (from, to, inspect) => {
+    const points = await evaluate(`(() => {
+      const r = document.querySelector('.active-artboard .upper-canvas').getBoundingClientRect();
+      const z = r.width / 540;
+      return { a: {x: r.left + ${from.x} * z, y: r.top + ${from.y} * z}, b: {x: r.left + ${to.x} * z, y: r.top + ${to.y} * z} };
+    })()`);
+    await S("Input.dispatchMouseEvent", { type: "mouseMoved", ...points.a });
+    await S("Input.dispatchMouseEvent", { type: "mousePressed", ...points.a, button: "left", clickCount: 1 });
+    for (let step = 1; step <= 4; step++) await S("Input.dispatchMouseEvent", {
+      type: "mouseMoved", x: points.a.x + (points.b.x - points.a.x) * step / 4,
+      y: points.a.y + (points.b.y - points.a.y) * step / 4, buttons: 1,
+    });
+    await sleep(100);
+    if (inspect) await inspect();
+    await S("Input.dispatchMouseEvent", { type: "mouseReleased", ...points.b, button: "left", clickCount: 1 });
+    await sleep(150);
+  };
+  await drag({x: 410, y: 340}, {x: 477, y: 143}, async () => {
+    assert.ok(await evaluate(`document.querySelectorAll('.alignment-guides text').length >= 2`), "equal-spacing measurements are visible");
+  });
+  let moved = JSON.parse((await project()).pages[0].json).objects.find(o => o.id === "C");
+  assert.ok(Math.abs(moved.left - 450) < 0.1 && Math.abs(moved.top - 100) < 0.1, JSON.stringify(moved));
+  assert.equal(await evaluate(`document.querySelectorAll('.alignment-guides').length`), 0, "guides clear after drag");
+  pass("Pointer dragging snaps to equal gaps and object edges with live guides");
+  await click('[aria-label="Toggle snapping"]');
+  await drag({x: 480, y: 140}, {x: 477, y: 143});
+  moved = JSON.parse((await project()).pages[0].json).objects.find(o => o.id === "C");
+  assert.ok(Math.abs(moved.left - 447) < 1.5 && Math.abs(moved.top - 103) < 1.5, JSON.stringify(moved));
+  await click('[aria-label="Toggle snapping"]');
+  pass("Disabling snapping allows free placement");
+
+  const drop = async (pageId, type, value, x, y, file = false) => {
+    const actualPoint = await evaluate(`(() => {
+      const el = document.querySelector('[data-artboard-id="${pageId}"] .upper-canvas');
+      const r = el.getBoundingClientRect(); const dt = new DataTransfer();
+      if (${file}) dt.items.add(new File(['<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10" fill="green"/></svg>'], 'upload.svg', {type:'image/svg+xml'}));
+      else dt.setData(${JSON.stringify(type)}, ${JSON.stringify(value)});
+      const event = new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt,
+        clientX: r.left + ${x} * r.width / 540, clientY: r.top + ${y} * r.height / 700 });
+      el.dispatchEvent(event);
+      return { x: (event.clientX - r.left) * 540 / r.width, y: (event.clientY - r.top) * 700 / r.height };
+    })()`);
+    await sleep(300);
+    return actualPoint;
+  };
+  await click('[aria-label="Fit all artboards"]');
+  await evaluate(`document.querySelector('.workspace').dispatchEvent(new WheelEvent('wheel', {bubbles:true, deltaX:53, deltaY:-27}))`);
+  let expectedDrop = await drop("two", "shape", "rectangle", 123, 246);
+  let placed = JSON.parse((await project()).pages[1].json).objects.at(-1);
+  assert.ok(Math.abs(placed.left - expectedDrop.x) < 0.01 && Math.abs(placed.top - expectedDrop.y) < 0.01);
+  assert.equal((await project()).activeId, "two");
+  expectedDrop = await drop("one", "text-kind", "body", 61, 350);
+  placed = JSON.parse((await project()).pages[0].json).objects.at(-1);
+  assert.ok(Math.abs(placed.left - expectedDrop.x) < 0.01 && Math.abs(placed.top - expectedDrop.y) < 0.01);
+  expectedDrop = await drop("two", "image", "/images/garden.jpg", 44, 87);
+  await until(`JSON.parse(JSON.parse(localStorage.getItem('framelab-project')).pages[1].json).objects.at(-1).type === 'Image'`, "dropped image");
+  placed = JSON.parse((await project()).pages[1].json).objects.at(-1);
+  assert.ok(Math.abs(placed.left - expectedDrop.x) < 0.01 && Math.abs(placed.top - expectedDrop.y) < 0.01);
+  expectedDrop = await drop("one", "", "", 27, 63, true);
+  await until(`JSON.parse(JSON.parse(localStorage.getItem('framelab-project')).pages[0].json).objects.at(-1).type === 'Image'`, "uploaded image");
+  placed = JSON.parse((await project()).pages[0].json).objects.at(-1);
+  assert.ok(Math.abs(placed.left - expectedDrop.x) < 0.01 && Math.abs(placed.top - expectedDrop.y) < 0.01);
+  pass("Shapes, text, photos, and uploaded files land at the exact drop point after zoom and pan");
+
+  await clickText("Icons");
+  assert.equal(await evaluate(`document.querySelectorAll('.icon-grid button').length`), 40);
+  await evaluate(`(() => {
+    const select = document.querySelector('[aria-label="Icon category"]');
+    select.value = 'Nature'; select.dispatchEvent(new Event('change', {bubbles:true}));
+  })()`);
+  await until(`document.querySelectorAll('.icon-grid button').length === 8`, "icon category filter");
+  await evaluate(`(() => {
+    const el = document.querySelector('[aria-label="Search assets"]');
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, 'no-such-icon');
+    el.dispatchEvent(new Event('input', {bubbles:true}));
+  })()`);
+  await until(`document.querySelectorAll('.icon-grid button').length === 0 && document.querySelector('.icon-library').textContent.includes('No matching icons')`, "empty icon search");
+  await evaluate(`(() => {
+    const el = document.querySelector('[aria-label="Search assets"]');
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, 'leaf');
+    el.dispatchEvent(new Event('input', {bubbles:true}));
+  })()`);
+  await until(`document.querySelectorAll('.icon-grid button').length === 1`, "icon search");
+  await click('[aria-label="Add leaf icon"]');
+  await until(`JSON.parse(JSON.parse(localStorage.getItem('framelab-project')).pages[0].json).objects.at(-1).iconName === 'leaf'`, "vector icon insertion");
+  await click('[aria-label="Apply color #234b37"]');
+  let icon = JSON.parse((await project()).pages[0].json).objects.at(-1);
+  assert.equal(icon.type, "Group");
+  assert.ok(icon.objects.every(o => !o.stroke || o.stroke === "#234b37"), "icon strokes change color");
+  expectedDrop = await drop("two", "icon", "star", 78, 159);
+  await until(`JSON.parse(JSON.parse(localStorage.getItem('framelab-project')).pages[1].json).objects.at(-1).iconName === 'star'`, "icon drag insertion");
+  icon = JSON.parse((await project()).pages[1].json).objects.at(-1);
+  assert.ok(Math.abs(icon.left - expectedDrop.x) < 0.01 && Math.abs(icon.top - expectedDrop.y) < 0.01);
+  await reload();
+  await until(`document.querySelectorAll('.upper-canvas').length === 2 && !document.querySelector('.canvas-loading')`, "icon persistence");
+  icon = JSON.parse((await project()).pages[1].json).objects.at(-1);
+  assert.equal(icon.iconName, "star");
+  pass("Search, insert, recolor, drag, and reload editable vector icons");
+  await click('[aria-label="Fit all artboards"]');
+  const { data: workspaceShot } = await S("Page.captureScreenshot", { format: "png" });
+  fs.writeFileSync(path.join(responsiveShots, "shared-workspace.png"), Buffer.from(workspaceShot, "base64"));
+  const pagesBeforeThemes = JSON.stringify((await project()).pages);
+  for (const theme of ["light", "dark"]) {
+    if (await evaluate(`document.documentElement.dataset.theme !== '${theme}'`))
+      await pointerClick(`.theme-toggle[aria-label="Switch to ${theme} theme"]`);
+    for (const [width, height] of [[320, 568], [390, 844], [768, 1024], [1024, 768], [1440, 900]]) {
+      await S("Emulation.setDeviceMetricsOverride", {
+        width, height, deviceScaleFactor: 1, mobile: width < 900,
+      });
+      await sleep(180);
+      await pointerClick('[aria-label="Fit artboard to screen"]');
+      assert.equal(await evaluate(`document.documentElement.scrollWidth > innerWidth`), false,
+        `${theme} theme overflows at ${width}px`);
+      assert.equal(await evaluate(`getComputedStyle(document.documentElement).colorScheme`), theme);
+      await pointerClick('[aria-label="Open assets and layers"]');
+      if (width < 900) await pointerClick('[aria-label="Close assets and layers"]');
+      if (width < 1280) {
+        await pointerClick('[aria-label="Open properties"]');
+        await pointerClick('[aria-label="Close properties"]');
+      }
+      await pointerClick('.theme-toggle');
+      await pointerClick('.theme-toggle');
+      assert.equal(await evaluate(`document.documentElement.dataset.theme`), theme);
+      const { data } = await S("Page.captureScreenshot", { format: "png" });
+      fs.writeFileSync(path.join(responsiveShots, `${theme}-${width}.png`), Buffer.from(data, "base64"));
+      pass(`${theme} theme, theme switch, and panels at ${width}×${height}`);
+    }
+  }
+  assert.equal(JSON.stringify((await project()).pages), pagesBeforeThemes);
   assert.deepEqual(errors, []);
   pass("No uncaught browser errors");
   fs.writeFileSync(

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-type="software">
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/framelab-icon.svg" />
@@ -9,10 +9,26 @@
     />
     <meta
       name="description"
-      content="A little space for your next big idea. Create, edit, and export beautiful designs with FrameLab."
+      content="Create, edit, and export designs in FrameLab, your browser-based canvas editor."
     />
-    <meta name="theme-color" content="#345b3f" />
-    <title>FrameLab — Your little creative corner</title>
+    <meta name="theme-color" content="#ffffff" />
+    <meta name="page-type" content="software" />
+    <meta name="site-kind" content="software" />
+    <title>FrameLab — Design workspace</title>
+    <script>
+      try {
+        const saved = localStorage.getItem("framelab-theme");
+        document.documentElement.dataset.theme =
+          saved === "light" || saved === "dark" ? saved :
+          matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+      } catch {
+        document.documentElement.dataset.theme =
+          matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+      }
+      document.querySelector('meta[name="theme-color"]').setAttribute(
+        "content", document.documentElement.dataset.theme === "dark" ? "#161d26" : "#ffffff"
+      );
+    </script>
   </head>
   <body>
     <div id="root"></div>
