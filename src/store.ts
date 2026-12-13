@@ -28,6 +28,8 @@ function persist({ name, pages, activeId }: Omit<Project, "version">) {
 type State = Project & {
   history: History;
   savedLocally: boolean;
+  /** Another tab saved a different version. Saving here waits until one is chosen. */
+  conflict: boolean;
   /** A message from startup that the editor shows once. */
   notice: string;
   /** Apply one user action. Edits sharing a `mergeKey` in quick succession undo together. */
@@ -37,15 +39,21 @@ type State = Project & {
   restore: (project: Project, notice?: string) => void;
   travel: (direction: number) => void;
   retrySave: () => Promise<boolean>;
+  setConflict: (conflict: boolean) => void;
 };
 
 export const useProject = create<State>((set, get) => {
+  // Whether the newest project state reached storage. Media is tracked separately,
+  // so a slow media retry can never hide a project save that failed after it began.
+  let written = true;
+  const write = (next: Omit<Project, "version">) => { written = !get().conflict && persist(next); };
+  const isSaved = () => written && !hasUnsavedMedia();
   const apply = (next: Omit<Project, "version">, history: History) => {
-    const written = persist(next);
-    const savedLocally = written && !hasUnsavedMedia();
+    write(next);
+    const savedLocally = isSaved();
     set({ ...next, history, savedLocally });
     if (written && !savedLocally)
-      void retryUnsavedMedia().then((saved) => { if (saved) set({ savedLocally: true }); });
+      void retryUnsavedMedia().then(() => set({ savedLocally: isSaved() }));
   };
   const transact = (change: Partial<Omit<Project, "version">>, key: string | null) => {
     const state = get();
@@ -58,6 +66,7 @@ export const useProject = create<State>((set, get) => {
     ...blank,
     history: startHistory(blank),
     savedLocally: true,
+    conflict: false,
     notice: "",
     commit: (pages, activeId, mergeKey) =>
       transact({ pages, activeId: activeId ?? get().activeId }, mergeKey ?? null),
@@ -65,10 +74,13 @@ export const useProject = create<State>((set, get) => {
     navigate: (activeId) => {
       const { name, pages } = get();
       if (!pages.some((page) => page.id === activeId)) return;
-      set({ activeId, savedLocally: persist({ name, pages, activeId }) && !hasUnsavedMedia() });
+      write({ name, pages, activeId });
+      set({ activeId, savedLocally: isSaved() });
     },
     restore: (project, notice = "") => {
       const { name, pages, activeId } = parseProject(project);
+      // Opening a project is a deliberate choice of version.
+      set({ conflict: false });
       apply({ name, pages, activeId }, startHistory({ name, pages, activeId }));
       set({ notice });
     },
@@ -78,10 +90,19 @@ export const useProject = create<State>((set, get) => {
       if (result) apply(result.snapshot, result.history);
     },
     retrySave: async () => {
-      const media = await retryUnsavedMedia();
-      const savedLocally = persist(get()) && media;
+      await retryUnsavedMedia();
+      write(get());
+      const savedLocally = isSaved();
       set({ savedLocally });
       return savedLocally;
+    },
+    setConflict: (conflict) => {
+      if (conflict === get().conflict) return;
+      set({ conflict });
+      // Once the versions agree again, or this one is chosen, save straight away.
+      if (!conflict) write(get());
+      else written = false;
+      set({ savedLocally: isSaved() });
     },
   };
 });

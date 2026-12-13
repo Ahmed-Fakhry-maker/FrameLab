@@ -2,6 +2,8 @@ GATE: ERROR (separate website design audit timed out)
 
 ## Roadmap phases 0 and 1
 
+**Update, 13 December 2026.** After the fixes in the [roadmap audit](ROADMAP-AUDIT.md), 18 document tests, 64 browser checks, and 49 acceptance checks pass. New sections: `node scripts/acceptance.mjs tabs large photo`. The record below describes the build before those fixes.
+
 Checked on 12 December 2026 against the production build, with Chrome on Windows 10. TypeScript, Oxlint, 20 geometry checks, 14 document tests, the original 64 browser checks, and 36 acceptance checks pass. All 60 templates pass their build check.
 
 | Area | What was checked | Command |

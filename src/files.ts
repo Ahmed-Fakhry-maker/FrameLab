@@ -1,6 +1,7 @@
 // Startup, version 1 migration, and portable project files.
 import { StaticCanvas } from "fabric";
 import { addAsset, assetDataUrl, assetIsStored, loadAssets, removeUnusedAssets, saveBackup } from "./assets.ts";
+import { megabytes, packProject, PROJECT_FILE_LIMIT, ProjectFileError } from "./bundle.ts";
 import { seedCanvas } from "./editor.ts";
 import { useKits } from "./kits.ts";
 import { serialize } from "./render.ts";
@@ -76,6 +77,7 @@ export async function boot() {
   }
   await kits;
   restore(project ?? await starterProject(), notice);
+  watchOtherTabs();
   const keep = projectAssets(useProject.getState().pages);
   for (const kit of useKits.getState().kits) for (const logo of kit.logos) keep.add(logo.assetId);
   // Kit logos are needed for previews. Cleanup can finish after the editor opens.
@@ -83,26 +85,49 @@ export async function boot() {
   void removeUnusedAssets(keep);
 }
 
+/** Both tabs save to the same place, so a save made elsewhere needs a decision here. */
+function watchOtherTabs() {
+  window.addEventListener("storage", (event) => {
+    if (event.key !== STORAGE_KEY || !event.newValue) return;
+    try {
+      // Read both copies the same way, so only real differences count.
+      const { name, pages } = parseProject(JSON.parse(event.newValue));
+      const state = useProject.getState();
+      const mine = parseProject({ version: 2, name: state.name, pages: state.pages, activeId: state.activeId });
+      // Opening another artboard also saves, but changes nothing worth asking about.
+      const same = name === mine.name && JSON.stringify(pages) === JSON.stringify(mine.pages);
+      state.setConflict(!same);
+    } catch { /* An unreadable save is handled the next time the editor opens. */ }
+  });
+}
+/** Replace this tab's copy with the one another tab saved. */
+export async function openOtherVersion() {
+  const project = parseProject(JSON.parse(read(STORAGE_KEY) ?? "null"));
+  await Promise.all([loadAssets(projectAssets(project.pages)), useKits.getState().load()]);
+  useProject.getState().restore(project);
+}
+
 export const legacyCopy = () => read(LEGACY_KEY) ?? read(`${STORAGE_KEY}-damaged`);
 
+/** Everything needed to reopen this project elsewhere, and how many pictures could not be found. */
 export async function bundleProject() {
   const { name, pages, activeId } = useProject.getState();
   const used = new Set(pages.map((page) => page.meta?.kitId));
-  const brandKits = useKits.getState().kits.filter((kit) => used.has(kit.id));
-  const assets: Record<string, string> = {};
+  const kits = useKits.getState().kits.filter((kit) => used.has(kit.id));
   const wanted = projectAssets(pages);
-  for (const kit of brandKits) for (const logo of kit.logos) wanted.add(logo.assetId);
+  for (const kit of kits) for (const logo of kit.logos) wanted.add(logo.assetId);
+  const missing = await loadAssets(wanted);
+  const assets: Record<string, string> = {};
   for (const id of wanted) {
     const data = await assetDataUrl(id);
     if (data) assets[id] = data;
   }
-  return new Blob([JSON.stringify({ version: 2, name, pages, activeId, assets, brandKits }, null, 2)],
-    { type: "application/json" });
+  return { files: packProject({ name, pages, activeId }, assets, kits), missing: missing.length };
 }
 
-const FILE_LIMIT = 200 * 1024 * 1024;
 export async function openProjectFile(file: File) {
-  if (file.size > FILE_LIMIT) throw new Error("Project file is too large");
+  if (file.size > PROJECT_FILE_LIMIT)
+    throw new ProjectFileError(`This file is ${megabytes(file.size)}. Project files can be up to ${megabytes(PROJECT_FILE_LIMIT)}.`);
   const value = JSON.parse(await file.text());
   if (value?.version === 1) {
     useProject.getState().restore(await upgrade(value));

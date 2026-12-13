@@ -67,7 +67,8 @@ import {
 } from "./commands";
 import { defaultFonts, loadDesignImage, makeElement, named, palette } from "./editor";
 import type { DesignObject } from "./editor";
-import { bundleProject, legacyCopy, openProjectFile } from "./files";
+import { ProjectFileError } from "./bundle";
+import { bundleProject, legacyCopy, openOtherVersion, openProjectFile } from "./files";
 import { bundledFonts, loadFont, missingFonts, systemFonts } from "./fonts";
 import { canonical, exportPage, serialize, thumbnail, idle, withSurface } from "./render";
 import type { ExportFormat } from "./render";
@@ -78,8 +79,12 @@ import { ArtboardCanvas, ArtboardPreview } from "./ArtboardCanvas";
 import { BrandDialog } from "./BrandDialog";
 import { BrandPanel } from "./BrandPanel";
 import type { BrandTarget } from "./BrandPanel";
+import { CropDialog } from "./CropDialog";
 import { FontDialog } from "./FontDialog";
 import { LayerSettings } from "./LayerSettings";
+import { cropPhoto, renderPhoto } from "./photoRender";
+import { parseAdjust } from "./schema";
+import type { PhotoAdjust } from "./schema";
 import { coverImage } from "./resize";
 import { ResizeDialog } from "./ResizeDialog";
 import { ReviewList } from "./ReviewList";
@@ -92,7 +97,7 @@ import "./features.css";
 
 type Tool = "select" | "hand" | "text" | "shapes" | "images" | "templates" | "brand";
 type Placement = { x: number; y: number; canvas: Canvas; pageId: string };
-type Modal = "export" | "shortcuts" | "projects" | "preview" | "resize" | "brand" | "fonts" | null;
+type Modal = "export" | "shortcuts" | "projects" | "preview" | "resize" | "brand" | "fonts" | "crop" | null;
 /** Artboards beyond this many stay on screen as pictures until they are selected. */
 const LIVE_ARTBOARDS = 6;
 function useMediaQuery(query: string) {
@@ -386,7 +391,8 @@ function App() {
   const notify = useCallback((text: string) => {
     setToast(text);
     if (toastTimer.current) clearTimeout(toastTimer.current);
-    toastTimer.current = setTimeout(() => setToast(""), 3200);
+    // Longer messages stay long enough to read.
+    toastTimer.current = setTimeout(() => setToast(""), Math.max(3200, text.length * 60));
   }, []);
   const sync = useCallback(() => {
     const c = canvas.current;
@@ -467,6 +473,8 @@ function App() {
     }, 120);
     return () => { cancelled = true; clearTimeout(timer); };
   }, [project.pages]);
+  // Hiding the warning covers one failure. A later one has to be seen again.
+  if (recoveryHidden && project.savedLocally) setRecoveryHidden(false);
   useEffect(() => {
     if (menu) void latestBackup().then((saved) => setBackup(saved?.raw ?? legacyCopy()));
   }, [menu]);
@@ -576,12 +584,26 @@ function App() {
         const { focal: _, ...layout } = (image as DesignObject).layout ?? {};
         (image as DesignObject).layout = Object.keys(layout).length ? layout : undefined;
       }
+      await renderPhoto(image);
+      if (canvas.current !== c) return;
       image.set("dirty", true);
       image.setCoords();
       c.requestRenderAll();
       commit();
       notify("Image replaced");
     } catch { notify("This image could not be opened. Try another file."); }
+  };
+  const settlePhoto = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const adjustPhoto = (adjust: PhotoAdjust, key?: string) => {
+    const image = canvas.current?.getActiveObject();
+    if (!(image instanceof FabricImage)) return;
+    (image as DesignObject).adjust = parseAdjust(adjust);
+    if (settlePhoto.current) clearTimeout(settlePhoto.current);
+    const failed = () => notify("This picture is too large to edit in this browser.");
+    // Follow the slider with a small preview, then sharpen it once the slider rests.
+    renderPhoto(image, key ? "draft" : "preview").catch(failed);
+    if (key) settlePhoto.current = setTimeout(() => void renderPhoto(image).catch(failed), 180);
+    commit(key && `adjust-${key}:${(image as DesignObject).id}`);
   };
   const addIcon = async (id: string, placement?: Placement) => {
     const c = placement?.canvas || canvas.current;
@@ -649,13 +671,26 @@ function App() {
     a.href = url;
     a.download = filename;
     a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    // Browsers can ask before saving several files, so keep the address until that is answered.
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
   };
   const downloadProject = async () => {
     commit();
-    try { saveFile(await bundleProject(), `${useProject.getState().name || "Untitled project"}.framelab`); }
-    catch { notify("The project could not be downloaded. Please try again."); return; }
-    notify("Project downloaded");
+    try {
+      const { files, missing } = await bundleProject();
+      const name = useProject.getState().name || "Untitled project";
+      files.forEach((file, index) =>
+        saveFile(file, `${name}${files.length > 1 ? ` (${index + 1} of ${files.length})` : ""}.framelab`));
+      const done = files.length > 1
+        ? `This project is too large for one file, so its artboards were saved in ${files.length} files. Keep all of them.`
+        : "Project downloaded";
+      notify(missing
+        ? `${done}${files.length > 1 ? "" : "."} ${missing} image${missing === 1 ? " is" : "s are"} no longer in this browser and could not be included.`
+        : done);
+    } catch (error) {
+      notify(error instanceof ProjectFileError ? error.message : "The project could not be downloaded. Please try again.");
+      return;
+    }
     setMenu(false);
   };
   const downloadBackup = () => {
@@ -877,8 +912,8 @@ function App() {
       await openProjectFile(file);
       setModal(null);
       notify(useProject.getState().notice || "Project opened");
-    } catch {
-      notify("Choose a valid FrameLab project file");
+    } catch (error) {
+      notify(error instanceof ProjectFileError ? error.message : "Choose a valid FrameLab project file");
     }
   };
   const isText = selection instanceof Textbox;
@@ -1059,7 +1094,17 @@ function App() {
           </div>
         )}
       </header>
-      {!project.savedLocally && !recoveryHidden && (
+      {project.conflict && (
+        <div className="recovery-banner" role="alert">
+          <TriangleAlert size={17} />
+          <p><strong>This project was changed in another tab.</strong> Saving is paused here until you choose which version to keep.</p>
+          <button className="small-button primary" onClick={() => void openOtherVersion()
+            .then(() => notify("Opened the version from the other tab"))
+            .catch(() => notify("The other version could not be opened. This one is still here."))}>Open other version</button>
+          <button className="small-button" onClick={() => { project.setConflict(false); notify("Kept the version in this tab"); }}>Keep this version</button>
+        </div>
+      )}
+      {!project.savedLocally && !project.conflict && !recoveryHidden && (
         <div className="recovery-banner" role="alert">
           <TriangleAlert size={17} />
           <p><strong>This browser could not save your latest changes.</strong> Download the project to keep them.</p>
@@ -2259,6 +2304,8 @@ function App() {
                   <LayerSettings
                     objects={(selection instanceof ActiveSelection ? selection.getObjects() : [selection]) as DesignObject[]}
                     onReplaceImage={(file) => void replaceImage(file)}
+                    onAdjust={adjustPhoto}
+                    onCrop={() => setModal("crop")}
                     onChange={(change, key) => {
                       const items = (canvas.current?.getActiveObjects() ?? []) as DesignObject[];
                       items.forEach(change);
@@ -2367,6 +2414,8 @@ function App() {
                         ? "Apply brand kit"
                         : modal === "fonts"
                           ? "Missing fonts"
+                          : modal === "crop"
+                          ? "Crop picture"
                           : "Keyboard shortcuts"
             }
             onClick={(e) => e.stopPropagation()}
@@ -2401,6 +2450,15 @@ function App() {
                   replacePages(pages);
                   notify("Fonts replaced");
                 });
+              }} />
+            ) : modal === "crop" && selection instanceof FabricImage ? (
+              <CropDialog image={selection} onApply={(box) => {
+                cropPhoto(selection, box);
+                void renderPhoto(selection).catch(() => {});
+                canvas.current?.requestRenderAll();
+                commit();
+                setModal(null);
+                notify("Picture cropped");
               }} />
             ) : modal === "preview" ? (
               <img

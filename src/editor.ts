@@ -12,8 +12,8 @@ import {
 import type { StaticCanvas } from "fabric";
 import { addAsset, assetUrl } from "./assets.ts";
 import { fontAvailable, loadFonts } from "./fonts.ts";
-import type { BrandLink, LayoutHints } from "./schema.ts";
-FabricObject.customProperties = ["id", "layerName", "iconName", "brand", "layout"];
+import type { BrandLink, LayoutHints, PhotoAdjust } from "./schema.ts";
+FabricObject.customProperties = ["id", "layerName", "iconName", "brand", "layout", "adjust"];
 Object.assign(FabricObject.ownDefaults, { originX: "left", originY: "top" });
 export type DesignObject = FabricObject & {
   id?: string;
@@ -21,6 +21,7 @@ export type DesignObject = FabricObject & {
   iconName?: string;
   brand?: BrandLink;
   layout?: LayoutHints;
+  adjust?: PhotoAdjust;
 };
 export const palette = [
   "#234b37",

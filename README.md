@@ -25,6 +25,7 @@ npm run preview     # Serve the production build
 - Start from 60 editable templates: posts, stories, posters, invitations, business cards, and slides. Search them or filter by category. Adding one is a single undo step.
 - Save brand kits with logos, five color roles, and heading and body fonts. Preview a kit on the selection, one artboard, or the whole project before applying it. Layers you styled by hand keep their look unless you include them.
 - Use **Resize and copy** to turn one design into several sizes at once. Text rewraps, pictures crop around their focal point, and anything that needs attention is listed for review.
+- Edit photos without changing the original: eight filters, sliders for exposure, contrast, saturation, warmth, and sharpness, and cropping with free or fixed shapes. Exports use the full-size picture.
 - Replace a picture while keeping its frame. Set its focal point, and choose how a layer is anchored when resized.
 - Add eight shapes, text, botanical photos, and uploaded images. Drag shapes, text, photos, icons, or image files to an exact position on any artboard, including after panning and zooming.
 - Browse 40 editable Lucide vector icons, search by name or keyword, filter by category, and insert by clicking or dragging. Resize, rotate, and recolor inserted icons.
@@ -69,7 +70,7 @@ These checks run the production build in a clean headless browser, so build firs
 npm run build
 npm test                  # Geometry, saved files, brand kits, and template checks
 npm run test:browser      # Editing, phones, touch, themes, and exports
-npm run test:acceptance   # Old projects, recovery, templates, brand kits, and resizing
+npm run test:acceptance   # Old projects, recovery, photo editing, templates, brand kits, and resizing
 ```
 
 Run part of the acceptance suite by naming sections, for example `node scripts/acceptance.mjs brand resize`.
@@ -82,8 +83,10 @@ The smoke test launches an isolated headless Chromium profile and checks 16 resp
 
 - `src/schema.ts`: project format, validation, and the version 1 reader.
 - `src/assets.ts` and `src/files.ts`: media storage, startup, upgrades, backups, and project files.
+- `src/bundle.ts`: writing portable project files and their size limit.
 - `src/history.ts`, `src/commands.ts`: undo history and actions that make one undo step.
 - `src/render.ts`: offscreen drawing for exports and previews.
+- `src/photo.ts`, `src/photoRender.ts`: photo edits, cropping, and drawing them at preview or full size.
 - `src/templates.ts`, `src/brand.ts`, `src/resize.ts`, `src/layout.ts`: templates, brand kits, and resizing.
 - `scripts/templates/`: source of the template library. Run `npm run templates` to redraw `public/templates`.
 - `src/App.tsx`: editor layout, interaction handlers, properties panels, and dialogs.
@@ -94,7 +97,7 @@ The smoke test launches an isolated headless Chromium profile and checks 16 resp
 - `src/store.ts`: project state and browser persistence.
 - `scripts/smoke.mjs`: browser integration checks without an additional test framework.
 
-Projects are stored locally; there is no account, cloud sync, or collaboration backend. Pictures are stored once in IndexedDB, and the project refers to them. If the browser runs out of space, the editor says so and offers a download that contains everything. Brand kits belong to this browser; a project file includes the kits it uses.
+Projects are stored locally; there is no account, cloud sync, or collaboration backend. Pictures are stored once in IndexedDB, and the project refers to them. If the browser runs out of space, the editor says so and offers a download that contains everything. Project files can be up to 200 MB; a larger project downloads as several files, each holding some of its artboards. If the project changes in another tab, saving pauses until you choose which version to keep. Brand kits belong to this browser; a project file includes the kits it uses.
 
 Projects from the first version are upgraded when opened. The original save stays until the upgraded copy has reopened completely. It is then kept as a backup, available under **Download backup** in the project menu.
 

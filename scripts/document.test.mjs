@@ -5,8 +5,10 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { HISTORY_LIMIT, MERGE_WINDOW, record, startHistory, step } from "../src/history.ts";
 import {
-  assetsIn, migrateV1, normalizeCanvas, paletteRoles, parseBundle, parseKit, parseProject, projectAssets, refreshIds, walkLayers,
+  assetsIn, migrateV1, normalizeCanvas, paletteRoles, parseAdjust, parseBundle, parseKit, parseProject, projectAssets, refreshIds, walkLayers,
 } from "../src/schema.ts";
+import { packProject, PROJECT_FILE_LIMIT, ProjectFileError } from "../src/bundle.ts";
+import { adjustKeys, adjustPixels, isNeutral, moveCrop, photoPresets, resizeCrop, sharpenRadius, shapeCrop } from "../src/photo.ts";
 import { applyKit, contrast, markManual, replaceFonts } from "../src/brand.ts";
 import { fitAxis } from "../src/layout.ts";
 import { checkTemplates } from "./check-templates.mjs";
@@ -215,4 +217,89 @@ test("resizing keeps edges aligned and gives spare room to empty areas", () => {
   const tight = fitAxis({ from: 100, to: 40, scale: 1, edges: [], covers: [{ start: 10, end: 90, need: 80 }] });
   assert.equal(tight.fits, false);
   assert.ok(Math.abs(tight.map(100) - 40) < 1e-9, "a design that cannot fit is still contained");
+});
+
+test("project files stay within the limit and reopen, splitting only when they must", async () => {
+  const media = (digit, length) => [digit.repeat(64), `data:image/png;base64,${"A".repeat(length)}`];
+  const board = (id, digit, values) => page([{ type: "Image", id: `${id}-picture`, src: `asset:${digit.repeat(64)}` }], { id, name: `Board ${id}`, ...values });
+  const brand = kit("k", "12345", [{ assetId: "d".repeat(64), name: "Logo", width: 10, height: 10 }]);
+  const source = { name: "Größe ✓", activeId: "two", pages: [board("one", "a"), board("two", "b", { meta: { kitId: "k" } }), board("three", "c")] };
+  const assets = Object.fromEntries([media("a", 4000), media("b", 4000), media("c", 4000), media("d", 400)]);
+  const pack = (limit) => packProject(source, assets, [brand], limit);
+  const load = async (file) => parseBundle(JSON.parse(await file.text()));
+
+  const [whole] = pack();
+  const opened = await load(whole);
+  assert.deepEqual(opened.project, { version: 2, ...source });
+  assert.deepEqual(opened.assets, assets);
+  assert.equal(opened.brandKits.length, 1);
+  assert.equal(pack(whole.size).length, 1, "exactly at the limit is one file");
+
+  for (const limit of [whole.size - 1, 10000, 6000]) {
+    const files = pack(limit);
+    assert.ok(files.length > 1 && files.every((file) => file.size <= limit));
+    const parts = await Promise.all(files.map(load));
+    assert.deepEqual(parts.flatMap(({ project: { pages } }) => pages), source.pages, "every artboard, in order");
+    for (const part of parts) for (const id of projectAssets(part.project.pages)) assert.equal(part.assets[id], assets[id]);
+    const branded = parts.find(({ project: { pages } }) => pages.some(({ id }) => id === "two"));
+    assert.ok(branded.assets["d".repeat(64)] && branded.project.activeId === "two", "the kit and its logo follow the artboard");
+  }
+  assert.throws(() => pack(3000), (error) => error instanceof ProjectFileError && error.message.includes("Board one"));
+  const long = packProject({ ...source, name: "n".repeat(100) }, assets, [brand], whole.size - 1);
+  for (const file of long) await load(file);
+  assert.equal(PROJECT_FILE_LIMIT, 200 * 1024 * 1024);
+});
+
+test("photo recipes adjust pixels the same way in one pass or in strips", () => {
+  const width = 24, height = 30, data = new Uint8ClampedArray(width * height * 4);
+  for (let i = 0; i < data.length; i++) data[i] = i % 4 === 3 ? (i % 52 === 3 ? 0 : 255) : (i * 7919) % 256;
+  const visible = (pixels, check) => { for (let i = 0; i < pixels.length; i += 4) if (data[i + 3]) check(pixels.subarray(i, i + 4), i); };
+  visible(adjustPixels(data, width, height, {}), (pixel, i) => assert.deepEqual([...pixel], [...data.subarray(i, i + 4)], "no recipe, no change"));
+  visible(adjustPixels(data, width, height, { saturation: -100 }), ([r, g, b]) => assert.ok(Math.abs(r - g) <= 1 && Math.abs(g - b) <= 1));
+  const total = (recipe) => adjustPixels(data, width, height, recipe).reduce((sum, value) => sum + value, 0);
+  assert.ok(total({ exposure: 40 }) > total({}) && total({ exposure: -40 }) < total({}));
+  const warm = adjustPixels(data, width, height, { warmth: 50 });
+  visible(warm, ([r, , b], i) => assert.ok(r >= data[i] && b <= data[i + 2]));
+  for (const { adjust } of photoPresets) for (const radius of [1, 3]) {
+    const recipe = { ...adjust, sharpness: 60 }, whole = adjustPixels(data, width, height, recipe, radius);
+    const strips = [];
+    for (let y = 0; y < height; y += 7) {
+      const top = Math.max(0, y - radius), end = Math.min(height, y + 7), bottom = Math.min(height, end + radius);
+      strips.push(...adjustPixels(data.subarray(top * width * 4, bottom * width * 4), width, bottom - top, recipe, radius, y - top, end - top));
+    }
+    assert.deepEqual(strips, [...whole], "strips meet without seams");
+    for (let i = 3; i < data.length; i += 4) assert.equal(whole[i], data[i], "transparency is kept");
+  }
+  const cutout = new Uint8ClampedArray([0, 0, 0, 0, 200, 200, 200, 255, 200, 200, 200, 255]);
+  assert.equal(adjustPixels(cutout, 3, 1, { sharpness: 100 })[4], 200, "no halo beside transparency");
+  assert.equal(sharpenRadius(4000), 3);
+  assert.equal(sharpenRadius(4000, 0.32), 1);
+});
+
+test("photo recipes are cleaned when a project opens", () => {
+  for (const { adjust } of photoPresets) assert.deepEqual(parseAdjust(adjust) ?? {}, adjust);
+  assert.ok(isNeutral(parseAdjust({ exposure: 0, contrast: "9", warmth: NaN, other: 4 })));
+  assert.deepEqual(parseAdjust({ exposure: 900, contrast: -900, sharpness: -5, warmth: 2.6 }), { exposure: 100, contrast: -100, warmth: 3 });
+  const { canvas } = normalizeCanvas(JSON.stringify({ objects: [{ type: "Image", id: "a", adjust: { saturation: -500 } }, { type: "Image", id: "b", adjust: "x" }] }));
+  assert.deepEqual(canvas.objects.map(({ adjust }) => adjust), [{ saturation: -100 }, undefined]);
+  assert.equal(adjustKeys.length, 5);
+});
+
+test("crop frames stay inside the picture and keep their shape", () => {
+  const picture = { width: 1200, height: 800 };
+  const inside = (box) => box.x >= -0.001 && box.y >= -0.001 && box.x + box.width <= 1200.001 && box.y + box.height <= 800.001 && box.width > 0 && box.height > 0;
+  const start = { x: 300, y: 200, width: 400, height: 300 };
+  assert.deepEqual(moveCrop(start, 9999, -9999, picture), { ...start, x: 800, y: 0 });
+  assert.deepEqual(resizeCrop(start, "nw", 50, 20, picture), { x: 350, y: 220, width: 350, height: 280 });
+  for (const ratio of [undefined, 1, 16 / 9, 9 / 16]) {
+    const from = ratio ? shapeCrop(start, ratio, picture) : start;
+    assert.ok(inside(from));
+    for (const corner of ["nw", "ne", "sw", "se"]) for (const dx of [-5000, -60, 0, 60, 5000]) for (const dy of [-5000, -45, 45, 5000]) {
+      const box = resizeCrop(from, corner, dx, dy, picture, ratio);
+      assert.ok(inside(box), JSON.stringify({ ratio, corner, dx, dy, box }));
+      if (ratio) assert.ok(Math.abs(box.width / box.height - ratio) < 0.001);
+      const edge = (item) => [corner.endsWith("w") ? item.x + item.width : item.x, corner.startsWith("n") ? item.y + item.height : item.y];
+      edge(box).forEach((value, axis) => assert.ok(Math.abs(value - edge(from)[axis]) < 0.001, "the opposite corner stays put"));
+    }
+  }
 });

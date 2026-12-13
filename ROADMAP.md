@@ -23,7 +23,7 @@ Start content design, provider access requests, and technical trials in phase 0.
 
 ## Status
 
-Updated 12 December 2026. **Accepted** means every acceptance check in this roadmap passes in a local production build. A category counts towards coverage only after it is **released**, so coverage is still 0 of 16 until this build ships. It becomes 3 of 16 then.
+Updated 13 December 2026. **Accepted** means every acceptance check in this roadmap passes in a local production build. A category counts towards coverage only after it is **released**, so coverage is still 0 of 16 until this build ships. It becomes 3 of 16 then.
 
 | Item | Status | Evidence | Release |
 | --- | --- | --- | --- |
@@ -31,7 +31,8 @@ Updated 12 December 2026. **Accepted** means every acceptance check in this road
 | 1 · Template library | Accepted | `acceptance.mjs templates`, build check | Not released |
 | 2 · Brand kits | Accepted | `acceptance.mjs brand fonts` | Not released |
 | 3 · Automatic design resizing | Accepted | `acceptance.mjs resize demo` | Not released |
-| 4 to 12 | Planned | | |
+| 4 · Advanced photo editing | In development | Cropping, adjustments, and filters: `acceptance.mjs photo`. Background removal and object removal are missing. | Not released |
+| 5 to 12 | Planned | | |
 
 Phase 0 measurements used an emulated phone. Repeat them on a real one before release.
 

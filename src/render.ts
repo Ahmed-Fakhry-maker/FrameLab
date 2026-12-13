@@ -5,6 +5,7 @@ import type { Canvas } from "fabric";
 import { dehydrate, embedMedia, hydrate, toDataUrl } from "./assets.ts";
 import { exportSVG } from "./editor.ts";
 import { fontFaces, fontsIn, loadFonts } from "./fonts.ts";
+import { renderFullPhotos } from "./photoRender.ts";
 import type { CanvasJson, Page } from "./schema.ts";
 
 export const PAPER = "#f6f3e9";
@@ -56,6 +57,7 @@ export const canonical = (page: Surface) => withSurface(page, serialize);
 export type ExportFormat = "PNG" | "SVG" | "PDF";
 export async function exportPage(page: Surface, format: ExportFormat, scale: number): Promise<Blob> {
   return withSurface(page, async (canvas) => {
+    await renderFullPhotos(canvas);
     if (format === "SVG") {
       const svg = await embedMedia(exportSVG(canvas));
       const faces = page.json ? await fontFaces(fontsIn(JSON.parse(page.json) as CanvasJson)) : "";

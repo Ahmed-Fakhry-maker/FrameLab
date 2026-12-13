@@ -1,16 +1,21 @@
 import { useRef } from "react";
+import type { ComponentProps } from "react";
 import { FabricImage, Textbox } from "fabric";
 import { Image, Link2, Scaling } from "lucide-react";
 import { roleLabels } from "./brand";
 import type { DesignObject } from "./editor";
+import { PhotoSettings } from "./PhotoSettings";
 import { fontRoles, paletteRoles } from "./schema";
 import type { BrandLink, FontRole, HorizontalAnchor, LayoutHints, PaletteRole, VerticalAnchor } from "./schema";
 
+type PhotoProps = ComponentProps<typeof PhotoSettings>;
 type Props = {
   objects: DesignObject[];
   /** Change the selected objects, then save them as one undoable step. */
   onChange: (change: (object: DesignObject) => void, key: string) => void;
   onReplaceImage: (file: File) => void;
+  onAdjust: PhotoProps["onAdjust"];
+  onCrop: PhotoProps["onCrop"];
 };
 const focusPoints = [0, 0.5, 1].flatMap((y) => [0, 0.5, 1].map((x) => ({ x, y })));
 const focusName = ({ x, y }: { x: number; y: number }) =>
@@ -20,7 +25,7 @@ const tidy = <T extends object>(value: T) => {
   return entries.length ? (Object.fromEntries(entries) as T) : undefined;
 };
 
-export function LayerSettings({ objects, onChange, onReplaceImage }: Props) {
+export function LayerSettings({ objects, onChange, onReplaceImage, onAdjust, onCrop }: Props) {
   const picker = useRef<HTMLInputElement>(null);
   const [first] = objects;
   const brand = first.brand ?? {}, layout = first.layout ?? {};
@@ -36,6 +41,7 @@ export function LayerSettings({ objects, onChange, onReplaceImage }: Props) {
   const focal = layout.focal;
   return (
     <>
+      {isImage && !brand.logo && <PhotoSettings image={first} onAdjust={onAdjust} onCrop={onCrop} />}
       {isImage && (
         <section className="properties-section" aria-label="Picture">
           <div className="section-heading"><h2>Picture</h2><Image size={14} /></div>

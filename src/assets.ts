@@ -115,7 +115,10 @@ export function assetUrl(id: string) {
 }
 export async function assetDataUrl(id: string) {
   const blob = blobs.get(id);
-  return blob ? toDataUrl(blob) : null;
+  if (!blob) return null;
+  // Some systems give picture files no type. Browsers recognize the bytes, but
+  // project files only accept media that is labelled as an image.
+  return (await toDataUrl(blob)).replace(/^data:(?!image\/)[^;,]*/, "data:image/png");
 }
 /** Replace temporary image addresses with embedded data, for files that leave the app. */
 export async function embedMedia(markup: string) {

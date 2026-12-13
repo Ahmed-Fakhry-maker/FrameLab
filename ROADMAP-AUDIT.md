@@ -1,0 +1,94 @@
+# FrameLab roadmap audit · 13 December 2026
+
+**Incomplete.** At commit `0cf4fdb`, three of the twelve targeted categories have end-to-end implementations. That is 25% of the target, or 18.75% of the original sixteen categories. The [release rule](ROADMAP.md#status) requires a shipped version. The repository records zero released categories. This review covers the local checkout and its production build, with no independent deployment evidence.
+
+## Fresh verification
+
+| Command | Result |
+| --- | --- |
+| `npm run build` | Passed including TypeScript and all 60 manifests. The sandbox denied access to the output directory, so the successful run used the host. |
+| `npm run lint` | Passed |
+| `npm test` | 20 geometry checks and 14 document tests passed |
+| `npm run test:browser` | First run stopped at [tooltip assertion](scripts/smoke.mjs#L114), expecting lightning and reading arrow left. Direct rerun of the same script passed 64 checks. The cause was unresolved at the time; see finding 7. |
+| `npm run test:acceptance` | 36 checks passed in the local production build, including 60 template round trips, 30 picture replacements, brand switching across three artboards, font substitution, resize and undo, multi-format export, keyboard controls and both themes at four sizes. |
+
+The [acceptance suite](scripts/acceptance.mjs#L1) targets phases 0 and 1. It provides no acceptance evidence for phases 2 through 6. Add workflow tests with each remaining category and record a release version before counting it.
+
+## Acceptance review
+
+| Roadmap item | Assessment | Evidence or missing workflow |
+| --- | --- | --- |
+| Phase 0, project protection | Implemented with limits | Version 2 migration, IndexedDB media, history, commands and fixtures exist. Browser checks passed for legacy exports, interrupted migration, offline reopen and storage recovery. [Trials](docs/trials.md) used phone emulation and the prototype scripts were discarded. |
+| 1. Templates | Implemented | [Catalog validation](scripts/check-templates.mjs) checks six categories, metadata, asset hashes and editable layers. All 60 passed the build check. |
+| 2. Brand kits | Implemented | [Brand application](src/brand.ts), kit storage, font substitution and preview dialogs exist. Unit tests passed for switching roles, manual exceptions and logo sizing. |
+| 3. Resizing | Implemented | [Resize logic](src/resize.ts) and the copy dialog support multiple output sizes and review flags. Edge alignment passed unit testing. |
+| 4. Photo editing | Missing at `0cf4fdb`, now started | Replacing and fitting a picture does not provide editable enhancement recipes, subject masks or object removal. |
+| 5. Stock media | Missing | Local images and icons exist. No provider search, favorites, audio or footage attachment and playback workflow. |
+| 6. Presentations | Missing | Slide templates and a [slide page type](src/schema.ts#L4) exist. No timed player, notes, media controls or multipage handouts. |
+| 7. Whiteboards | Missing | Workspace navigation exists. No sticky notes, bound connectors, freehand board or section export. |
+| 8. Documents and PDF | Missing | [PDF output](src/render.ts#L68) embeds a PNG of one page. No editable PDF import, flowing blocks or searchable multipage export. |
+| 9. Spreadsheets | Missing | No grid, formula evaluation, CSV workflow or linked charts. |
+| 10. Websites and email | Missing | No responsive section editor, HTML exports, site publishing or withdrawal. |
+| 11. Integrations | Missing | No authenticated Drive or Dropbox connectors, token lifecycle or account isolation. |
+| 12. Collaboration | Missing | No hosted workspaces, roles, synchronization, comments, team templates or per-user undo. |
+
+The four deferred categories are outside the target. Phase 0 earns no category credit.
+
+## Findings
+
+Findings 1 to 3 came from the original audit. Findings 4 to 8 were added on review. The code changes were made on top of `0cf4fdb`. The table above describes that commit; results after the changes are under [Verification after the fixes](#verification-after-the-fixes).
+
+| # | Severity | Finding | Status |
+| --- | --- | --- | --- |
+| 1 | High | A recovery download could be too large for the app to open, and left out missing pictures without saying so. | Fixed |
+| 2 | Medium | A late media retry could show "All changes saved" after a newer save had failed. | Fixed, reproduced on the old build first |
+| 3 | Gap | The design audit is incomplete and no physical phone has been measured. | **Open** |
+| 4 | High | Two tabs on the same project silently overwrote each other. The last one to save won. | Fixed |
+| 5 | Medium | Hiding the "could not save" message hid it for every later failure until a reload. | Fixed |
+| 6 | Medium | A picture whose file type the system does not know could be added, but the downloaded project was then refused. | Fixed |
+| 7 | Medium | The tooltip check failed at random. | Fixed, cause found |
+| 8 | Low | One acceptance assertion (`length >= 0`) could never fail. | Removed |
+
+**1. Recovery downloads.** [bundle.ts](src/bundle.ts) now holds one 200 MB limit for saving and opening. A larger project downloads as several files. Each is a complete project with some of the artboards, and no artboard is dropped. A refused file says how large it is and what the limit is.
+
+- The audit asked to require every referenced picture. Refusing would leave someone who has lost one picture unable to save the rest, so the download goes ahead and states how many are missing. It also looks in browser storage first, where the old version only looked in memory.
+- A single artboard over 200 MB still cannot be downloaded. The message names the artboard.
+- Parts cannot be merged back into one project inside the app.
+
+**2. Saved status.** [store.ts](src/store.ts) tracks the newest project save separately from media. A finished media retry can no longer report success for both.
+
+**4. Two tabs.** When another tab saves a different version, saving pauses and a banner offers **Open other version** or **Keep this version**. Selecting another artboard is not a conflict. This does not merge edits; that is category 12.
+
+**7. Tooltip check.** This closes the unresolved cause under *Fresh verification*. The check scrolls, then moves the pointer. If the computer pauses in between, the control that scrolled under the resting pointer opens its own description, and the check read that one. A 500 ms pause reproduced it. The check now waits for the description that belongs to its control, and passes with the same pause.
+
+## Verification after the fixes
+
+| Command | Result |
+| --- | --- |
+| `npm run build`, `npm run lint` | Passed |
+| `npm test` | 20 geometry checks and 18 document tests passed |
+| `npm run test:browser` | 64 checks passed |
+| `npm run test:acceptance` | 49 checks passed. The new ones cover late retries, two tabs, missing and untyped pictures, files at, just below, and above 200 MB, and photo editing. |
+
+The last full acceptance run passed 45 checks. The other four, in `fonts` and `resize`, stopped on a mistake in a test helper and passed once it was corrected. Several checks failed at random while the computer was short on memory. Each was traced to a fixed wait in the test scripts and now waits for the result.
+
+## Remaining before release
+
+1. Measure photo-heavy projects on a real phone, and either finish or retire the design audit (finding 3).
+2. Choose a version number (`package.json` still says 0.0.0), ship the build, and record the version in the [roadmap status](ROADMAP.md#status). Categories 1 to 3 count only then.
+
+## Order for the missing categories
+
+Category 4 has started, and the others have not. Each is a project of its own, and some cannot be finished with code alone.
+
+**4. Photo editing, first part.** Pictures can be cropped, adjusted (exposure, contrast, saturation, warmth, sharpness), and given one of eight filters. The original file is kept, and every step can be undone. The first trial suggested WebGL and a worker. The code instead follows sliders with a 640-pixel preview and processes exports in strips, so preview and export share one calculation and work offline. Moving a slider on a 17.7 megapixel photo froze a laptop for at most 181 ms. A real phone has not been measured. The category does not count yet, because background removal and object removal are missing.
+
+| Next | Category | Needs first |
+| --- | --- | --- |
+| 1 | 4. Photo editing, remaining part | The background and object removal trial that [trials](docs/trials.md) left open. |
+| 2 | 6. Presentations, 7. Whiteboards | Nothing external. Both can move ahead of stock media if that is delayed. |
+| 3 | 8. Documents and PDF, 9. Spreadsheets | Nothing external. |
+| 4 | 5. Stock media | A provider agreement and a small server to keep its key private. |
+| 5 | 10. Websites, 11. Integrations, 12. Collaboration | Hosting, accounts, and approved Google and Dropbox apps. Request these early. |
+
+Add acceptance sections with each category, as `acceptance.mjs` does for phases 0 and 1.

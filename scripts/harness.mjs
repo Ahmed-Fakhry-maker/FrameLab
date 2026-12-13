@@ -45,7 +45,7 @@ export async function launch({ downloads, flags = [] } = {}) {
     { stdio: "ignore", windowsHide: true },
   );
   const portFile = path.join(profile, "DevToolsActivePort");
-  for (let i = 0; i < 150 && !fs.existsSync(portFile); i++) await sleep(100);
+  for (let i = 0; i < 600 && !fs.existsSync(portFile); i++) await sleep(100);
   const port = fs.readFileSync(portFile, "utf8").split("\n")[0];
   const version = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json();
   const ws = new WebSocket(version.webSocketDebuggerUrl);
@@ -198,11 +198,19 @@ export async function launch({ downloads, flags = [] } = {}) {
   return { openPage, close, errors };
 }
 
-export async function waitForDownload(directory, before, extension) {
-  for (let i = 0; i < 300; i++) {
+/** The files in a folder and when each last changed, to compare with later. */
+export const listDownloads = (directory) => new Map(fs.readdirSync(directory).map((name) =>
+  [name, fs.statSync(path.join(directory, name), { throwIfNoEntry: false })?.mtimeMs]));
+
+/** `before` is a set of names, or a list from `listDownloads` to also notice a reused name. */
+export async function waitForDownload(directory, before, extension, limit = 120000) {
+  const deadline = Date.now() + limit;
+  const isNew = (name) => !before.has(name) || (before instanceof Map &&
+    before.get(name) !== fs.statSync(path.join(directory, name), { throwIfNoEntry: false })?.mtimeMs);
+  while (Date.now() < deadline) {
     const file = fs
       .readdirSync(directory)
-      .find((name) => !before.has(name) && name.endsWith(extension));
+      .find((name) => name.endsWith(extension) && isNew(name));
     if (file) {
       // Chrome creates the final name before it finishes writing.
       const full = path.join(directory, file), size = fs.statSync(full).size;

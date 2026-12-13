@@ -4,7 +4,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import assert from "node:assert/strict";
-import { launch, sleep, waitForDownload } from "./harness.mjs";
+import { createHash } from "node:crypto";
+import { launch, listDownloads, sleep, waitForDownload } from "./harness.mjs";
 import { compare, decodePdf, decodePng } from "./pixels.mjs";
 import { serve } from "./serve.mjs";
 
@@ -40,7 +41,7 @@ async function session(url) {
   const redo = async () => { await evaluate("document.activeElement?.blur()"); await key("z", CTRL | SHIFT); await sleep(250); };
   const waitPages = (count) => until(`JSON.parse(localStorage.getItem('${V2}')).pages.length === ${count}`, `${count} artboards`);
   const download = async (extension, start) => {
-    const before = new Set(fs.readdirSync(downloads));
+    const before = listDownloads(downloads);
     await start();
     const file = await waitForDownload(downloads, before, extension);
     // Keep every download, even when two share a name.
@@ -65,8 +66,12 @@ async function session(url) {
     menu: async (text) => { await click('[aria-label="Project menu"]'); await sleep(150); await clickText(text, "document.querySelector('#project-menu')"); },
     saveProject: () => download(".framelab", () => self.menu("Download project")),
     openProject: async (file) => { await setFiles('input[accept=".framelab,.json"]', [file]);
-      const { name, pages } = read(file);
-      await until(`(() => { const project = JSON.parse(localStorage.getItem('${V2}')); return project.name === ${JSON.stringify(name)} && project.pages.map(({ id }) => id).join() === ${JSON.stringify(pages.map(({ id }) => id).join())}; })()`, "project opens");
+      const { version, name, pages } = read(file);
+      // A new profile's starter project can share the file's name and page, so compare its media too.
+      // Version 1 files embed their media, so they have no references to compare yet.
+      const media = [...new Set(JSON.stringify(pages).match(/asset:[a-f0-9]{64}/g) ?? [])].sort().join();
+      await until(`(() => { const project = JSON.parse(localStorage.getItem('${V2}')); return project.name === ${JSON.stringify(name)} && project.pages.map(({ id }) => id).join() === ${JSON.stringify(pages.map(({ id }) => id).join())}
+        && (${version === 1} || [...new Set(JSON.stringify(project.pages).match(/asset:[a-f0-9]{64}/g) ?? [])].sort().join() === '${media}'); })()`, "project opens", 900);
       await sleep(300); await ready(); },
     exportAs: async (format, scale = 1) => {
       await clickText("Export");
@@ -233,6 +238,31 @@ const sections = {
     assert.ok((await s.evaluate(backups)).some(({ label, raw }) => label === "damaged" && raw === '{"version":2,"broken'));
     assert.ok(await s.evaluate(`document.querySelector('.toast').textContent.includes('damaged')`));
     pass("A damaged save is kept as a backup and reported");
+
+    // Windows reports no type for extensions it does not know. The picture still opens.
+    const untyped = path.join(s.downloads, "photo.unknown");
+    fs.copyFileSync(path.resolve("fixtures/v1/baseline/grouped-icons.png"), untyped);
+    const others = await s.evaluate(storedAssets);
+    await s.setFiles('input[accept="image/*"]', [untyped]);
+    await s.until(`document.querySelector('.toast')?.textContent.includes('Image added')`, "untyped picture");
+    const [id] = (await s.evaluate(storedAssets)).filter((item) => !others.includes(item));
+    const file = await s.saveProject();
+    assert.match(read(file).assets[id], /^data:image\//);
+    const clean = await session(url);
+    await clean.openProject(file);
+    assert.ok((await clean.evaluate(storedAssets)).includes(id));
+    await clean.end();
+    pass("A picture without a file type survives a download and reopens");
+
+    await s.evaluate(`new Promise((resolve) => { const request = indexedDB.open('framelab'); request.onsuccess = () => {
+      const transaction = request.result.transaction('assets', 'readwrite'); transaction.objectStore('assets').delete('${id}'); transaction.oncomplete = () => { request.result.close(); resolve(); }; }; })`);
+    await s.reopen();
+    const partial = read(await s.saveProject());
+    await s.until(`document.querySelector('.toast')?.textContent.includes('1 image is no longer in this browser and could not be included')`, "incomplete download is reported");
+    assert.ok(!partial.assets[id] && partial.pages[0].json.includes(id), "the reference is kept for later recovery");
+    await s.openProject(file);
+    await s.until(`document.querySelector('.toast')?.textContent === 'Project opened'`, "the complete file restores the picture");
+    pass("A download says when a picture is missing, and an older file restores it");
     await s.end();
   },
 
@@ -275,6 +305,324 @@ const sections = {
     const stored = await s.evaluate(storedAssets);
     assert.ok(ids.every((id) => stored.includes(id)));
     pass("Exhausted media storage is reported, stays downloadable, and recovers");
+
+    // A slow media retry must not announce success after a newer project save has failed.
+    await s.evaluate(`(() => { const put = IDBObjectStore.prototype.put; window.mediaFull = true;
+      IDBObjectStore.prototype.put = function (...args) {
+        if (window.mediaFull && this.name === 'assets') throw new DOMException('No space left', 'QuotaExceededError');
+        return put.apply(this, args);
+      }; })()`);
+    await s.setFiles('input[accept="image/*"]', [path.resolve("fixtures/v1/baseline/uploaded-images.png")]);
+    await s.until(banner, "unsaved media is reported again");
+    await s.click('[aria-label="Hide this message"]');
+    await s.until(`!${banner}`, "the message can be hidden");
+    // Hold the media store busy, so the retry that starts now finishes late.
+    await s.evaluate(`new Promise((resolve) => { const request = indexedDB.open('framelab'); request.onsuccess = () => {
+      const store = request.result.transaction('assets', 'readwrite').objectStore('assets');
+      window.holdMedia = true; window.mediaFull = false;
+      const spin = () => { if (window.holdMedia) store.count().onsuccess = spin; else request.result.close(); };
+      spin(); resolve(); }; })`);
+    await s.click('[aria-label="Add circle"]');
+    await s.evaluate(`window.realSetItem = Storage.prototype.setItem;
+      Storage.prototype.setItem = function () { throw new DOMException('No space left', 'QuotaExceededError'); }; true`);
+    await s.click('[aria-label="Add circle"]');
+    await s.evaluate(`window.holdMedia = false`);
+    await sleep(800);
+    const status = () => s.evaluate(`document.querySelector('.header-save').textContent`);
+    assert.match(await status(), /Not saved/, "a late media retry does not hide the failed save");
+    await s.evaluate(`Storage.prototype.setItem = window.realSetItem; true`);
+    await s.click('[aria-label="Add circle"]');
+    await s.until(`document.querySelector('.header-save').textContent.includes('All changes saved')`, "the next save clears the warning");
+    await s.evaluate(`Storage.prototype.setItem = function () { throw new DOMException('No space left', 'QuotaExceededError'); }; true`);
+    await s.click('[aria-label="Add circle"]');
+    await s.until(banner, "a later failure is shown even after hiding an earlier one");
+    pass("Only the newest successful save clears the warning, and hiding it covers one failure");
+    await s.end();
+  },
+
+  async tabs(url) {
+    const s = await session(url);
+    const other = await s.browser.openPage();
+    await other.viewport(1440, 900);
+    await other.goto(url);
+    await other.until(`!!document.querySelector('.upper-canvas') && !document.querySelector('.canvas-loading')`, "second tab");
+    const banner = `!!document.querySelector('.recovery-banner')?.textContent.includes('another tab')`;
+    const layers = (page) => page.evaluate(`document.querySelectorAll('.panel-tabs > button')[1].textContent.match(/\\d+/)[0]`).then(Number);
+    const start = await layers(s);
+    assert.ok(!await s.evaluate(banner) && !await other.evaluate(banner), "opening a second tab is not a conflict");
+    await other.click('[aria-label="Add circle"]');
+    await s.until(banner, "the first tab notices");
+    await s.look("other-tab");
+    const theirs = await s.evaluate(`localStorage.getItem('${V2}')`);
+    await s.click('[aria-label="Add circle"]');
+    await s.click('[aria-label="Add circle"]');
+    assert.equal(await s.evaluate(`localStorage.getItem('${V2}')`), theirs, "the other version is not overwritten");
+    assert.equal(await layers(s), start + 2, "editing still works while undecided");
+    await s.clickText("Keep this version");
+    await s.until(`!${banner}`, "decision is accepted");
+    assert.equal(layersOf(await s.active()).length, start + 2);
+    await other.until(banner, "the second tab is asked in turn");
+    await other.clickText("Open other version");
+    await other.until(`!${banner}`, "the other version opens");
+    await sleep(400);
+    assert.equal(await layers(other), start + 2);
+    assert.match(await other.evaluate(`document.querySelector('.header-save').textContent`), /All changes saved/);
+    assert.equal(await s.evaluate(banner), false, "both tabs agree");
+    pass("Two tabs never overwrite each other silently, and either version can be kept");
+    await s.end();
+  },
+
+  async large(url) {
+    // Real pictures padded with trailing bytes, which decoders ignore. Each has its own hash.
+    const limit = 200 * 1024 * 1024, picture = fs.readFileSync("fixtures/v1/baseline/grouped-icons.png");
+    const { width, height } = decodePng(picture);
+    const padded = (bytes, seed) => {
+      const data = Buffer.concat([picture, Buffer.alloc(bytes - picture.length, seed)]);
+      return { id: createHash("sha256").update(data).digest("hex"), url: `data:image/png;base64,${data.toString("base64")}` };
+    };
+    const files = fs.mkdtempSync(path.join(downloadsRoot, "large-"));
+    const projectFile = (name, media, total) => {
+      const pages = media.map(({ id }, index) => ({ id: `${name}-${index}`, name: `Board ${index + 1}`, type: "artboard", width: 540, height: 700,
+        json: JSON.stringify({ objects: [{ type: "Image", id: `${name}-picture-${index}`, left: 0, top: 0, width, height, scaleX: 0.5, scaleY: 0.5, src: `asset:${id}` }], background: "#ffffff" }) }));
+      const text = JSON.stringify({ version: 2, name, activeId: pages[0].id, pages, assets: Object.fromEntries(media.map(({ id, url }) => [id, url])) });
+      const file = path.join(files, `${name}.framelab`);
+      fs.writeFileSync(file, total ? text.padEnd(total, " ") : text);
+      return file;
+    };
+    // Written as text, media grows by a third. Leave 8 KB for the rest of the file.
+    const near = padded(Math.floor((limit - 8192) / 4) * 3, 1);
+
+    const s = await session(url);
+    const atLimit = projectFile("At the limit", [near], limit);
+    assert.equal(fs.statSync(atLimit).size, limit);
+    await s.openProject(atLimit);
+    const before = await s.saved();
+    const over = projectFile("Over the limit", [near], limit + 1);
+    await s.setFiles('input[accept=".framelab,.json"]', [over]);
+    await s.until(`document.querySelector('.toast')?.textContent.includes('up to 200 MB')`, "size message", 300);
+    assert.deepEqual(await s.saved(), before, "a refused file changes nothing");
+    pass("A file at exactly 200 MB opens, and one byte more is refused with the reason");
+    const again = await s.saveProject();
+    const size = fs.statSync(again).size;
+    assert.ok(size > limit - 16384 && size <= limit, `just below the limit: ${size}`);
+    const second = await session(url);
+    await second.openProject(again);
+    assert.deepEqual((await second.saved()).pages, (await s.saved()).pages);
+    assert.ok((await second.evaluate(storedAssets)).includes(near.id));
+    await second.end();
+    pass("A download just below 200 MB stays one file and reopens in a clean browser");
+
+    // Build a project over the limit the way a user does: by adding pictures.
+    const raw = path.join(files, "second.png");
+    fs.writeFileSync(raw, Buffer.from(padded(1024 * 1024, 2).url.split(",")[1], "base64"));
+    await s.click('[aria-label="Add artboard"]');
+    await s.waitPages(2);
+    await s.ready();
+    await s.setFiles('input[accept="image/*"]', [raw]);
+    await s.until(`JSON.parse(localStorage.getItem('${V2}')).pages[1].json?.includes('asset:')`, "second large picture", 600);
+    const whole = await s.saved();
+    const known = new Set(fs.readdirSync(s.downloads));
+    await s.menu("Download project");
+    const parts = [];
+    for (let tries = 0; parts.length < 2; tries++) {
+      assert.ok(tries < 1800, "both parts download");
+      await sleep(100);
+      parts.splice(0, parts.length, ...fs.readdirSync(s.downloads).filter((name) => !known.has(name) && name.endsWith(".framelab")));
+    }
+    await sleep(3000);
+    parts.sort();
+    assert.ok(parts.every((name) => fs.statSync(path.join(s.downloads, name)).size <= limit), "every part can be opened");
+    await s.end();
+
+    const clean = await session(url);
+    for (const [index, name] of parts.entries()) {
+      await clean.openProject(path.join(s.downloads, name));
+      const opened = await clean.saved();
+      assert.deepEqual(opened.pages, [whole.pages[index]], "the artboard is unchanged");
+      assert.equal(await clean.evaluate(`document.querySelector('.toast')?.textContent.includes('missing') ?? false`), false);
+      const [id] = opened.pages[0].json.match(/[a-f0-9]{64}/);
+      assert.ok((await clean.evaluate(storedAssets)).includes(id), "its picture came along");
+    }
+    pass("A project over 200 MB downloads as parts that each open in a clean browser");
+    await clean.end();
+    fs.rmSync(files, { recursive: true, force: true });
+    fs.rmSync(s.downloads, { recursive: true, force: true });
+  },
+
+  async photo(url) {
+    const s = await session(url);
+    const picture = async () => layersOf(await s.active()).at(-1);
+    const photo = path.resolve("public/templates/media/mountains.jpg");
+    await s.click('[aria-label="Add artboard"]');
+    await s.waitPages(2);
+    await s.ready();
+    await s.setFiles('input[accept="image/*"]', [photo]);
+    await s.until(`document.querySelector('.toast')?.textContent.includes('Image added')`, "photo added");
+    await s.until(`document.querySelectorAll('.photo-presets canvas').length === 8`, "filter previews");
+    const plain = await s.active(), original = await picture();
+    const png = async () => decodePng(await s.exportAs("PNG"));
+    const preview = async () => {
+      await s.clickText("Preview");
+      const src = await s.until(`document.querySelector('.preview-modal img')?.complete`, "preview").then(() => s.evaluate(`document.querySelector('.preview-modal img').src`));
+      const { width, height } = await s.active();
+      const drawn = await s.rasterize(src, width, height);
+      await s.key("Escape");
+      return drawn;
+    };
+    const before = await png();
+
+    await s.click('[aria-label="Mono filter"]');
+    await sleep(300);
+    const mono = await png();
+    const visible = await s.evaluate(`document.querySelector('[aria-label="Mono filter"]').getAttribute('aria-pressed')`);
+    assert.equal(visible, "true");
+    assert.ok(compare(before, mono).mean > 3, "the picture changed");
+    assert.equal((await picture()).src, original.src, "the original file is kept");
+    assert.deepEqual((await picture()).adjust, { contrast: 8, saturation: -100 });
+    sameLook(await preview(), mono, "mono preview", { mean: 1.5, clear: 0.01 });
+    await s.undo();
+    assert.equal((await s.active()).json, plain.json, "undo is exact");
+    sameLook(await png(), before, "undone filter");
+    await s.redo();
+    sameLook(await png(), mono, "redone filter");
+    pass("Filters change the preview and export alike, keep the original, and undo exactly");
+
+    await s.undo();
+    await s.selectLayer(original.id);
+    for (const value of [10, 20, 30, 40]) await s.fill('[aria-label="Exposure"]', value);
+    await sleep(1000);
+    await s.fill('[aria-label="Sharpness"]', 70);
+    await sleep(1000);
+    await s.fill('[aria-label="Warmth"]', 30);
+    await sleep(400);
+    assert.deepEqual((await picture()).adjust, { exposure: 40, warmth: 30, sharpness: 70 });
+    await s.look("photo-edit");
+    const edited = await png();
+    sameLook(await preview(), edited, "edited preview", { mean: 2, clear: 0.02 });
+    const { width, height } = plain;
+    const svg = (await s.exportAs("SVG")).toString();
+    sameLook(await s.rasterize(svgUrl(svg), width, height), edited, "edited SVG", { mean: 1.5, clear: 0.01 });
+    sameLook(decodePdf(await s.exportAs("PDF")), edited, "edited PDF");
+    const steps = [];
+    for (let i = 0; i < 3; i++) { await s.undo(); steps.push((await picture()).adjust); }
+    assert.deepEqual(steps, [{ exposure: 40, sharpness: 70 }, { exposure: 40 }, undefined], "each slider is one step");
+    for (let i = 0; i < 3; i++) await s.redo();
+    await s.reopen();
+    sameLook(await png(), edited, "reloaded edit");
+    const file = await s.saveProject();
+    const clean = await session(url);
+    await clean.openProject(file);
+    sameLook(decodePng(await clean.exportAs("PNG")), edited, "reopened edit");
+    await clean.end();
+    pass("Sliders undo one at a time, and edits match in PNG, SVG, PDF, after a reload, and in a clean browser");
+
+    await s.selectLayer(original.id);
+    await s.clickText("Crop picture");
+    await s.until(`!!document.querySelector('.crop-frame')`, "crop dialog");
+    await s.clickText("1:1");
+    await s.look("photo-crop");
+    const corner = await s.evaluate(`(() => { const box = document.querySelector('.crop-corner.se').getBoundingClientRect(); return { x: box.right - 8, y: box.bottom - 8 }; })()`);
+    for (const [type, offset] of [["mousePressed", 0], ["mouseMoved", -20], ["mouseMoved", -50], ["mouseReleased", -50]])
+      await s.S("Input.dispatchMouseEvent", { type, x: corner.x + offset, y: corner.y + offset, button: "left", buttons: 1, clickCount: 1 });
+    await s.evaluate(`document.querySelector('.crop-frame').focus()`);
+    await s.key("ArrowRight");
+    await s.clickText("Apply crop");
+    await sleep(400);
+    const cropped = await picture();
+    assert.ok(Math.abs(cropped.width - cropped.height) < 0.01 && cropped.width < original.height && cropped.cropX > 0, JSON.stringify(cropped));
+    assert.equal(cropped.src, original.src);
+    const stays = (after, reference, label) => {
+      // Every pixel still shows either the same part of the photo or the bare artboard.
+      let wrong = 0, kept = 0;
+      for (let i = 0; i < after.data.length; i += 4) {
+        const apart = (other) => Math.max(...[0, 1, 2].map((c) => Math.abs(after.data[i + c] - other[c])));
+        const same = apart(reference.data.subarray(i, i + 3)) < 24, bare = apart([246, 243, 233]) < 6;
+        if (!same && !bare) wrong++; else if (same && !bare) kept++;
+      }
+      assert.ok(wrong < after.data.length / 4 * 0.01 && kept > 5000, `${label}: ${wrong} moved, ${kept} kept`);
+    };
+    stays(await png(), edited, "crop");
+    await s.undo();
+    sameLook(await png(), edited, "undone crop");
+    await s.selectLayer(original.id);
+    const turned = await s.saved();
+    const layers = JSON.parse(turned.pages[1].json);
+    Object.assign(layers.objects.at(-1), { angle: 25, flipX: true, left: 200, top: 200 });
+    turned.pages[1].json = JSON.stringify(layers);
+    turned.name = "Turned";
+    const bundle = path.join(s.downloads, "turned.framelab");
+    fs.writeFileSync(bundle, JSON.stringify({ ...read(file), ...turned }));
+    await s.openProject(bundle);
+    const rotated = await png();
+    await s.selectLayer(original.id);
+    await s.clickText("Crop picture");
+    await s.until(`!!document.querySelector('.crop-frame')`, "crop dialog");
+    await s.clickText("9:16");
+    for (let i = 0; i < 6; i++) { await s.evaluate(`document.querySelector('.crop-frame').focus()`); await s.key("ArrowLeft"); }
+    await s.clickText("Apply crop");
+    await sleep(400);
+    stays(await png(), rotated, "rotated and flipped crop");
+    pass("Cropping keeps the visible part in place, also when rotated and flipped, and undoes");
+
+    const look = (await picture()).adjust;
+    await s.key("Escape");
+    await s.until(`!!document.querySelector('.page-actions')`, "artboard settings");
+    await s.clickText("Duplicate", "document.querySelector('.page-actions')");
+    await s.waitPages(3);
+    await s.ready();
+    assert.deepEqual((await picture()).adjust, look);
+    await s.selectLayer((await picture()).id);
+    await s.setFiles("[data-replace-image]", [path.resolve("public/templates/media/citrus.jpg")]);
+    await s.until(`document.querySelector('.toast')?.textContent.includes('Image replaced')`, "replace");
+    const swapped = await picture();
+    assert.ok(swapped.src !== original.src && Math.abs(swapped.scaleX - swapped.scaleY) < 0.001);
+    assert.deepEqual(swapped.adjust, look, "a replacement keeps the edits");
+    sameLook(await preview(), await png(), "replaced preview", { mean: 2.5, clear: 0.03 });
+    pass("Copies and replacement pictures keep their edits");
+
+    // Wider than a common graphics limit of 4,096 pixels, and larger than one strip.
+    const huge = await s.evaluate(`(() => { const canvas = document.createElement('canvas'); canvas.width = 5200; canvas.height = 3400;
+      const c = canvas.getContext('2d'), sky = c.createLinearGradient(0, 0, 5200, 3400); sky.addColorStop(0, '#2266aa'); sky.addColorStop(1, '#ddaa44');
+      c.fillStyle = sky; c.fillRect(0, 0, 5200, 3400); for (let i = 0; i < 60; i++) { c.fillStyle = 'hsl(' + i * 37 + ' 60% 50%)'; c.fillRect(i * 397 % 5000, i * 733 % 3200, 260, 190); }
+      return canvas.toDataURL('image/jpeg', 0.9); })()`);
+    const hugeFile = path.join(s.downloads, "huge.jpg");
+    fs.writeFileSync(hugeFile, Buffer.from(huge.split(",")[1], "base64"));
+    await s.click('[aria-label="Add artboard"]');
+    await s.waitPages(4);
+    await s.ready();
+    await s.setFiles('input[accept="image/*"]', [hugeFile]);
+    await s.until(`JSON.parse(localStorage.getItem('${V2}')).pages[3].json?.includes('5200')`, "huge photo");
+    await s.until(`document.querySelectorAll('.photo-presets canvas').length === 8`, "huge filter previews");
+    await s.evaluate(`window.freezes = []; new PerformanceObserver((list) => window.freezes.push(...list.getEntries().map(({ duration }) => duration))).observe({ type: 'longtask' }); true`);
+    for (let value = 5; value <= 50; value += 5) await s.fill('[aria-label="Contrast"]', value);
+    await sleep(500);
+    const longest = await s.evaluate(`Math.max(0, ...window.freezes)`);
+    await s.fill('[aria-label="Sharpness"]', 60);
+    await sleep(500);
+    sameLook(await preview(), await png(), "huge photo", { mean: 2.5, clear: 0.03 });
+    console.log(`     longest freeze while sliding on a 17.7 megapixel photo: ${Math.round(longest)} ms`);
+    assert.ok(longest < 500, `slider freeze ${longest}`);
+    pass("A 5,200-pixel photo can be edited and exports as previewed");
+
+    await s.selectLayer((await picture()).id);
+    for (const [width, height, theme] of [[390, 844, "light"], [320, 568, "dark"]]) {
+      await s.viewport(width, height);
+      await s.evaluate(`document.documentElement.dataset.theme = '${theme}'`);
+      await sleep(300);
+      await s.click('[aria-label="Open properties"]');
+      await sleep(300);
+      const fits = (selector) => s.evaluate(`[...document.querySelectorAll('${selector}')].every((el) => { const box = el.getBoundingClientRect(); return box.width > 0 && box.left >= 0 && box.right <= innerWidth; })`);
+      await s.evaluate(`document.querySelector('.photo-presets').scrollIntoView({ block: 'start' })`);
+      assert.ok(await fits(".photo-presets button, .photo-slider input"), `controls fit at ${width}`);
+      await s.look(`photo-edit-${width}`);
+      await s.clickText("Crop picture");
+      await s.until(`!!document.querySelector('.crop-frame')`, "crop dialog");
+      assert.ok(await fits(".modal, .crop-stage, .crop-shapes button"), `crop fits at ${width}`);
+      await s.look(`photo-crop-${width}`);
+      await s.key("Escape");
+      await s.key("Escape");
+    }
+    pass("Photo tools fit phones in both themes");
     await s.end();
   },
 
@@ -304,7 +652,6 @@ const sections = {
       const media = await s.evaluate(storedAssets);
       assert.ok(entry.media.every(({ id }) => media.includes(id)), `${entry.id} media is stored`);
       const preview = await s.rasterize(`/${entry.preview}`, 160, Math.round(160 * entry.height / entry.width));
-      await s.until(`[...document.querySelectorAll('.page-tab img, [data-page-thumb] img')].length >= 0`, "pages");
       const drawn = await s.evaluate(`(() => { const canvas = document.querySelector('.active-artboard .lower-canvas'); const out = document.createElement('canvas');
         out.width = ${preview.width}; out.height = ${preview.height}; const c = out.getContext('2d'); c.imageSmoothingQuality = 'high'; c.drawImage(canvas, 0, 0, out.width, out.height); return out.toDataURL('image/png'); })()`);
       sameLook(decodePng(Buffer.from(drawn.split(",")[1], "base64")), preview, `${entry.id} preview`, { mean: 8, clear: 0.12 });
@@ -729,7 +1076,8 @@ const sections = {
   },
 };
 
-const names = wanted.length ? wanted : Object.keys(sections);
+// The 200 MB files go last, so a computer short on memory does not slow the other checks.
+const names = wanted.length ? wanted : Object.keys(sections).sort((a, b) => Number(a === "large") - Number(b === "large"));
 const server = process.env.TEST_URL ? null : await serve();
 const url = process.env.TEST_URL || server.url;
 let failed = 0;

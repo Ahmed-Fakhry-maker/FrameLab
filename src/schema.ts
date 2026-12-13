@@ -27,6 +27,12 @@ export type LayoutHints = {
   /** Image focal point as fractions of the original picture. */
   focal?: { x: number; y: number };
 };
+/** Photo edits from -100 to 100, where 0 or missing means unchanged. The original file is kept. */
+export type PhotoAdjust = {
+  exposure?: number; contrast?: number; saturation?: number; warmth?: number;
+  /** From 0 to 100. */
+  sharpness?: number;
+};
 export type ReviewFlag = {
   objectId: string;
   kind: "overflow" | "clipped" | "small-text" | "overlap";
@@ -85,6 +91,7 @@ export type Layer = Record<string, unknown> & {
   src?: string;
   brand?: BrandLink;
   layout?: LayoutHints;
+  adjust?: PhotoAdjust;
 };
 export type CanvasJson = { objects: Layer[]; background?: unknown; version?: string };
 
@@ -143,6 +150,18 @@ export function parseLayout(value: unknown): LayoutHints | undefined {
     focal: x !== undefined && y !== undefined ? { x, y } : undefined,
   });
 }
+export function parseAdjust(value: unknown): PhotoAdjust | undefined {
+  if (!isObject(value)) return undefined;
+  const amount = (key: string, least = -100) => {
+    const given = value[key];
+    if (typeof given !== "number" || !Number.isFinite(given)) return undefined;
+    return Math.round(Math.max(least, Math.min(100, given))) || undefined;
+  };
+  return defined({
+    exposure: amount("exposure"), contrast: amount("contrast"), saturation: amount("saturation"),
+    warmth: amount("warmth"), sharpness: amount("sharpness", 0),
+  });
+}
 function parseMeta(value: unknown): PageMeta | undefined {
   if (!isObject(value)) return undefined;
   const background = isObject(value.background) ? value.background : {};
@@ -192,7 +211,7 @@ export function normalizeCanvas(json: string, newId: () => string = () => crypto
       changed = true;
     }
     seen.add(layer.id);
-    for (const [key, parse] of [["brand", parseBrandLink], ["layout", parseLayout]] as const) {
+    for (const [key, parse] of [["brand", parseBrandLink], ["layout", parseLayout], ["adjust", parseAdjust]] as const) {
       if (layer[key] === undefined) continue;
       const clean = parse(layer[key]);
       if (JSON.stringify(clean) === JSON.stringify(layer[key])) continue;

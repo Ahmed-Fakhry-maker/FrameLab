@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import assert from "node:assert/strict";
-import { launch, sleep } from "./harness.mjs";
+import { launch, sleep, waitForDownload } from "./harness.mjs";
 import { serve } from "./serve.mjs";
 
 // Exercise the public editor UI in an isolated browser profile.
@@ -94,7 +94,13 @@ try {
     })()`);
     assert.equal(reachable.inert, false, JSON.stringify(reachable));
     await S("Input.dispatchMouseEvent", {type: "mouseMoved", ...point});
-    await until(`!!document.querySelector('[role="tooltip"]')`, `hover description ${selector} at ${JSON.stringify(point)}`);
+    // Scrolling can slide another control under the resting pointer and open its description
+    // first. Wait until the only description on screen belongs to this control.
+    await until(`(() => {
+      const shown = document.querySelectorAll('[role="tooltip"]');
+      const described = document.querySelector(${JSON.stringify(selector)}).getAttribute('aria-describedby');
+      return shown.length === 1 && !!described && described.split(' ').includes(shown[0].id);
+    })()`, `hover description ${selector} at ${JSON.stringify(point)}`);
     await sleep(50);
   };
   const checkTooltip = async (text) => {
@@ -142,7 +148,8 @@ try {
           fs.writeFileSync(path.join(responsiveShots, `tooltip-${theme}-${width}.png`), Buffer.from(data, 'base64'));
         }
         await key('Escape');
-        assert.equal(await evaluate(`!!document.querySelector('[role="tooltip"]')`), false);
+        // The pointer now rests on the control underneath, which may open its own description.
+        assert.equal(await evaluate(`[...document.querySelectorAll('[role="tooltip"]')].some((el) => el.textContent === 'Add ${name} icon')`), false);
       }
     }
     // Put keyboard focus on the item and reveal its description without a mouse.
@@ -275,14 +282,8 @@ try {
     );
     const before = new Set(fs.readdirSync(downloads));
     await clickText(`Download ${format}`);
-    for (let i = 0; i < 120; i++) {
-      const file = fs
-        .readdirSync(downloads)
-        .find((f) => !before.has(f) && f.endsWith("." + format.toLowerCase()));
-      if (file) return fs.readFileSync(path.join(downloads, file));
-      await sleep(120);
-    }
-    throw new Error(`${format} download did not finish`);
+    // Chrome can hold a finished file under a temporary name while it is scanned.
+    return fs.readFileSync(await waitForDownload(downloads, before, `.${format.toLowerCase()}`));
   };
   const png = await exportFile("PNG");
   assert.equal(png.subarray(1, 4).toString(), "PNG");
@@ -300,15 +301,7 @@ try {
   await click('[aria-label="FrameLab projects"]');
   const beforeFiles = new Set(fs.readdirSync(downloads));
   await clickText("Save a project file");
-  let savedFile;
-  for (let i = 0; i < 100; i++) {
-    savedFile = fs
-      .readdirSync(downloads)
-      .find((f) => !beforeFiles.has(f) && f.endsWith(".framelab"));
-    if (savedFile) break;
-    await sleep(100);
-  }
-  assert.ok(savedFile);
+  const savedFile = path.basename(await waitForDownload(downloads, beforeFiles, ".framelab"));
   const saved = JSON.parse(
     fs.readFileSync(path.join(downloads, savedFile), "utf8"),
   );
@@ -325,6 +318,11 @@ try {
     nodeId,
     files: [path.join(downloads, savedFile)],
   });
+  await until(`(() => {
+    const project = JSON.parse(localStorage.getItem('framelab-project-v2'));
+    return JSON.parse(project.pages.find(({ id }) => id === project.activeId).json).objects.length === ${JSON.parse(saved.pages[0].json).objects.length};
+  })()`, "project import");
+  await until(`!document.querySelector('.canvas-loading')`, "imported artboard");
   await sleep(400);
   assert.equal(await count(), JSON.parse(saved.pages[0].json).objects.length);
   pass("Import and restore a project file");

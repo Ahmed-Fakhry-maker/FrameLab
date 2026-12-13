@@ -610,3 +610,111 @@
     height: 44px;
   }
 }
+
+/* Photo editing */
+.photo-presets {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin: 14px 0 6px;
+}
+.photo-presets button {
+  display: grid;
+  gap: 5px;
+  justify-items: center;
+  padding: 3px 3px 5px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.photo-presets button:hover {
+  background: var(--surface-hover);
+}
+.photo-presets button[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.preset-picture {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: 5px;
+  background: var(--surface-hover);
+}
+.preset-picture canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.photo-slider {
+  display: block;
+  margin-top: 14px;
+}
+.photo-slider .opacity-slider {
+  margin-top: 12px;
+}
+.crop-stage {
+  position: relative;
+  width: 100%;
+  margin: 18px auto 0;
+  overflow: hidden;
+  border-radius: 6px;
+  background: var(--surface-hover);
+  touch-action: none;
+}
+.crop-stage canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.crop-frame {
+  position: absolute;
+  cursor: move;
+  outline: 2px solid #fff;
+  outline-offset: -2px;
+  box-shadow: 0 0 0 4000px #0f1a16a6;
+  touch-action: none;
+}
+.crop-frame:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: -3px;
+}
+.crop-corner {
+  position: absolute;
+  width: 28px;
+  height: 28px;
+  touch-action: none;
+}
+.crop-corner::after {
+  content: "";
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  border: 2px solid #234b37;
+  border-radius: 3px;
+  background: #fff;
+}
+.crop-corner.nw { top: 0; left: 0; cursor: nwse-resize; }
+.crop-corner.ne { top: 0; right: 0; cursor: nesw-resize; }
+.crop-corner.sw { bottom: 0; left: 0; cursor: nesw-resize; }
+.crop-corner.se { right: 0; bottom: 0; cursor: nwse-resize; }
+.crop-corner.nw::after { top: 0; left: 0; }
+.crop-corner.ne::after { top: 0; right: 0; }
+.crop-corner.sw::after { bottom: 0; left: 0; }
+.crop-corner.se::after { right: 0; bottom: 0; }
+.crop-shapes {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 16px;
+}
+.crop-shapes .small-button[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
