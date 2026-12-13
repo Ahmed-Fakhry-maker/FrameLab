@@ -1,0 +1,4 @@
+# Template media is addressed by the hash of its bytes, so Git must not change it.
+public/templates/media/** -text
+public/images/** -text
+fixtures/** -text

@@ -1,0 +1,329 @@
+// Project file formats. This module has no browser dependencies so that Node
+// checks can exercise parsing and migration directly.
+
+export type PageType = "artboard" | "slide";
+export type PaletteRole = "primary" | "secondary" | "accent" | "background" | "text";
+export type FontRole = "heading" | "body";
+export const paletteRoles: PaletteRole[] = ["primary", "secondary", "accent", "background", "text"];
+export const fontRoles: FontRole[] = ["heading", "body"];
+
+/** Connects one object to a brand kit. `manual` lists properties the user styled by hand. */
+export type BrandLink = {
+  color?: PaletteRole;
+  font?: FontRole;
+  logo?: boolean;
+  manual?: ("color" | "font" | "logo")[];
+  /** The space reserved for a logo, kept so switching kits never shrinks it. */
+  box?: { width: number; height: number };
+};
+export type HorizontalAnchor = "left" | "center" | "right";
+export type VerticalAnchor = "top" | "middle" | "bottom";
+/** Hints used by automatic resizing. Anything omitted is inferred from the object bounds. */
+export type LayoutHints = {
+  h?: HorizontalAnchor;
+  v?: VerticalAnchor;
+  minFont?: number;
+  maxFont?: number;
+  /** Image focal point as fractions of the original picture. */
+  focal?: { x: number; y: number };
+};
+export type ReviewFlag = {
+  objectId: string;
+  kind: "overflow" | "clipped" | "small-text" | "overlap";
+  message: string;
+};
+export type PageMeta = {
+  templateId?: string;
+  /** The brand kit last applied to the whole artboard or part of it. */
+  kitId?: string;
+  /** The artboard this one was resized from. */
+  sourceId?: string;
+  background?: { color: PaletteRole; manual?: boolean };
+  review?: ReviewFlag[];
+  credits?: string[];
+};
+export type Page = {
+  id: string;
+  name: string;
+  type: PageType;
+  /** Serialized Fabric canvas. Images point at `asset:<id>`. */
+  json: string | null;
+  width: number;
+  height: number;
+  meta?: PageMeta;
+};
+export type Project = { version: 2; name: string; pages: Page[]; activeId: string };
+
+export type BrandLogo = { assetId: string; name: string; width: number; height: number };
+export type BrandKit = {
+  id: string;
+  name: string;
+  colors: Record<PaletteRole, string>;
+  fonts: Record<FontRole, string>;
+  logos: BrandLogo[];
+};
+
+export type ProjectV1 = {
+  version: 1;
+  name: string;
+  activeId: string;
+  pages: {
+    id: string; name: string; json: string | null; thumbnail?: string; width: number; height: number;
+  }[];
+};
+/** A portable download: the project plus every file it depends on. */
+export type Bundle = {
+  project: Project;
+  assets: Record<string, string>;
+  brandKits: BrandKit[];
+};
+
+export type Layer = Record<string, unknown> & {
+  type: string;
+  id?: string;
+  objects?: Layer[];
+  src?: string;
+  brand?: BrandLink;
+  layout?: LayoutHints;
+};
+export type CanvasJson = { objects: Layer[]; background?: unknown; version?: string };
+
+export const ASSET = "asset:";
+const supported = new Set([
+  "rect", "circle", "textbox", "text", "i-text", "itext", "image", "polygon", "polyline",
+  "ellipse", "line", "path", "group", "activeselection",
+]);
+const fail = (message: string): never => { throw new Error(message); };
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  !!value && typeof value === "object" && !Array.isArray(value);
+const oneOf = <T extends string>(value: unknown, options: readonly T[]): T | undefined =>
+  options.includes(value as T) ? (value as T) : undefined;
+const text = (value: unknown, limit: number) =>
+  typeof value === "string" && value.length <= limit ? value : undefined;
+const positive = (value: unknown) =>
+  typeof value === "number" && Number.isFinite(value) && value > 0 ? value : undefined;
+const fraction = (value: unknown) =>
+  typeof value === "number" && value >= 0 && value <= 1 ? value : undefined;
+const defined = <T extends object>(value: T): T | undefined => {
+  const entries = Object.entries(value).filter(([, item]) => item !== undefined);
+  return entries.length ? (Object.fromEntries(entries) as T) : undefined;
+};
+
+export function walkLayers(layers: Layer[], visit: (layer: Layer, depth: number) => void, depth = 0) {
+  for (const layer of layers) {
+    visit(layer, depth);
+    if (layer.objects) walkLayers(layer.objects, visit, depth + 1);
+  }
+}
+
+export function parseBrandLink(value: unknown): BrandLink | undefined {
+  if (!isObject(value)) return undefined;
+  const manual = Array.isArray(value.manual)
+    ? (["color", "font", "logo"] as const).filter((key) => (value.manual as unknown[]).includes(key))
+    : [];
+  const box = isObject(value.box) ? value.box : {};
+  const width = positive(box.width), height = positive(box.height);
+  return defined({
+    color: oneOf(value.color, paletteRoles),
+    font: oneOf(value.font, fontRoles),
+    logo: value.logo === true ? true : undefined,
+    manual: manual.length ? manual : undefined,
+    box: width && height ? { width, height } : undefined,
+  });
+}
+export function parseLayout(value: unknown): LayoutHints | undefined {
+  if (!isObject(value)) return undefined;
+  const focal = isObject(value.focal) ? value.focal : {};
+  const x = fraction(focal.x), y = fraction(focal.y);
+  return defined({
+    h: oneOf(value.h, ["left", "center", "right"] as const),
+    v: oneOf(value.v, ["top", "middle", "bottom"] as const),
+    minFont: positive(value.minFont),
+    maxFont: positive(value.maxFont),
+    focal: x !== undefined && y !== undefined ? { x, y } : undefined,
+  });
+}
+function parseMeta(value: unknown): PageMeta | undefined {
+  if (!isObject(value)) return undefined;
+  const background = isObject(value.background) ? value.background : {};
+  const color = oneOf(background.color, paletteRoles);
+  const review = Array.isArray(value.review)
+    ? value.review.slice(0, 200).flatMap((flag): ReviewFlag[] => {
+        const kind = isObject(flag)
+          ? oneOf(flag.kind, ["overflow", "clipped", "small-text", "overlap"] as const) : undefined;
+        const objectId = isObject(flag) ? text(flag.objectId, 100) : undefined;
+        return kind && objectId
+          ? [{ kind, objectId, message: text((flag as ReviewFlag).message, 300) ?? "Check this layer." }]
+          : [];
+      })
+    : [];
+  const credits = Array.isArray(value.credits)
+    ? value.credits.filter((credit): credit is string => text(credit, 300) !== undefined).slice(0, 50) : [];
+  return defined({
+    templateId: text(value.templateId, 100),
+    kitId: text(value.kitId, 100),
+    sourceId: text(value.sourceId, 100),
+    background: color ? { color, ...(background.manual === true ? { manual: true } : {}) } : undefined,
+    review: review.length ? review : undefined,
+    credits: credits.length ? credits : undefined,
+  });
+}
+
+function checkLayers(layers: unknown, depth = 0): asserts layers is Layer[] {
+  if (!Array.isArray(layers) || layers.length > 2000 || depth > 12) fail("Invalid layers");
+  for (const layer of layers as unknown[]) {
+    if (!isObject(layer) || typeof layer.type !== "string" || !supported.has(layer.type.toLowerCase()))
+      fail("Unsupported layer");
+    const { objects } = layer as Layer;
+    if (objects !== undefined) checkLayers(objects, depth + 1);
+  }
+}
+
+/** Validate a canvas, give every object a unique stable ID, and clean feature metadata. */
+export function normalizeCanvas(json: string, newId: () => string = () => crypto.randomUUID()) {
+  const canvas = JSON.parse(json) as CanvasJson;
+  if (!isObject(canvas)) fail("Invalid layers");
+  checkLayers(canvas.objects);
+  const seen = new Set<string>();
+  let changed = false;
+  walkLayers(canvas.objects, (layer) => {
+    if (typeof layer.id !== "string" || !layer.id || seen.has(layer.id)) {
+      layer.id = newId();
+      changed = true;
+    }
+    seen.add(layer.id);
+    for (const [key, parse] of [["brand", parseBrandLink], ["layout", parseLayout]] as const) {
+      if (layer[key] === undefined) continue;
+      const clean = parse(layer[key]);
+      if (JSON.stringify(clean) === JSON.stringify(layer[key])) continue;
+      if (clean) Object.assign(layer, { [key]: clean });
+      else delete layer[key];
+      changed = true;
+    }
+  });
+  return { canvas, json: changed ? JSON.stringify(canvas) : json };
+}
+
+/** Give a canvas new object IDs, returning how old IDs map to new ones. */
+export function refreshIds(json: string, newId: () => string = () => crypto.randomUUID()) {
+  const canvas = JSON.parse(json) as CanvasJson;
+  const ids = new Map<string, string>();
+  walkLayers(canvas.objects, (layer) => {
+    const id = newId();
+    if (layer.id) ids.set(layer.id, id);
+    layer.id = id;
+  });
+  return { json: JSON.stringify(canvas), ids };
+}
+
+function parsePages(candidate: Record<string, unknown>) {
+  const { pages, name, activeId } = candidate;
+  if (typeof name !== "string" || name.length > 100 || !Array.isArray(pages) ||
+      !pages.length || pages.length > 50) fail("Invalid project");
+  const ids = new Set<string>();
+  const parsed = (pages as unknown[]).map((value) => {
+    const page = value as Page;
+    if (!isObject(value) || typeof page.id !== "string" || ids.has(page.id) ||
+        typeof page.name !== "string" || page.name.length > 100 ||
+        !Number.isFinite(page.width) || !Number.isFinite(page.height) ||
+        page.width < 1 || page.height < 1 || page.width > 8000 || page.height > 8000 ||
+        (page.json !== null && typeof page.json !== "string")) fail("Invalid artboard");
+    ids.add(page.id);
+    return page;
+  });
+  if (typeof activeId !== "string" || !ids.has(activeId)) fail("Invalid active artboard");
+  return { name: name as string, activeId: activeId as string, pages: parsed };
+}
+
+export function parseProject(value: unknown): Project {
+  if (!isObject(value) || value.version !== 2) fail("Invalid project");
+  const { name, activeId, pages } = parsePages(value as Record<string, unknown>);
+  return {
+    version: 2, name, activeId,
+    pages: pages.map((page) => {
+      const meta = parseMeta(page.meta);
+      return {
+        id: page.id, name: page.name, type: page.type === "slide" ? "slide" : "artboard",
+        width: page.width, height: page.height,
+        json: page.json === null ? null : normalizeCanvas(page.json).json,
+        ...(meta ? { meta } : {}),
+      };
+    }),
+  };
+}
+
+export function parseProjectV1(value: unknown): ProjectV1 {
+  if (!isObject(value) || value.version !== 1) fail("Invalid project");
+  const parsed = parsePages(value as Record<string, unknown>);
+  for (const page of parsed.pages) if (page.json !== null) normalizeCanvas(page.json);
+  return { version: 1, ...parsed };
+}
+
+/** Upgrade a version 1 project, moving embedded media out through `store`. */
+export async function migrateV1(
+  value: unknown,
+  store: (dataUrl: string) => Promise<string>,
+): Promise<Project> {
+  const source = parseProjectV1(value);
+  const pages: Page[] = [];
+  for (const page of source.pages) {
+    let json = page.json;
+    if (json !== null) {
+      const { canvas } = normalizeCanvas(json);
+      const media: Layer[] = [];
+      walkLayers(canvas.objects, (layer) => {
+        if (typeof layer.src === "string" && layer.src.startsWith("data:")) media.push(layer);
+      });
+      for (const layer of media) layer.src = ASSET + await store(layer.src!);
+      json = JSON.stringify(canvas);
+    }
+    pages.push({ id: page.id, name: page.name, type: "artboard", width: page.width, height: page.height, json });
+  }
+  return parseProject({ version: 2, name: source.name, activeId: source.activeId, pages });
+}
+
+const assetPattern = /"asset:([a-f0-9]{64})"/g;
+export const assetsIn = (json: string | null) =>
+  json ? [...json.matchAll(assetPattern)].map((match) => match[1]) : [];
+export const projectAssets = (pages: Page[]) => new Set(pages.flatMap((page) => assetsIn(page.json)));
+
+const color = /^#[0-9a-f]{6}$/i;
+export function parseKit(value: unknown): BrandKit {
+  if (!isObject(value) || !text(value.id, 100) || !text(value.name, 60)) fail("Invalid brand kit");
+  const kit = value as BrandKit;
+  if (!isObject(kit.colors) || paletteRoles.some((role) => !color.test(String(kit.colors[role]))))
+    fail("Invalid brand colors");
+  if (!isObject(kit.fonts) || fontRoles.some((role) => !text(kit.fonts[role], 80)?.trim()))
+    fail("Invalid brand fonts");
+  const logos = Array.isArray(kit.logos) ? kit.logos.slice(0, 12).filter((logo) =>
+    isObject(logo) && /^[a-f0-9]{64}$/.test(String(logo.assetId)) &&
+    !!positive(logo.width) && !!positive(logo.height)) : [];
+  return {
+    id: kit.id, name: kit.name,
+    colors: Object.fromEntries(paletteRoles.map((role) => [role, kit.colors[role].toLowerCase()])) as BrandKit["colors"],
+    fonts: { heading: kit.fonts.heading.trim(), body: kit.fonts.body.trim() },
+    logos: logos.map(({ assetId, name, width, height }) => ({
+      assetId, name: text(name, 100) ?? "Logo", width, height,
+    })),
+  };
+}
+
+const imageData = /^data:image\/[a-z0-9.+-]+(;[^,]*)?,/i;
+/** Read a version 2 download. Version 1 files go through `migrateV1` instead. */
+export function parseBundle(value: unknown): Bundle {
+  const project = parseProject(value);
+  const { assets, brandKits } = value as { assets?: unknown; brandKits?: unknown };
+  const files: Record<string, string> = {};
+  if (assets !== undefined) {
+    if (!isObject(assets)) fail("Invalid project media");
+    for (const [id, data] of Object.entries(assets as object)) {
+      if (!/^[a-f0-9]{64}$/.test(id) || typeof data !== "string" || !imageData.test(data))
+        fail("Invalid project media");
+      files[id] = data as string;
+    }
+  }
+  return {
+    project, assets: files,
+    brandKits: Array.isArray(brandKits) ? brandKits.slice(0, 50).map(parseKit) : [],
+  };
+}

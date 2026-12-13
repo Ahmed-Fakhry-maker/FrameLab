@@ -493,7 +493,7 @@
   background: var(--accent-soft);
 }
 .text-asset span {
-  font-family: "DM Sans", sans-serif;
+  font-family: "DM Sans Variable", "DM Sans", sans-serif;
   font-size: 8px;
   color: var(--muted);
   font-weight: 400;
@@ -1523,7 +1523,7 @@
 }
 .shortcut-list kbd {
   font:
-    9px "DM Sans",
+    9px "DM Sans Variable",
     sans-serif;
   color: var(--muted);
   border: 1px solid var(--border);

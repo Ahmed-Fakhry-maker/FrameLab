@@ -1,5 +1,33 @@
 import { createRoot } from "react-dom/client";
+import "@fontsource-variable/dm-sans";
 import "./index.css";
 import App from "./App.tsx";
+import { boot } from "./files.ts";
+import { bundledFonts, loadFonts } from "./fonts.ts";
+import { idle } from "./render.ts";
 
-createRoot(document.getElementById("root")!).render(<App />);
+/** Fetch what exporting and reopening files need while idle, so both still work offline. */
+function prepareForOffline() {
+  if ((navigator as { connection?: { saveData?: boolean } }).connection?.saveData) return;
+  setTimeout(async () => {
+    for (const font of bundledFonts) {
+      await idle(2000);
+      await loadFonts([font]);
+    }
+    await idle(2000);
+    await import("jspdf").catch(() => {});
+  }, 1500);
+}
+
+const root = createRoot(document.getElementById("root")!);
+// Most projects open before anyone would notice a loading message.
+const slow = setTimeout(
+  () => root.render(<div className="app-loading" role="status">Opening your project…</div>), 250);
+void boot().finally(() => clearTimeout(slow)).then(
+  () => { root.render(<App />); prepareForOffline(); },
+  () => root.render(
+    <div className="app-loading" role="alert">
+      FrameLab could not start. Your saved project has not been changed. Reload the page to try again.
+    </div>,
+  ),
+);

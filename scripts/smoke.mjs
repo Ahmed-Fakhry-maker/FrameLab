@@ -1,151 +1,32 @@
 import fs from "node:fs";
 import path from "node:path";
-import os from "node:os";
-import { spawn, execFileSync } from "node:child_process";
 import assert from "node:assert/strict";
+import { launch, sleep } from "./harness.mjs";
+import { serve } from "./serve.mjs";
 
 // Exercise the public editor UI in an isolated browser profile.
-const profile = fs.mkdtempSync(path.join(os.tmpdir(), "framelab-smoke-"));
+// Without TEST_URL this checks the production build in dist.
 const downloadsRoot = path.resolve(".taste-skill/smoke-downloads");
 fs.mkdirSync(downloadsRoot, { recursive: true });
 const downloads = fs.mkdtempSync(path.join(downloadsRoot, "run-"));
-const chrome =
-  process.env.CHROME_PATH ||
-  [
-    "C:/Program Files/Google/Chrome/Application/chrome.exe",
-    "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
-    "/usr/bin/google-chrome",
-    "/usr/bin/chromium",
-  ].find((p) => fs.existsSync(p));
-if (!chrome)
-  throw new Error("Set CHROME_PATH to an installed Chromium browser.");
-const child = spawn(
-  chrome,
-  [
-    "--headless=new",
-    `--user-data-dir=${profile}`,
-    "--remote-debugging-port=0",
-    "--no-first-run",
-    "--no-default-browser-check",
-    "--disable-extensions",
-    "--disable-gpu",
-    "--window-size=1440,900",
-    "about:blank",
-  ],
-  { stdio: "ignore", windowsHide: true },
-);
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-let ws;
+const server = process.env.TEST_URL ? null : await serve();
+const browser = await launch({ downloads });
+const { errors } = browser;
 const results = [];
 const guard = setTimeout(() => {
   console.error("Smoke test timed out");
-  child.kill();
-  process.exit(1);
-}, 300000);
+  void browser.close().finally(() => process.exit(1));
+}, 600000);
 try {
-  const portFile = path.join(profile, "DevToolsActivePort");
-  for (let i = 0; i < 150 && !fs.existsSync(portFile); i++) await sleep(100);
-  const port = fs.readFileSync(portFile, "utf8").split("\n")[0];
-  const version = await (
-    await fetch(`http://127.0.0.1:${port}/json/version`)
-  ).json();
-  ws = new WebSocket(version.webSocketDebuggerUrl);
-  await new Promise((resolve, reject) => {
-    ws.addEventListener("open", resolve, { once: true });
-    ws.addEventListener("error", reject, { once: true });
-  });
-  let nextId = 0;
-  const pending = new Map();
-  const errors = [];
-  ws.addEventListener("message", (event) => {
-    const msg = JSON.parse(event.data);
-    if (msg.id && pending.has(msg.id)) {
-      pending.get(msg.id)(msg);
-      pending.delete(msg.id);
-    }
-    if (msg.method === "Runtime.exceptionThrown")
-      errors.push(
-        msg.params.exceptionDetails.exception?.description ||
-          msg.params.exceptionDetails.text,
-      );
-  });
-  const send = (method, params = {}, sessionId) =>
-    new Promise((resolve, reject) => {
-      const id = ++nextId;
-      const timeout = setTimeout(() => {
-        pending.delete(id);
-        reject(new Error(`Timed out: ${method}`));
-      }, 20000);
-      pending.set(id, (value) => {
-        clearTimeout(timeout);
-        if (value.error) reject(new Error(value.error.message));
-        else resolve(value.result);
-      });
-      ws.send(JSON.stringify({ id, method, params, sessionId }));
-    });
-  const { targetId } = await send("Target.createTarget", {
-    url: "about:blank",
-  });
-  const { sessionId } = await send("Target.attachToTarget", {
-    targetId,
-    flatten: true,
-  });
-  const S = (method, params) => send(method, params, sessionId);
-  const evaluate = async (expression) => {
-    const result = await S("Runtime.evaluate", {
-      expression,
-      awaitPromise: true,
-      returnByValue: true,
-    });
-    if (result.exceptionDetails)
-      throw new Error(
-        result.exceptionDetails.exception?.description ||
-          result.exceptionDetails.text,
-      );
-    return result.result.value;
-  };
-  const until = async (expression, label) => {
-    for (let i = 0; i < 100; i++) {
-      try {
-        if (await evaluate(expression)) return;
-      } catch (error) {
-        // Chromium can replace the execution context between reload and polling.
-        if (!/Inspected target navigated or closed|Execution context was destroyed|Cannot find context/.test(error.message)) throw error;
-      }
-      await sleep(120);
-    }
-    throw new Error(`Not ready: ${label}`);
-  };
+  const { S, evaluate, until, click, clickText, key } = await browser.openPage();
   const reload = async () => {
     await evaluate(`window.frameLabReloadPending = true`);
     await S("Page.reload");
     await until(`!window.frameLabReloadPending && !!document.querySelector('.upper-canvas') && !document.querySelector('.canvas-loading')`, "fresh editor document");
     await evaluate(`new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))`);
   };
-  const click = async (selector) => {
-    await evaluate(
-      `(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) throw Error('Missing control: ' + ${JSON.stringify(selector)}); el.click(); return true; })()`,
-    );
-    await sleep(130);
-  };
-  const clickText = async (text) => {
-    await evaluate(
-      `(() => { const el = [...document.querySelectorAll('button')].find(e => e.textContent.trim() === ${JSON.stringify(text)}); if (!el) throw Error('Missing button: ' + ${JSON.stringify(text)}); el.click(); return true; })()`,
-    );
-    await sleep(130);
-  };
-  const key = async (value, modifiers = 0) => {
-    await S("Input.dispatchKeyEvent", {
-      type: "keyDown",
-      key: value,
-      modifiers,
-      windowsVirtualKeyCode: value.toUpperCase().charCodeAt(0),
-    });
-    await S("Input.dispatchKeyEvent", { type: "keyUp", key: value, modifiers });
-    await sleep(130);
-  };
   const project = () =>
-    evaluate(`JSON.parse(localStorage.getItem('framelab-project'))`);
+    evaluate(`JSON.parse(localStorage.getItem('framelab-project-v2'))`);
   const count = async () => {
     const p = await project();
     return JSON.parse(
@@ -185,23 +66,17 @@ try {
     results.push(name);
     console.log(`PASS ${name}`);
   };
-  await S("Page.enable");
-  await S("Runtime.enable");
   await S("Emulation.setDeviceMetricsOverride", {
     width: 1440,
     height: 900,
     deviceScaleFactor: 1,
     mobile: false,
   });
-  await send("Browser.setDownloadBehavior", {
-    behavior: "allow",
-    downloadPath: downloads,
-  });
   await S("Page.navigate", {
-    url: process.env.TEST_URL || "http://localhost:5173/",
+    url: process.env.TEST_URL || server.url,
   });
   await until(
-    `!!document.querySelector('.upper-canvas') && !document.querySelector('.canvas-loading') && !!JSON.parse(localStorage.getItem('framelab-project'))?.pages[0]?.json`,
+    `!!document.querySelector('.upper-canvas') && !document.querySelector('.canvas-loading') && !!JSON.parse(localStorage.getItem('framelab-project-v2'))?.pages[0]?.json`,
     "editor initialization",
   );
   assert.equal(await count(), 8);
@@ -481,12 +356,13 @@ try {
   );
   pass("Reject invalid projects without replacing the current design");
   await click('[aria-label="Templates"]');
-  await click(".template-preview");
+  await until(`!!document.querySelector('[data-template="post-grow"]')`, "template catalog");
+  await click('[data-template="post-grow"]');
   await until(
-    `JSON.parse(localStorage.getItem('framelab-project')).pages.length === 3`,
+    `JSON.parse(localStorage.getItem('framelab-project-v2')).pages.length === 3`,
     "template artboard",
   );
-  assert.equal(await count(), 8);
+  assert.equal(await count(), 6);
   assert.ok(
     JSON.parse((await project()).pages.at(-1).json).objects.some(
       (object) => object.text === "Room\nto grow.",
@@ -756,7 +632,7 @@ try {
       json: JSON.stringify({ objects: [rectangle("A", 50, 100), rectangle("B", 250, 100), rectangle("C", 380, 300)], background: "#ffffff" }) },
     { id: "two", name: "Second", width: 540, height: 700, json: null },
   ] };
-  await evaluate(`localStorage.setItem('framelab-project', ${JSON.stringify(JSON.stringify(fixture))})`);
+  await evaluate(`localStorage.removeItem('framelab-project-v2'); localStorage.setItem('framelab-project', ${JSON.stringify(JSON.stringify(fixture))})`);
   await reload();
   await until(`document.querySelectorAll('.upper-canvas').length === 2 && !document.querySelector('.canvas-loading')`, "shared canvases");
   await click('[aria-label="Fit all artboards"]');
@@ -775,7 +651,7 @@ try {
   assert.equal(await count(), 1);
   assert.ok(await evaluate(`window.firstCanvas === document.querySelector('[data-artboard-id="one"] .upper-canvas')`));
   await click('[aria-label="Undo (Ctrl Z)"]');
-  await until(`JSON.parse(localStorage.getItem('framelab-project')).pages[1].json === null`, "undo on second artboard");
+  await until(`JSON.parse(localStorage.getItem('framelab-project-v2')).pages[1].json === null`, "undo on second artboard");
   pass("Shared artboards stay mounted, editable, and support undo");
 
   await pointerClick('[aria-label="Select artboard First"]');
@@ -835,11 +711,11 @@ try {
   placed = JSON.parse((await project()).pages[0].json).objects.at(-1);
   assert.ok(Math.abs(placed.left - expectedDrop.x) < 0.01 && Math.abs(placed.top - expectedDrop.y) < 0.01);
   expectedDrop = await drop("two", "image", "/images/garden.jpg", 44, 87);
-  await until(`JSON.parse(JSON.parse(localStorage.getItem('framelab-project')).pages[1].json).objects.at(-1).type === 'Image'`, "dropped image");
+  await until(`JSON.parse(JSON.parse(localStorage.getItem('framelab-project-v2')).pages[1].json).objects.at(-1).type === 'Image'`, "dropped image");
   placed = JSON.parse((await project()).pages[1].json).objects.at(-1);
   assert.ok(Math.abs(placed.left - expectedDrop.x) < 0.01 && Math.abs(placed.top - expectedDrop.y) < 0.01);
   expectedDrop = await drop("one", "", "", 27, 63, true);
-  await until(`JSON.parse(JSON.parse(localStorage.getItem('framelab-project')).pages[0].json).objects.at(-1).type === 'Image'`, "uploaded image");
+  await until(`JSON.parse(JSON.parse(localStorage.getItem('framelab-project-v2')).pages[0].json).objects.at(-1).type === 'Image'`, "uploaded image");
   placed = JSON.parse((await project()).pages[0].json).objects.at(-1);
   assert.ok(Math.abs(placed.left - expectedDrop.x) < 0.01 && Math.abs(placed.top - expectedDrop.y) < 0.01);
   pass("Shapes, text, photos, and uploaded files land at the exact drop point after zoom and pan");
@@ -864,13 +740,13 @@ try {
   })()`);
   await until(`document.querySelectorAll('.icon-grid button').length === 1`, "icon search");
   await click('[aria-label="Add leaf icon"]');
-  await until(`JSON.parse(JSON.parse(localStorage.getItem('framelab-project')).pages[0].json).objects.at(-1).iconName === 'leaf'`, "vector icon insertion");
+  await until(`JSON.parse(JSON.parse(localStorage.getItem('framelab-project-v2')).pages[0].json).objects.at(-1).iconName === 'leaf'`, "vector icon insertion");
   await click('[aria-label="Apply color #234b37"]');
   let icon = JSON.parse((await project()).pages[0].json).objects.at(-1);
   assert.equal(icon.type, "Group");
   assert.ok(icon.objects.every(o => !o.stroke || o.stroke === "#234b37"), "icon strokes change color");
   expectedDrop = await drop("two", "icon", "star", 78, 159);
-  await until(`JSON.parse(JSON.parse(localStorage.getItem('framelab-project')).pages[1].json).objects.at(-1).iconName === 'star'`, "icon drag insertion");
+  await until(`JSON.parse(JSON.parse(localStorage.getItem('framelab-project-v2')).pages[1].json).objects.at(-1).iconName === 'star'`, "icon drag insertion");
   icon = JSON.parse((await project()).pages[1].json).objects.at(-1);
   assert.ok(Math.abs(icon.left - expectedDrop.x) < 0.01 && Math.abs(icon.top - expectedDrop.y) < 0.01);
   await reload();
@@ -916,23 +792,11 @@ try {
     JSON.stringify({ passed: results.length, results }, null, 2),
   );
   console.log(`\n${results.length} browser checks passed.`);
-  await send("Browser.close").catch(() => {});
 } catch (error) {
   console.error(error);
   process.exitCode = 1;
 } finally {
   clearTimeout(guard);
-  ws?.close();
-  if (child.exitCode === null) {
-    if (process.platform === "win32") {
-      try {
-        execFileSync("taskkill", ["/PID", String(child.pid), "/T", "/F"], {
-          stdio: "ignore",
-          windowsHide: true,
-        });
-      } catch {
-        child.kill();
-      }
-    } else child.kill();
-  }
+  await browser.close();
+  server?.close();
 }

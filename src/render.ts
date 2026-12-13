@@ -1,0 +1,76 @@
+// Offscreen rendering. Anything that produces or exports an artboard goes
+// through here, so previews, exports, and saved data come from the same canvas.
+import { StaticCanvas } from "fabric";
+import type { Canvas } from "fabric";
+import { dehydrate, embedMedia, hydrate, toDataUrl } from "./assets.ts";
+import { exportSVG } from "./editor.ts";
+import { fontFaces, fontsIn, loadFonts } from "./fonts.ts";
+import type { CanvasJson, Page } from "./schema.ts";
+
+export const PAPER = "#f6f3e9";
+type Surface = Pick<Page, "json" | "width" | "height">;
+
+export const serialize = (canvas: Canvas | StaticCanvas) =>
+  JSON.stringify(dehydrate(canvas.toJSON() as CanvasJson));
+
+export async function openSurface({ json, width, height }: Surface) {
+  const canvas = new StaticCanvas(undefined, {
+    width, height, enableRetinaScaling: false, renderOnAddRemove: false, backgroundColor: PAPER,
+  });
+  try {
+    if (json) {
+      const source = hydrate(json);
+      await loadFonts(fontsIn(source));
+      await canvas.loadFromJSON(source);
+    }
+    return canvas;
+  } catch (error) {
+    void canvas.dispose();
+    throw error;
+  }
+}
+export async function withSurface<T>(page: Surface, task: (canvas: StaticCanvas) => T | Promise<T>) {
+  const canvas = await openSurface(page);
+  try { return await task(canvas); }
+  finally { void canvas.dispose(); }
+}
+
+/** Wait until the browser has nothing more urgent to do, such as answering a tap. */
+export const idle = (timeout = 400) => new Promise<void>((resolve) => {
+  if ("requestIdleCallback" in window) requestIdleCallback(() => resolve(), { timeout });
+  else setTimeout(resolve, 16);
+});
+
+const THUMBNAIL_SIDE = 480;
+export async function thumbnail(canvas: Canvas | StaticCanvas) {
+  const side = Math.max(canvas.getWidth(), canvas.getHeight());
+  const picture = canvas.toCanvasElement(THUMBNAIL_SIDE / side);
+  // Unlike toDataURL, toBlob compresses the picture without blocking the page.
+  const blob = await new Promise<Blob | null>((resolve) => picture.toBlob(resolve, "image/webp", 0.82));
+  if (!blob) throw new Error("The preview could not be drawn");
+  return toDataUrl(blob);
+}
+/** Rewrite generated JSON exactly as the editor would save it, so opening it is not an edit. */
+export const canonical = (page: Surface) => withSurface(page, serialize);
+
+export type ExportFormat = "PNG" | "SVG" | "PDF";
+export async function exportPage(page: Surface, format: ExportFormat, scale: number): Promise<Blob> {
+  return withSurface(page, async (canvas) => {
+    if (format === "SVG") {
+      const svg = await embedMedia(exportSVG(canvas));
+      const faces = page.json ? await fontFaces(fontsIn(JSON.parse(page.json) as CanvasJson)) : "";
+      const markup = faces ? svg.replace("</defs>", `<style>${faces}</style></defs>`) : svg;
+      return new Blob([markup], { type: "image/svg+xml" });
+    }
+    const data = canvas.toDataURL({ format: "png", multiplier: scale, enableRetinaScaling: false });
+    if (!data.startsWith("data:image/png")) throw new Error("The image is too large for this browser");
+    if (format === "PNG") return (await fetch(data)).blob();
+    const { jsPDF } = await import("jspdf");
+    const pdf = new jsPDF({
+      orientation: page.width > page.height ? "landscape" : "portrait",
+      unit: "px", format: [page.width, page.height], compress: true,
+    });
+    pdf.addImage(data, "PNG", 0, 0, page.width, page.height);
+    return pdf.output("blob");
+  });
+}

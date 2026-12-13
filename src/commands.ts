@@ -1,0 +1,112 @@
+// Document commands. Each one is a single undoable transaction.
+import { ActiveSelection, Group } from "fabric";
+import type { Canvas, FabricObject } from "fabric";
+import { freshIds, named } from "./editor.ts";
+import type { DesignObject } from "./editor.ts";
+import { canonical } from "./render.ts";
+import { refreshIds } from "./schema.ts";
+import type { Page } from "./schema.ts";
+import { useProject } from "./store.ts";
+
+export const PAGE_LIMIT = 50;
+const state = () => useProject.getState();
+const clip = (name: string) => name.slice(0, 100);
+
+export function roomFor(count: number) {
+  if (state().pages.length + count > PAGE_LIMIT)
+    throw new Error(`A project can hold ${PAGE_LIMIT} artboards. Remove some or start another project.`);
+}
+
+/** Insert finished artboards after `afterId` (or at the end) and open the first one. */
+export function insertPages(added: Page[], afterId?: string) {
+  roomFor(added.length);
+  const { pages, commit } = state();
+  const at = afterId ? pages.findIndex((page) => page.id === afterId) + 1 : pages.length;
+  commit([...pages.slice(0, at), ...added, ...pages.slice(at)], added[0].id);
+  return added[0].id;
+}
+
+export function addBlankPage(size: { width: number; height: number } = { width: 540, height: 700 }) {
+  return insertPages([{
+    id: crypto.randomUUID(), name: `Artboard ${state().pages.length + 1}`, type: "artboard", json: null, ...size,
+  }]);
+}
+
+export async function duplicatePage(id: string) {
+  const source = state().pages.find((page) => page.id === id);
+  if (!source) return;
+  const copy = source.json ? refreshIds(source.json) : null;
+  const review = source.meta?.review?.flatMap((flag) => {
+    const objectId = copy?.ids.get(flag.objectId);
+    return objectId ? [{ ...flag, objectId }] : [];
+  });
+  return insertPages([{
+    ...source, id: crypto.randomUUID(), name: clip(`${source.name} copy`),
+    json: copy ? await canonical({ ...source, json: copy.json }) : null,
+    ...(source.meta ? { meta: { ...source.meta, review } } : {}),
+  }], id);
+}
+
+export function removePage(id: string) {
+  const { pages, activeId, commit } = state();
+  if (pages.length < 2) return;
+  const index = pages.findIndex((page) => page.id === id);
+  const remaining = pages.filter((page) => page.id !== id);
+  commit(remaining, activeId === id ? remaining[Math.max(0, index - 1)].id : activeId);
+}
+
+export function updatePage(id: string, values: Partial<Omit<Page, "id">>, mergeKey?: string) {
+  const { pages, activeId, commit } = state();
+  commit(pages.map((page) => (page.id === id ? { ...page, ...values } : page)), activeId,
+    mergeKey && `page:${id}:${mergeKey}`);
+}
+export const setPageSize = (id: string, size: { width?: number; height?: number }) =>
+  updatePage(id, size, Object.keys(size).join());
+
+// Object commands change a live canvas. The caller commits the canvas afterwards.
+export function insertObject(canvas: Canvas, object: FabricObject, at?: { x: number; y: number }) {
+  if (at) object.set({ left: at.x, top: at.y });
+  object.setCoords();
+  canvas.add(object);
+  canvas.setActiveObject(object);
+  canvas.requestRenderAll();
+}
+
+/** Copy the selection, keeping multiple selected layers as separate layers. */
+export async function pasteObject(canvas: Canvas, source: FabricObject, offset: number, name: string) {
+  const copy = await source.clone();
+  copy.set({ left: copy.left + offset, top: copy.top + offset });
+  if (copy instanceof ActiveSelection) {
+    copy.canvas = canvas;
+    copy.forEachObject((object) => {
+      named(object, (object as DesignObject).layerName || "Element", (object as DesignObject).brand);
+      canvas.add(freshIds(object));
+    });
+    copy.setCoords();
+  } else {
+    canvas.add(freshIds(named(copy, name, (copy as DesignObject).brand)));
+  }
+  canvas.setActiveObject(copy);
+  canvas.requestRenderAll();
+}
+
+export function toggleGroup(canvas: Canvas) {
+  const object = canvas.getActiveObject();
+  if (object instanceof ActiveSelection) {
+    const items = object.getObjects();
+    canvas.discardActiveObject();
+    canvas.remove(...items);
+    const grouped = named(new Group(items), "Group");
+    canvas.add(grouped);
+    canvas.setActiveObject(grouped);
+    return true;
+  }
+  if (object instanceof Group) {
+    const items = object.removeAll();
+    canvas.remove(object);
+    canvas.add(...items);
+    canvas.setActiveObject(new ActiveSelection(items, { canvas }));
+    return true;
+  }
+  return false;
+}
