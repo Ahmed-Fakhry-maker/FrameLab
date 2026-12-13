@@ -4,6 +4,7 @@ import { FabricImage, Textbox } from "fabric";
 import { Image, Link2, Scaling } from "lucide-react";
 import { roleLabels } from "./brand";
 import type { DesignObject } from "./editor";
+import { LinkField } from "./Fields";
 import { PhotoSettings } from "./PhotoSettings";
 import { fontRoles, paletteRoles } from "./schema";
 import type { BrandLink, FontRole, HorizontalAnchor, LayoutHints, PaletteRole, VerticalAnchor } from "./schema";
@@ -65,6 +66,10 @@ export function LayerSettings({ objects, onChange, onReplaceImage, onAdjust, onC
             </div>
           )}
         </section>
+      )}
+      {objects.length === 1 && (
+        <LinkField key={(first as DesignObject).id} value={(first as DesignObject).link}
+          onChange={(link) => onChange((object) => { object.link = link; }, "link")} />
       )}
       <section className="properties-section" aria-label="Brand links">
         <div className="section-heading"><h2>Brand</h2><Link2 size={14} /></div>

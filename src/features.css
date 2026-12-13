@@ -718,3 +718,20 @@
   background: var(--accent-soft);
   color: var(--accent);
 }
+
+/* Documents */
+.paper-options {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-block: 8px 14px;
+}
+.stacked-field input[aria-invalid="true"] {
+  border-color: light-dark(#b3261e, #ff9d94);
+}
+.link-note {
+  margin: 8px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--muted);
+}

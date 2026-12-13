@@ -15,7 +15,7 @@ function prepareForOffline() {
       await loadFonts([font]);
     }
     await idle(2000);
-    await import("jspdf").catch(() => {});
+    await import("./pdf.ts").then((pdf) => pdf.prepare()).catch(() => {});
   }, 1500);
 }
 

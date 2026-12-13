@@ -6,7 +6,8 @@ import path from "node:path";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { launch, listDownloads, sleep, waitForDownload } from "./harness.mjs";
-import { compare, decodePdf, decodePng } from "./pixels.mjs";
+import { readPdf } from "./pdf.mjs";
+import { compare, decodePng } from "./pixels.mjs";
 import { serve } from "./serve.mjs";
 
 const V1 = "framelab-project", V2 = "framelab-project-v2";
@@ -66,6 +67,8 @@ async function session(url) {
     menu: async (text) => { await click('[aria-label="Project menu"]'); await sleep(150); await clickText(text, "document.querySelector('#project-menu')"); },
     saveProject: () => download(".framelab", () => self.menu("Download project")),
     openProject: async (file) => { await setFiles('input[accept=".framelab,.json"]', [file]);
+      await until(`!!document.querySelector('[data-replace-project]')`, "question before replacing", 900);
+      await click("[data-replace-project]");
       const { version, name, pages } = read(file);
       // A new profile's starter project can share the file's name and page, so compare its media too.
       // Version 1 files embed their media, so they have no references to compare yet.
@@ -76,7 +79,7 @@ async function session(url) {
     exportAs: async (format, scale = 1) => {
       await clickText("Export");
       await fill(".modal-field:nth-of-type(1) select", format);
-      await evaluate(`(() => { const select = document.querySelectorAll('.modal-field select')[1];
+      await evaluate(`(() => { const select = [...document.querySelectorAll('.modal-field select')].at(-1);
         Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(select, '${scale}');
         select.dispatchEvent(new Event('change', { bubbles: true })); })()`);
       await sleep(80);
@@ -153,7 +156,7 @@ const sections = {
       await s.existingUser(fixture(name));
       await s.reopen();
       const { pages: [{ width, height }] } = await s.saved();
-      const png = decodePng(await s.exportAs("PNG")), svg = (await s.exportAs("SVG")).toString(), pdf = decodePdf(await s.exportAs("PDF"));
+      const png = decodePng(await s.exportAs("PNG")), svg = (await s.exportAs("SVG")).toString(), [pdf] = await readPdf(await s.exportAs("PDF"));
       const old = decodePng(fs.readFileSync(`fixtures/v1/baseline/${name}.png`));
       sameLook(png, old, `${name} PNG`);
       sameLook(await s.rasterize(svgUrl(svg), width, height),
@@ -502,7 +505,7 @@ const sections = {
     const { width, height } = plain;
     const svg = (await s.exportAs("SVG")).toString();
     sameLook(await s.rasterize(svgUrl(svg), width, height), edited, "edited SVG", { mean: 1.5, clear: 0.01 });
-    sameLook(decodePdf(await s.exportAs("PDF")), edited, "edited PDF");
+    sameLook((await readPdf(await s.exportAs("PDF")))[0], edited, "edited PDF");
     const steps = [];
     for (let i = 0; i < 3; i++) { await s.undo(); steps.push((await picture()).adjust); }
     assert.deepEqual(steps, [{ exposure: 40, sharpness: 70 }, { exposure: 40 }, undefined], "each slider is one step");
@@ -959,12 +962,159 @@ const sections = {
       assert.deepEqual([png.width, png.height], [page.width, page.height]);
       const svg = (await s.exportAs("SVG")).toString();
       sameLook(await s.rasterize(svgUrl(svg), page.width, page.height), png, `${page.name} SVG and PNG`, { mean: 2.5, clear: 0.02 });
-      sameLook(decodePdf(await s.exportAs("PDF")), png, `${page.name} PDF and PNG`);
+      sameLook((await readPdf(await s.exportAs("PDF")))[0], png, `${page.name} PDF and PNG`);
     }
     await s.click('[aria-label="Fit all artboards"]');
     await sleep(500);
     await s.look("release-demo");
     pass("A poster takes a saved brand, becomes two social sizes, and every size exports");
+    await s.end();
+  },
+
+  async pdf(url) {
+    const s = await session(url);
+    let next = 0;
+    const text = (value, left, top, width, rest = {}) => ({ type: "Textbox", id: `words-${next++}`, text: value, left, top, width, fontFamily: "Inter", fontSize: 13, fill: "#1d2a22", lineHeight: 1.3, styles: [], ...rest });
+    const box = (left, top, width, height, fill, rest = {}) => ({ type: "Rect", id: `shape-${next++}`, left, top, width, height, fill, strokeWidth: 0, ...rest });
+    const heading = { fontFamily: "Lora", fontWeight: "700", fontSize: 18, fill: "#234b37" };
+    // The sidebar is added last and the name in the middle, so layer order is not reading order.
+    const first = [
+      box(0, 0, 250, 1123, "#e5e6d6"),
+      text("Experience", 290, 190, 440, heading),
+      { type: "Line", id: "rule", x1: -220, y1: 0, x2: 220, y2: 0, left: 290, top: 218, stroke: "#c77b59", fill: "#c77b59", strokeWidth: 2 },
+      text("Senior Engineer, AV Tooling", 290, 232, 300, { fontWeight: "700" }),
+      text("2021 – 2024", 640, 232, 110, { textAlign: "right" }),
+      text("Cut build times by 40% and led the move to typed interfaces across To, Wa, and Ty teams without stopping releases.", 290, 254, 460, { textAlign: "justify" }),
+      text("Engineer, Wave Labs", 290, 320, 300, { fontWeight: "bold" }),
+      text("2018 – 2021", 640, 320, 110, { textAlign: "right" }),
+      text("Built the billing service and its tests.", 290, 342, 460, { styles: [{ start: 0, end: 5, style: { fontWeight: "bold", fill: "#c77b59" } }] }),
+      text("AMINA VALE", 290, 60, 460, { ...heading, fontFamily: "Playfair Display", fontSize: 44 }),
+      text("PLATFORM ENGINEER", 290, 124, 460, { charSpacing: 180, fontFamily: "DM Sans" }),
+      text("Skills", 30, 300, 190, heading),
+      text("TypeScript\nPostgreSQL\nObservability", 30, 330, 190, { underline: true }),
+      text("Contact", 30, 60, 190, heading),
+      text("amina@example.com", 30, 92, 190, { link: "amina@example.com", fontFamily: "Arial" }),
+      text("example.com/amina", 30, 114, 190, { link: "example.com/amina", fontStyle: "italic" }),
+    ];
+    const second = [
+      text("Words in Georgia stay readable", 60, 60, 500, { fontFamily: "Georgia", fontSize: 24 }),
+      text("مهندسة برمجيات", 60, 110, 500, { fontFamily: "Arial", fontSize: 24 }),
+      { type: "Group", id: "badge", left: 500, top: 300, width: 200, height: 80, angle: 12, link: "javascript:alert(1)", objects: [
+        box(-100, -40, 200, 80, "#234b37", { rx: 16, ry: 16 }), text("Open to work", -80, -12, 160, { fill: "#ffffff", textAlign: "center", fontFamily: "Oswald", fontSize: 18 })] },
+      text("Half faded", 60, 400, 300, { opacity: 0.5, fontSize: 40, fontFamily: "Montserrat" }),
+      text("Covered words", 60, 500, 300, { fontSize: 30 }),
+      box(60, 515, 120, 60, "#c77b59"),
+      text("مرحبا وأهلا", 60, 600, 400, { fontFamily: "Arial", fontSize: 24, direction: "rtl", textAlign: "right" }),
+    ];
+    const page = (id, objects) => ({ id, name: id, type: "artboard", width: 794, height: 1123, json: JSON.stringify({ version: "7.4.0", objects, background: "#ffffff" }) });
+    const file = path.join(s.downloads, "cv.framelab");
+    fs.writeFileSync(file, JSON.stringify({ version: 2, name: "Amina CV", activeId: "one", pages: [page("one", first), page("two", second), { ...page("other", []), width: 540, height: 700 }] }));
+    await s.openProject(file);
+    const raw = await s.exportAs("PDF");
+    const pages = await readPdf(raw);
+    pages.forEach((item, index) => fs.writeFileSync(path.join(shots, `cv-pdf-${index + 1}.png`), item.png()));
+    assert.equal(pages.length, 2, "both A4 pages export together, without the artboard of another size");
+    for (const { box: [, , width, height] } of pages)
+      assert.ok(Math.abs(width - 595.28) < 0.5 && Math.abs(height - 841.89) < 0.5, `A4 in points, not ${width} × ${height}`);
+    const order = ["Contact", "amina@example.com", "example.com/amina", "Skills", "TypeScript", "PostgreSQL", "AMINA VALE", "PLATFORM ENGINEER",
+      "Experience", "Senior Engineer, AV Tooling", "2021 – 2024", "Cut build times", "Engineer, Wave Labs", "2018 – 2021", "Built the billing service"];
+    const places = order.map((words) => pages[0].text.indexOf(words));
+    assert.ok(places.every((place, index) => place > (index ? places[index - 1] : -1)), `reading order: ${places}\n${pages[0].text}`);
+    assert.ok(pages[0].text.replace(/\s+/g, " ").includes("led the move to typed interfaces across To, Wa, and Ty teams"), "wrapped lines stay whole sentences");
+    for (const words of ["Words in Georgia stay readable", "Open to work", "Half faded", "Covered words"]) assert.ok(pages[1].text.includes(words), `${words} can be selected: ${pages[1].text}`);
+    assert.ok(/مهندسة/.test(pages[1].text) || /مهندسة/.test([...pages[1].text].reverse().join("")), `Arabic can be found: ${pages[1].text}`);
+    assert.deepEqual(pages[0].links.map(({ url }) => url), ["mailto:amina@example.com", "https://example.com/amina"]);
+    assert.deepEqual(pages[1].links, [], "unsafe addresses are dropped");
+    const [left, bottom, right, top] = pages[0].links[0].rect;
+    assert.ok(Math.abs(left - 30 * 0.75) < 1 && right > left + 60 && right < 190 && top > bottom && Math.abs(841.9 - top - 92 * 0.75) < 6, `the link covers its words: ${pages[0].links[0].rect}`);
+    assert.ok(raw.length < 400_000, `a CV stays small: ${raw.length}`);
+    pass("A two-page CV exports as one A4 PDF with selectable text in reading order and working links");
+
+    const looks = [sameLook(pages[0], decodePng(await s.exportAs("PNG")), "CV page 1", { mean: 0.6, clear: 0.006 })];
+    await s.selectPage("two");
+    looks.push(sameLook(pages[1], decodePng(await s.exportAs("PNG")), "CV page 2", { mean: 0.6, clear: 0.006 }));
+    console.log(JSON.stringify(looks));
+    pass("PDF pages match the canvas, including kerning, justified lines, opacity, groups, and covered words");
+
+    await s.openPanel("Templates");
+    await s.until(`!!document.querySelector('.paper-options button')`, "paper sizes");
+    await s.look("paper-options");
+    await s.clickText("A4 page");
+    await s.waitPages(4);
+    await s.ready();
+    const sheet = await s.active();
+    assert.deepEqual([sheet.width, sheet.height, JSON.parse(sheet.json).background], [794, 1123, "#ffffff"]);
+    await s.openPanel("Text");
+    await s.clickText("Add a headingH1");
+    await s.until(`!!document.querySelector('[aria-label="Font family"]')`, "new text");
+    const layer = async (index = -1) => layersOf(await s.active()).at(index);
+    assert.equal((await layer()).fontFamily, "Lora", "document text uses a font the PDF can include");
+    const before = await layer();
+    await s.fill('[aria-label="Width"]', 200);
+    const narrow = await layer();
+    assert.equal(narrow.scaleX, 1, "letters are not stretched");
+    assert.ok(Math.abs(narrow.width - 200) < 60 && narrow.height > before.height, "the text wraps onto more lines");
+    assert.equal(await s.evaluate(`document.querySelector('[aria-label="Height"]').disabled`), true);
+    await s.fill('[aria-label="Link address"]', "not an address");
+    assert.equal((await layer()).link, undefined);
+    assert.ok(await s.evaluate(`!!document.querySelector('#link-note.field-error')`));
+    await s.fill('[aria-label="Link address"]', "example.org/work");
+    assert.equal((await layer()).link, "example.org/work");
+    await s.evaluate(`document.querySelector('[aria-label="Link address"]').scrollIntoView({ block: "center" })`);
+    await s.look("link-field");
+    await s.reopen();
+    assert.equal((await layer()).link, "example.org/work", "links survive a reload");
+    await s.openPanel("Shapes");
+    await s.click('[aria-label="Add line"]');
+    await s.fill('[aria-label="Fill color"]', "#c77b59");
+    assert.equal((await layer()).stroke, "#c77b59", "lines take the chosen color");
+    await s.click('[aria-label="Add artboard"]');
+    await s.waitPages(5);
+    await s.ready();
+    const after = (await s.saved()).pages;
+    assert.deepEqual(after.map(({ width }) => width), [794, 794, 540, 794, 794]);
+    await s.evaluate("document.activeElement?.blur()");
+    await s.fill('[aria-label="Page size"]', "letter");
+    assert.deepEqual((({ width, height }) => [width, height])(await s.active()), [816, 1056]);
+    pass("A4 and Letter pages, text width, links, and line color work from the editor");
+
+    await s.addTemplate("card-tech");
+    const bold = layersOf(await s.active()).find((item) => item.fontWeight === "700");
+    await s.selectLayer(bold.id);
+    assert.equal(await s.evaluate(`document.querySelector('[aria-label="Bold text"]').getAttribute('aria-pressed')`), "true");
+    await s.click('[aria-label="Bold text"]');
+    assert.equal(layersOf(await s.active()).find(({ id }) => id === bold.id).fontWeight, "normal", "one click removes bold");
+    const kept = await s.saved();
+    await s.setFiles('input[accept=".framelab,.json"]', [file]);
+    await s.until(`!!document.querySelector('[data-replace-project]')`, "question before replacing");
+    await s.look("replace-project");
+    await s.click('[aria-label="Close dialog"]');
+    assert.deepEqual((await s.saved()).pages, kept.pages, "closing the question keeps the project");
+    await s.clickText("Export");
+    await s.fill(".modal-field:nth-of-type(1) select", "PDF");
+    await s.look("export-pdf");
+    pass("Bold turns off in one click, and opening a project asks before replacing the current one");
+    await s.end();
+  },
+
+  /** Every template, exported as PDF and compared with its PNG. */
+  async pdftemplates(url) {
+    const s = await session(url);
+    const { templates } = JSON.parse(fs.readFileSync("public/templates/catalog.json", "utf8"));
+    const misses = [];
+    for (const { id } of templates.filter((entry, index) => process.env.ALL_TEMPLATES || index % 6 === 0)) {
+      await s.addTemplate(id);
+      const [pdf] = await readPdf(await s.exportAs("PDF")), png = decodePng(await s.exportAs("PNG"));
+      const { mean, clear } = compare(pdf, png);
+      if (mean > 1.2 || clear > 0.012) { misses.push(`${id} ${mean.toFixed(2)} ${clear.toFixed(4)}`); fs.writeFileSync(path.join(shots, `pdf-${id}.png`), pdf.png()); }
+      const words = layersOf(await s.active()).filter((item) => item.type === "Textbox").flatMap(({ text }) => text.split(/\s+/));
+      const found = pdf.text.replace(/\s+/g, "");
+      if (words.some((word) => !found.includes(word))) misses.push(`${id} lost ${words.filter((word) => !found.includes(word))}`);
+      await s.evaluate(`document.querySelector('[aria-label="Delete artboard"]').click()`);
+      await s.waitPages(1);
+    }
+    assert.deepEqual(misses, []);
+    pass("Templates look the same in PDF and PNG, and keep every word");
     await s.end();
   },
 

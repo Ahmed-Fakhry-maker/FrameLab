@@ -35,7 +35,9 @@ npm run preview     # Serve the production build
 - Align objects and snap to artboard edges and centers, other object edges and centers, and equal horizontal or vertical spacing. Live guides show alignments and gap measurements; snapping uses a consistent screen tolerance at every zoom. Shift-click to select multiple layers.
 - Undo and redo up to 60 project snapshots, including changes across artboards.
 - Preview the design without editor controls.
-- Export the active artboard to PNG (1×, 2×, 3×), SVG, or PDF. Images are embedded in SVG and project files.
+- Export the active artboard to PNG (1×, 2×, 3×) or SVG. Images are embedded in SVG and project files.
+- Export PDFs at their true printed size with text people can select, search, and copy. Put one artboard, every page of the same size, or the whole project in a single file.
+- Start A4 or Letter pages for documents such as a CV, and link any layer to a web, email, or phone address that opens from the PDF.
 - Automatically save the current project in browser storage. Download `.framelab` project files and open them again from the project menu.
 - Use a bottom tool dock on phones, a compact rail on tablets and in landscape, and docked panels on wide screens.
 - Open assets, layers, and properties in accessible drawers with focus handling, backdrop dismissal, and Escape support.
@@ -70,7 +72,7 @@ These checks run the production build in a clean headless browser, so build firs
 npm run build
 npm test                  # Geometry, saved files, brand kits, and template checks
 npm run test:browser      # Editing, phones, touch, themes, and exports
-npm run test:acceptance   # Old projects, recovery, photo editing, templates, brand kits, and resizing
+npm run test:acceptance   # Old projects, recovery, PDFs, photo editing, templates, brand kits, and resizing
 ```
 
 Run part of the acceptance suite by naming sections, for example `node scripts/acceptance.mjs brand resize`.
@@ -85,6 +87,7 @@ The smoke test launches an isolated headless Chromium profile and checks 16 resp
 - `src/assets.ts` and `src/files.ts`: media storage, startup, upgrades, backups, and project files.
 - `src/bundle.ts`: writing portable project files and their size limit.
 - `src/history.ts`, `src/commands.ts`: undo history and actions that make one undo step.
+- `src/pdf.ts`, `src/paper.ts`: PDF files, and page sizes, reading order, and links.
 - `src/render.ts`: offscreen drawing for exports and previews.
 - `src/photo.ts`, `src/photoRender.ts`: photo edits, cropping, and drawing them at preview or full size.
 - `src/templates.ts`, `src/brand.ts`, `src/resize.ts`, `src/layout.ts`: templates, brand kits, and resizing.
@@ -101,6 +104,8 @@ Projects are stored locally; there is no account, cloud sync, or collaboration b
 
 Projects from the first version are upgraded when opened. The original save stays until the upgraded copy has reopened completely. It is then kept as a backup, available under **Download backup** in the project menu.
 
-Undo history lives in memory and resets on reload. PDF export embeds a raster rendering of the active artboard; SVG preserves vector text and shapes.
+Undo history lives in memory and resets on reload. SVG preserves vector text and shapes.
+
+PDFs keep text as text when it uses an included font, or Arial, Times New Roman, or Courier New, which use the matching fonts built into PDF viewers. Other text, such as Georgia or Arabic, is drawn as a picture with invisible words over it, so it can still be selected and searched. Photos, icons, and most shapes are pictures; plain bars and lines stay vector.
 
 Demo photographs: [botanical plant](https://images.unsplash.com/photo-1501004318641-b39e6451bec6) and [gardening tools](https://images.unsplash.com/photo-1416879595882-3373a0480b5b), from Unsplash. The other template artwork was made for FrameLab. Ten font families are included under the SIL Open Font License and work offline. They cover Latin text; other scripts use fonts from the device. The interface uses DM Sans, with a local system-font fallback; artwork uses system serif and sans-serif fonts.

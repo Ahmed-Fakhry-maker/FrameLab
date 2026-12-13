@@ -5,7 +5,7 @@ import { megabytes, packProject, PROJECT_FILE_LIMIT, ProjectFileError } from "./
 import { seedCanvas } from "./editor.ts";
 import { useKits } from "./kits.ts";
 import { serialize } from "./render.ts";
-import { migrateV1, parseBundle, parseProject, projectAssets } from "./schema.ts";
+import { migrateV1, parseProjectV1, parseBundle, parseProject, projectAssets } from "./schema.ts";
 import type { Project } from "./schema.ts";
 import { LEGACY_KEY, STORAGE_KEY, useProject } from "./store.ts";
 
@@ -125,20 +125,24 @@ export async function bundleProject() {
   return { files: packProject({ name, pages, activeId }, assets, kits), missing: missing.length };
 }
 
-export async function openProjectFile(file: File) {
+/** Read and check a project file. Nothing changes until `open` is called. */
+export async function readProjectFile(file: File): Promise<{ name: string; open: () => Promise<void> }> {
   if (file.size > PROJECT_FILE_LIMIT)
     throw new ProjectFileError(`This file is ${megabytes(file.size)}. Project files can be up to ${megabytes(PROJECT_FILE_LIMIT)}.`);
   const value = JSON.parse(await file.text());
-  if (value?.version === 1) {
-    useProject.getState().restore(await upgrade(value));
-    return;
-  }
+  if (value?.version === 1)
+    return { name: parseProjectV1(value).name, open: async () => useProject.getState().restore(await upgrade(value)) };
   const bundle = parseBundle(value);
-  for (const [id, data] of Object.entries(bundle.assets))
-    if (await addAsset(data) !== id) throw new Error("Project media does not match its reference");
-  const missing = await loadAssets(projectAssets(bundle.project.pages));
-  const known = new Set(useKits.getState().kits.map((kit) => kit.id));
-  for (const kit of bundle.brandKits) if (!known.has(kit.id)) await useKits.getState().save(kit);
-  useProject.getState().restore(bundle.project,
-    missing.length ? `${missing.length} image${missing.length === 1 ? " is" : "s are"} missing from this project file.` : "");
+  return {
+    name: bundle.project.name,
+    open: async () => {
+      for (const [id, data] of Object.entries(bundle.assets))
+        if (await addAsset(data) !== id) throw new Error("Project media does not match its reference");
+      const missing = await loadAssets(projectAssets(bundle.project.pages));
+      const known = new Set(useKits.getState().kits.map((kit) => kit.id));
+      for (const kit of bundle.brandKits) if (!known.has(kit.id)) await useKits.getState().save(kit);
+      useProject.getState().restore(bundle.project,
+        missing.length ? `${missing.length} image${missing.length === 1 ? " is" : "s are"} missing from this project file.` : "");
+    },
+  };
 }

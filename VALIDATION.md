@@ -93,7 +93,7 @@ The two local demo photos are credited in the README. Custom artwork can be supp
 - Project storage is local to this browser. There is no cloud account or collaboration service.
 - Large image-heavy projects can exceed browser storage; use downloadable `.framelab` files. Storage failures are reflected in the save indicator.
 - Undo history is capped at 60 snapshots and resets after reload.
-- PDF export contains a raster rendering of the active artboard. SVG preserves vector shapes and text.
+- PDF export contained a raster rendering of the active artboard until 13 December 2026. It now keeps real text. SVG preserves vector shapes and text.
 - Export targets the active artboard; the project file contains all artboards.
 
 ## Recorded open design-audit findings

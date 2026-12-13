@@ -13,7 +13,7 @@ import type { StaticCanvas } from "fabric";
 import { addAsset, assetUrl } from "./assets.ts";
 import { fontAvailable, loadFonts } from "./fonts.ts";
 import type { BrandLink, LayoutHints, PhotoAdjust } from "./schema.ts";
-FabricObject.customProperties = ["id", "layerName", "iconName", "brand", "layout", "adjust"];
+FabricObject.customProperties = ["id", "layerName", "iconName", "brand", "layout", "link", "adjust"];
 Object.assign(FabricObject.ownDefaults, { originX: "left", originY: "top" });
 export type DesignObject = FabricObject & {
   id?: string;
@@ -22,6 +22,8 @@ export type DesignObject = FabricObject & {
   brand?: BrandLink;
   layout?: LayoutHints;
   adjust?: PhotoAdjust;
+  /** Where this layer leads when clicked in a PDF. */
+  link?: string;
 };
 export const palette = [
   "#234b37",

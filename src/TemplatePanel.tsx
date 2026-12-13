@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
-import { Plus } from "lucide-react";
+import { FileText, Plus } from "lucide-react";
+import { paperSizes } from "./paper";
+import type { Paper } from "./paper";
 import type { Page } from "./schema";
 import { buildTemplate, loadCatalog, searchTemplates } from "./templates";
 import type { TemplateEntry } from "./templates";
@@ -7,7 +9,7 @@ import type { TemplateEntry } from "./templates";
 type Props = {
   query: string;
   onPick: (build: () => Promise<Page>) => Promise<void>;
-  onBlank: () => void;
+  onBlank: (size?: Paper) => void;
 };
 
 export function TemplatePanel({ query, onPick, onBlank }: Props) {
@@ -32,10 +34,18 @@ export function TemplatePanel({ query, onPick, onBlank }: Props) {
         <h2>Templates</h2>
         <span className="quiet" aria-live="polite">{catalog ? `${results.length} layouts` : ""}</span>
       </div>
-      <button className="upload-button template-blank" onClick={onBlank}>
+      <button className="upload-button template-blank" onClick={() => onBlank()}>
         <Plus size={16} />
         Start with a blank canvas
       </button>
+      <div className="paper-options">
+        {paperSizes.map((paper) => (
+          <button key={paper.id} className="small-button" title={paper.note} onClick={() => onBlank(paper)}>
+            <FileText size={14} />
+            {paper.name} page
+          </button>
+        ))}
+      </div>
       {catalog && (
         <label className="stacked-field">
           Category

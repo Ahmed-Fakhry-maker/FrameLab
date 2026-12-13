@@ -6,6 +6,7 @@ import type { DesignObject } from "./editor.ts";
 import type { Bounds } from "./geometry.ts";
 import { fitAxis } from "./layout.ts";
 import type { Cover } from "./layout.ts";
+import { paperSizes } from "./paper.ts";
 import { canonical, serialize, withSurface } from "./render.ts";
 import { refreshIds } from "./schema.ts";
 import type { Page, ReviewFlag } from "./schema.ts";
@@ -18,6 +19,7 @@ export const sizePresets: (Size & { id: string; name: string; note: string })[] 
   { id: "landscape", name: "Landscape post", width: 1200, height: 630, note: "1.91:1" },
   { id: "slide", name: "Slide", width: 1920, height: 1080, note: "16:9" },
   { id: "poster", name: "Poster", width: 1200, height: 1600, note: "3:4" },
+  ...paperSizes,
 ];
 
 type Item = { object: DesignObject; box: Bounds; order: number };

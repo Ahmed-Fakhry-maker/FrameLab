@@ -1,7 +1,7 @@
 // Read pixels from exported files without extra dependencies.
 import zlib from "node:zlib";
 
-/** Undo the per-row filters shared by PNG files and PNG-predicted PDF images. */
+/** Undo the per-row filters in PNG files. */
 function unfilter(data, width, height, channels) {
   const stride = width * channels, out = Buffer.alloc(stride * height);
   for (let y = 0; y < height; y++) {
@@ -33,22 +33,6 @@ export function decodePng(file) {
     at += length + 12;
   }
   return { width, height, channels, data: unfilter(zlib.inflateSync(Buffer.concat(parts)), width, height, channels) };
-}
-
-/** Page size and the pixels of the largest image in a PDF written by FrameLab. */
-export function decodePdf(file) {
-  const source = file.toString("latin1");
-  const box = source.match(/\/MediaBox\s*\[\s*([\d.]+)\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)/).slice(1).map(Number);
-  const images = [...source.matchAll(/<<(?:(?!endobj)[\s\S])*?\/Subtype\s*\/Image[\s\S]*?stream\r?\n/g)].map((match) => {
-    const value = (key) => Number(match[0].match(new RegExp(`/${key}\\s+(\\d+)`))?.[1]);
-    const start = match.index + match[0].length;
-    return { header: match[0], width: value("Width"), height: value("Height"), raw: file.subarray(start, start + value("Length")),
-      channels: /DeviceRGB/.test(match[0]) ? 3 : 1 };
-  }).filter(({ channels }) => channels === 3).sort((a, b) => b.width * b.height - a.width * a.height);
-  const [{ header, width, height, raw, channels }] = images;
-  const data = /FlateDecode/.test(header) ? zlib.inflateSync(raw) : raw;
-  return { box, width, height, channels,
-    data: /\/Predictor\s+1[0-5]/.test(header) ? unfilter(data, width, height, channels) : data };
 }
 
 /** Average color difference per channel, and the share of pixels that clearly differ. */

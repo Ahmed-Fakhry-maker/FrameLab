@@ -55,7 +55,7 @@ export async function thumbnail(canvas: Canvas | StaticCanvas) {
 export const canonical = (page: Surface) => withSurface(page, serialize);
 
 export type ExportFormat = "PNG" | "SVG" | "PDF";
-export async function exportPage(page: Surface, format: ExportFormat, scale: number): Promise<Blob> {
+export async function exportPage(page: Surface, format: Exclude<ExportFormat, "PDF">, scale: number): Promise<Blob> {
   return withSurface(page, async (canvas) => {
     await renderFullPhotos(canvas);
     if (format === "SVG") {
@@ -66,13 +66,9 @@ export async function exportPage(page: Surface, format: ExportFormat, scale: num
     }
     const data = canvas.toDataURL({ format: "png", multiplier: scale, enableRetinaScaling: false });
     if (!data.startsWith("data:image/png")) throw new Error("The image is too large for this browser");
-    if (format === "PNG") return (await fetch(data)).blob();
-    const { jsPDF } = await import("jspdf");
-    const pdf = new jsPDF({
-      orientation: page.width > page.height ? "landscape" : "portrait",
-      unit: "px", format: [page.width, page.height], compress: true,
-    });
-    pdf.addImage(data, "PNG", 0, 0, page.width, page.height);
-    return pdf.output("blob");
+    return (await fetch(data)).blob();
   });
 }
+/** Write one or more artboards as a single PDF with real text. */
+export const exportPdf = async (pages: Page[], scale: number, title: string) =>
+  (await import("./pdf.ts")).writePdf(pages, scale, title);
