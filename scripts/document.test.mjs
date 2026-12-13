@@ -1,0 +1,218 @@
+// Checks for the saved format, migration, history, and brand rules. These run in Node.
+import fs from "node:fs";
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { HISTORY_LIMIT, MERGE_WINDOW, record, startHistory, step } from "../src/history.ts";
+import {
+  assetsIn, migrateV1, normalizeCanvas, paletteRoles, parseBundle, parseKit, parseProject, projectAssets, refreshIds, walkLayers,
+} from "../src/schema.ts";
+import { applyKit, contrast, markManual, replaceFonts } from "../src/brand.ts";
+import { fitAxis } from "../src/layout.ts";
+import { checkTemplates } from "./check-templates.mjs";
+
+const fixtures = fs.readdirSync("fixtures/v1").filter((name) => name.endsWith(".framelab"));
+const open = (name) => JSON.parse(fs.readFileSync(`fixtures/v1/${name}`, "utf8"));
+const memory = () => {
+  const files = new Map();
+  return {
+    files,
+    store: async (data) => {
+      const id = createHash("sha256").update(data).digest("hex");
+      files.set(id, data);
+      return id;
+    },
+  };
+};
+const rect = (values) => ({ type: "Rect", width: 10, height: 10, fill: "#111111", ...values });
+const page = (objects, values = {}) => ({
+  id: "page", name: "Page", type: "artboard", width: 100, height: 100,
+  json: JSON.stringify({ objects, background: "#ffffff" }), ...values,
+});
+const project = (pages) => ({ version: 2, name: "Project", activeId: pages[0].id, pages });
+const objects = (value) => JSON.parse(value.json).objects;
+const kit = (name, color, logos = []) => ({
+  id: name, name, colors: Object.fromEntries(paletteRoles.map((role, index) => [role, `#${color}${index}`])),
+  fonts: { heading: `${name} Heading`, body: `${name} Body` }, logos,
+});
+
+for (const name of fixtures) test(`version 1 file ${name} upgrades without losing anything`, async () => {
+  const source = open(name), before = JSON.stringify(source);
+  const { files, store } = memory();
+  const upgraded = await migrateV1(source, store);
+  assert.equal(JSON.stringify(source), before, "the original is not modified");
+  assert.equal(upgraded.version, 2);
+  assert.equal(upgraded.activeId, source.activeId);
+  assert.equal(upgraded.pages.length, source.pages.length);
+  for (const [index, saved] of upgraded.pages.entries()) {
+    const old = source.pages[index];
+    assert.deepEqual([saved.id, saved.name, saved.width, saved.height], [old.id, old.name, old.width, old.height]);
+    assert.ok(!("thumbnail" in saved), "previews are no longer saved");
+    if (!old.json) { assert.equal(saved.json, null); continue; }
+    assert.ok(!saved.json.includes("data:image"), "media moved out of the design");
+    const was = [], is = [];
+    walkLayers(JSON.parse(old.json).objects, (layer) => was.push(layer));
+    walkLayers(JSON.parse(saved.json).objects, (layer) => is.push(layer));
+    assert.equal(is.length, was.length);
+    is.forEach((layer, at) => {
+      const { id, src, objects: _, ...rest } = layer;
+      const { id: oldId, src: oldSrc, objects: __, ...oldRest } = was[at];
+      assert.deepEqual(rest, oldRest, "styling is unchanged");
+      assert.ok(id && (!oldId || id === oldId || was.filter((other) => other.id === oldId).length > 1));
+      if (oldSrc?.startsWith("data:")) assert.equal(files.get(src.slice(6)), oldSrc, "media is identical");
+    });
+    const ids = is.map(({ id }) => id);
+    assert.equal(new Set(ids).size, ids.length, "IDs are unique");
+  }
+  assert.deepEqual(parseProject(JSON.parse(JSON.stringify(upgraded))), upgraded, "the upgraded copy reopens");
+});
+
+test("an interrupted upgrade leaves the original readable", async () => {
+  const source = open("uploaded-images.framelab"), before = JSON.stringify(source);
+  let calls = 0;
+  await assert.rejects(migrateV1(source, async () => { if (++calls > 0) throw new Error("closed"); }));
+  assert.equal(JSON.stringify(source), before);
+  const { files, store } = memory();
+  const upgraded = await migrateV1(source, store);
+  assert.deepEqual([...projectAssets(upgraded.pages)].sort(), [...files.keys()].sort());
+});
+
+test("damaged projects are rejected", () => {
+  const good = project([page([rect()])]);
+  assert.ok(parseProject(good));
+  for (const broken of [
+    null, {}, { ...good, version: 3 }, { ...good, pages: [] }, { ...good, activeId: "none" },
+    { ...good, pages: [good.pages[0], good.pages[0]] }, { ...good, pages: [{ ...good.pages[0], width: 9000 }] },
+    { ...good, pages: [page([{ type: "Script" }])] }, { ...good, pages: [{ ...good.pages[0], json: "{" }] },
+  ]) assert.throws(() => parseProject(broken));
+});
+
+test("layers get unique stable IDs and only valid metadata", () => {
+  const source = JSON.stringify({ objects: [
+    rect({ id: "a" }), rect({ id: "a" }), rect(),
+    { type: "Group", id: "g", objects: [rect({ id: "a", brand: { color: "primary", manual: ["color", "junk"], x: 1 } })] },
+    rect({ id: "b", brand: { color: "loud" }, layout: { h: "left", minFont: -4, focal: { x: 0.2, y: 3 } } }),
+  ] });
+  const first = normalizeCanvas(source);
+  const ids = [];
+  walkLayers(first.canvas.objects, (layer) => ids.push(layer.id));
+  assert.equal(new Set(ids).size, 6);
+  assert.deepEqual(first.canvas.objects[3].objects[0].brand, { color: "primary", manual: ["color"] });
+  assert.equal(first.canvas.objects[4].brand, undefined);
+  assert.deepEqual(first.canvas.objects[4].layout, { h: "left" });
+  assert.equal(normalizeCanvas(first.json).json, first.json, "a clean canvas is not rewritten");
+  const copy = refreshIds(first.json);
+  assert.equal(copy.ids.size, 6);
+  assert.ok(ids.every((id) => !copy.json.includes(`"id":"${id}"`)));
+});
+
+test("downloads reject media that is not an image", () => {
+  const id = "a".repeat(64);
+  const value = { ...project([page([{ type: "Image", src: `asset:${id}` }])]), assets: { [id]: "data:image/png;base64,AAAA" } };
+  assert.deepEqual(Object.keys(parseBundle(value).assets), [id]);
+  assert.deepEqual(assetsIn(value.pages[0].json), [id]);
+  assert.throws(() => parseBundle({ ...value, assets: { [id]: "javascript:alert(1)" } }));
+  assert.throws(() => parseBundle({ ...value, assets: { short: "data:image/png;base64,AAAA" } }));
+});
+
+test("history makes one step per action and shares unchanged artboards", () => {
+  const a = page([rect()], { id: "a" }), b = page([rect()], { id: "b" });
+  const snapshot = (pages, activeId = "a") => ({ name: "P", pages, activeId });
+  let history = startHistory(snapshot([a, b]));
+  const same = record(history, snapshot([{ ...a }, b], "b"), null, 0);
+  assert.equal(same, history, "selecting another artboard is not an edit");
+  const edit = (fill) => ({ ...a, json: JSON.stringify({ objects: [rect({ fill })] }) });
+  history = record(history, snapshot([edit("#1"), b]), "fill", 1000);
+  history = record(history, snapshot([edit("#2"), b]), "fill", 1000 + MERGE_WINDOW - 1);
+  assert.equal(history.entries.length, 2, "a slider drag is one step");
+  history = record(history, snapshot([edit("#3"), b]), "fill", 5000);
+  assert.equal(history.entries.length, 3);
+  assert.equal(history.entries[0].pages[1], history.entries[2].pages[1]);
+  const back = step(history, -1, "b");
+  assert.equal(back.snapshot.activeId, "b", "undo stays on the current artboard");
+  assert.equal(back.snapshot.pages[0].json, edit("#2").json);
+  const forked = record(back.history, snapshot([edit("#4"), b]), null, 6000);
+  assert.equal(step(forked, 1, "a"), null, "a new edit clears redo");
+  for (let i = 0; i < 100; i++) history = record(history, snapshot([edit(`#x${i}`), b]), null, i);
+  assert.equal(history.entries.length, HISTORY_LIMIT);
+});
+
+test("switching kits restyles linked layers and keeps manual exceptions", () => {
+  const start = page([
+    rect({ id: "panel", brand: { color: "primary" } }),
+    { type: "Textbox", id: "title", fill: "#000000", fontFamily: "Lora", brand: { color: "text", font: "heading" } },
+    { type: "Group", id: "icon", objects: [{ type: "Path", id: "p", fill: null, stroke: "#000000" }], brand: { color: "accent" } },
+    rect({ id: "mine", fill: "#ff00ff", brand: { color: "accent", manual: ["color"] } }),
+    rect({ id: "plain" }),
+  ], { meta: { background: { color: "background" } } });
+  const one = kit("One", "a0000"), two = kit("Two", "b0000");
+  const first = applyKit(start, one);
+  const [panel, title, icon, mine, plain] = objects(first.page);
+  assert.equal(panel.fill, one.colors.primary);
+  assert.deepEqual([title.fill, title.fontFamily], [one.colors.text, "One Heading"]);
+  assert.equal(icon.objects[0].stroke, one.colors.accent);
+  assert.deepEqual([mine.fill, plain.fill], ["#ff00ff", "#111111"]);
+  assert.equal(JSON.parse(first.page.json).background, one.colors.background);
+  assert.equal(first.skipped, 1);
+  assert.equal(applyKit(first.page, one).changed, 0, "applying the same kit twice changes nothing");
+  assert.equal(applyKit(applyKit(first.page, two).page, one).page.json, first.page.json, "switching there and back is exact");
+  const all = applyKit(start, two, { includeManual: true });
+  assert.equal(objects(all.page)[3].fill, two.colors.accent);
+  assert.equal(objects(all.page)[3].brand.manual, undefined);
+  const some = applyKit(start, two, { objectIds: new Set(["title"]) });
+  assert.equal(objects(some.page)[0].fill, "#111111");
+  assert.equal(objects(some.page)[1].fill, two.colors.text);
+  assert.equal(JSON.parse(some.page.json).background, "#ffffff", "a selection never changes the background");
+});
+
+test("logos keep their reserved space through kits with different shapes", () => {
+  const logo = (assetId, width, height) => ({ assetId: assetId.repeat(64), name: "Logo", width, height });
+  const start = page([{
+    type: "Image", id: "logo", src: `asset:${"f".repeat(64)}`, left: 800, top: 40, width: 100, height: 100,
+    scaleX: 1, scaleY: 1, angle: 0, brand: { logo: true }, layout: { h: "right", v: "top" },
+  }]);
+  const wide = kit("Wide", "a0000", [logo("a", 400, 100)]), square = kit("Square", "b0000", [logo("b", 50, 50)]);
+  const first = applyKit(start, wide).page, [shown] = objects(first);
+  assert.deepEqual([shown.width * shown.scaleX, shown.height * shown.scaleY], [100, 25]);
+  assert.equal(shown.left + shown.width * shown.scaleX, 900, "stays on the right edge");
+  const [back] = objects(applyKit(first, square).page);
+  assert.deepEqual([back.left, back.top, back.width * back.scaleX], [800, 40, 100], "returns to full size");
+  const [gone] = objects(applyKit(start, kit("None", "c0000")).page);
+  assert.equal(gone.src, objects(start)[0].src, "a kit without a logo leaves the current one");
+});
+
+test("brand helpers", () => {
+  assert.deepEqual(markManual({ color: "text" }, "color"), { color: "text", manual: ["color"] });
+  assert.deepEqual(markManual({ color: "text" }, "font"), { color: "text" });
+  assert.ok(Math.abs(contrast("#000000", "#ffffff") - 21) < 1e-9);
+  const pages = replaceFonts([page([{ type: "Textbox", fontFamily: "Gone", styles: [{ style: { fontFamily: "Gone" } }] }]),
+    page([rect()], { id: "other" })], { Gone: "Lora" });
+  assert.ok(!pages[0].json.includes("Gone"));
+  const valid = kit("Valid", "a0000");
+  assert.ok(parseKit(valid));
+  assert.throws(() => parseKit({ ...valid, colors: { ...valid.colors, text: "red" } }));
+  assert.throws(() => parseKit({ ...valid, fonts: { heading: "Lora", body: " " } }));
+});
+
+test("the template library is complete", () => {
+  const { count, problems } = checkTemplates();
+  assert.deepEqual(problems, []);
+  assert.ok(count >= 60);
+});
+
+test("resizing keeps edges aligned and gives spare room to empty areas", () => {
+  // A 100 px square becomes 100 × 200: two objects keep their size and the large gap grows most.
+  const { map, fits } = fitAxis({ from: 100, to: 200, scale: 1, edges: [50],
+    covers: [{ start: 10, end: 20, need: 10 }, { start: 80, end: 90, need: 10 }] });
+  assert.ok(fits);
+  assert.ok(Math.abs(map(20) - map(10) - 10) < 1e-9 && Math.abs(map(90) - map(80) - 10) < 1e-9);
+  assert.equal(map(0), 0);
+  assert.ok(Math.abs(map(100) - 200) < 1e-9);
+  assert.ok(map(80) - map(20) > 110, "the middle takes most of the room");
+  let last = -1;
+  for (let at = 0; at <= 100; at += 0.5) { const now = map(at); assert.ok(now >= last, "order is kept"); last = now; }
+  assert.equal(map(-5), -5);
+  const tight = fitAxis({ from: 100, to: 40, scale: 1, edges: [], covers: [{ start: 10, end: 90, need: 80 }] });
+  assert.equal(tight.fits, false);
+  assert.ok(Math.abs(tight.map(100) - 40) < 1e-9, "a design that cannot fit is still contained");
+});

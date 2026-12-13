@@ -1,0 +1,743 @@
+// Acceptance checks for the roadmap's first release: saved files, templates,
+// brand kits, and resizing. They run the production build in clean profiles.
+// Usage: node scripts/acceptance.mjs [section ...]
+import fs from "node:fs";
+import path from "node:path";
+import assert from "node:assert/strict";
+import { launch, sleep, waitForDownload } from "./harness.mjs";
+import { compare, decodePdf, decodePng } from "./pixels.mjs";
+import { serve } from "./serve.mjs";
+
+const V1 = "framelab-project", V2 = "framelab-project-v2";
+const CTRL = 2, SHIFT = 8;
+const shots = path.resolve(".taste-skill/shots/features");
+const downloadsRoot = path.resolve(".taste-skill/acceptance-downloads");
+fs.mkdirSync(downloadsRoot, { recursive: true });
+const wanted = process.argv.slice(2);
+const results = [];
+const pass = (name) => { results.push(name); console.log(`PASS ${name}`); };
+const fixture = (name) => path.resolve(`fixtures/v1/${name}.framelab`);
+const read = (file) => JSON.parse(fs.readFileSync(file, "utf8"));
+const layersOf = (page) => JSON.parse(page.json ?? '{"objects":[]}').objects;
+const sameLook = (a, b, label, limit = { mean: 1, clear: 0.005 }) => {
+  const difference = compare(a, b);
+  assert.ok(difference.mean <= limit.mean && difference.clear <= limit.clear, `${label} differs: ${JSON.stringify(difference)}`);
+  return difference;
+};
+
+/** One clean browser profile with helpers for the editor. */
+async function session(url) {
+  const downloads = fs.mkdtempSync(path.join(downloadsRoot, "run-"));
+  const browser = await launch({ downloads });
+  const page = await browser.openPage();
+  const { evaluate, until, click, clickText, fill, setFiles, key, reload } = page;
+  await page.viewport(1440, 900);
+  const saved = () => evaluate(`JSON.parse(localStorage.getItem('${V2}'))`);
+  const ready = (saves = true) => until(
+    `!!document.querySelector('.upper-canvas') && !document.querySelector('.canvas-loading') && (${!saves} || !!localStorage.getItem('${V2}'))`, "editor");
+  const active = async () => { const project = await saved(); return project.pages.find(({ id }) => id === project.activeId); };
+  const undo = async () => { await evaluate("document.activeElement?.blur()"); await key("z", CTRL); await sleep(250); };
+  const redo = async () => { await evaluate("document.activeElement?.blur()"); await key("z", CTRL | SHIFT); await sleep(250); };
+  const waitPages = (count) => until(`JSON.parse(localStorage.getItem('${V2}')).pages.length === ${count}`, `${count} artboards`);
+  const download = async (extension, start) => {
+    const before = new Set(fs.readdirSync(downloads));
+    await start();
+    const file = await waitForDownload(downloads, before, extension);
+    // Keep every download, even when two share a name.
+    const kept = path.join(downloads, `kept-${fs.readdirSync(downloads).length}-${path.basename(file)}`);
+    for (let tries = 0; ; tries++) {
+      try { fs.renameSync(file, kept); break; } catch (error) { if (tries > 20) throw error; await sleep(100); }
+    }
+    return kept;
+  };
+  const self = {
+    ...page, browser, downloads, download, saved, ready, active, undo, redo, waitPages,
+    visit: async () => { await page.goto(url); await ready(); },
+    reopen: async (saves) => { await reload(); await ready(saves); },
+    /** Start again with only a version 1 save, like an existing user updating the app. */
+    existingUser: async (file) => {
+      await evaluate(`(async () => {
+        localStorage.clear();
+        await new Promise((resolve) => { const request = indexedDB.deleteDatabase('framelab'); request.onsuccess = request.onerror = request.onblocked = resolve; });
+        localStorage.setItem('${V1}', ${JSON.stringify(JSON.stringify(read(file)))});
+      })()`);
+    },
+    menu: async (text) => { await click('[aria-label="Project menu"]'); await sleep(150); await clickText(text, "document.querySelector('#project-menu')"); },
+    saveProject: () => download(".framelab", () => self.menu("Download project")),
+    openProject: async (file) => { await setFiles('input[accept=".framelab,.json"]', [file]);
+      const { name, pages } = read(file);
+      await until(`(() => { const project = JSON.parse(localStorage.getItem('${V2}')); return project.name === ${JSON.stringify(name)} && project.pages.map(({ id }) => id).join() === ${JSON.stringify(pages.map(({ id }) => id).join())}; })()`, "project opens");
+      await sleep(300); await ready(); },
+    exportAs: async (format, scale = 1) => {
+      await clickText("Export");
+      await fill(".modal-field:nth-of-type(1) select", format);
+      await evaluate(`(() => { const select = document.querySelectorAll('.modal-field select')[1];
+        Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(select, '${scale}');
+        select.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+      await sleep(80);
+      const file = fs.readFileSync(await download(`.${format.toLowerCase()}`, () => clickText(`Download ${format}`)));
+      await until(`!document.querySelector('.modal')`, "export dialog closes");
+      return file;
+    },
+    selectPage: async (id) => {
+      await evaluate(`document.querySelector('[data-artboard-id="${id}"] .artboard-label').click()`);
+      await until(`JSON.parse(localStorage.getItem('${V2}')).activeId === '${id}' && !!document.querySelector('.active-artboard .upper-canvas')`, "artboard opens");
+      await ready();
+    },
+    selectLayer: async (id) => {
+      const layers = layersOf(await active()), index = layers.findIndex((layer) => layer.id === id);
+      assert.ok(index >= 0, `Layer ${id} exists`);
+      await clickText(`Layers ${layers.length}`, "document.querySelector('.panel-tabs')").catch(() => click(".panel-tabs > button:nth-child(2)"));
+      await click(`.layer-row:nth-child(${layers.length - index}) .layer-select`);
+    },
+    /** Double-click text on the canvas, replace it, and leave the text box. */
+    typeInto: async (id, text) => {
+      await click('[aria-label="Fit artboard to screen"]');
+      await self.selectLayer(id);
+      const point = await evaluate(`(() => {
+        const page = JSON.parse(localStorage.getItem('${V2}')), board = page.pages.find(({ id }) => id === page.activeId);
+        const layer = JSON.parse(board.json).objects.find(({ id }) => id === ${JSON.stringify(id)});
+        const box = document.querySelector('.active-artboard .upper-canvas').getBoundingClientRect(), zoom = box.width / board.width;
+        return { x: box.left + (layer.left + Math.min(layer.width * layer.scaleX, 900) / 2) * zoom, y: box.top + (layer.top + layer.height * layer.scaleY / 2) * zoom };
+      })()`);
+      for (const clickCount of [1, 2]) for (const type of ["mousePressed", "mouseReleased"])
+        await page.S("Input.dispatchMouseEvent", { type, ...point, button: "left", clickCount });
+      await sleep(120);
+      await page.S("Input.dispatchKeyEvent", { type: "keyDown", key: "a", code: "KeyA", modifiers: CTRL, windowsVirtualKeyCode: 65, commands: ["selectAll"] });
+      await page.S("Input.dispatchKeyEvent", { type: "keyUp", key: "a", modifiers: CTRL });
+      await page.S("Input.insertText", { text });
+      await key("Escape");
+      await sleep(150);
+    },
+    openPanel: (label) => click(`.tool-rail [aria-label="${label}"]`),
+    addTemplate: async (id) => {
+      const count = (await saved()).pages.length;
+      await self.openPanel("Templates");
+      await until(`!!document.querySelector('[data-template="${id}"]:not(:disabled)')`, `template ${id}`);
+      await click(`[data-template="${id}"]`);
+      await waitPages(count + 1);
+      await sleep(150);
+      await ready();
+      return active();
+    },
+    /** Draw an SVG or saved artboard picture and read its pixels. */
+    rasterize: async (source, width, height) => {
+      const data = await evaluate(`(async () => {
+        const image = new Image(); image.src = ${JSON.stringify(source)}; await image.decode();
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        const canvas = document.createElement('canvas'); canvas.width = ${width}; canvas.height = ${height};
+        canvas.getContext('2d').drawImage(image, 0, 0, ${width}, ${height}); return canvas.toDataURL('image/png');
+      })()`);
+      return decodePng(Buffer.from(data.split(",")[1], "base64"));
+    },
+    look: async (name) => page.screenshot(path.join(shots, `${name}.png`)),
+    end: async () => { const { errors } = browser; await browser.close(); assert.deepEqual(errors, [], "no uncaught errors"); },
+  };
+  await self.visit();
+  return self;
+}
+const svgUrl = (text) => `data:image/svg+xml;base64,${Buffer.from(text).toString("base64")}`;
+const storedAssets = `(async () => { const db = await new Promise((resolve) => { const request = indexedDB.open('framelab'); request.onsuccess = () => resolve(request.result); });
+  const keys = await new Promise((resolve) => { const request = db.transaction('assets').objectStore('assets').getAllKeys(); request.onsuccess = () => resolve(request.result); }); db.close(); return keys; })()`;
+const backups = storedAssets.replace("'assets').objectStore('assets').getAllKeys", "'backups').objectStore('backups').getAll");
+
+const sections = {
+  async files(url) {
+    const s = await session(url);
+    for (const name of ["botanical-poster", "grouped-icons", "uploaded-images"]) {
+      await s.existingUser(fixture(name));
+      await s.reopen();
+      const { pages: [{ width, height }] } = await s.saved();
+      const png = decodePng(await s.exportAs("PNG")), svg = (await s.exportAs("SVG")).toString(), pdf = decodePdf(await s.exportAs("PDF"));
+      const old = decodePng(fs.readFileSync(`fixtures/v1/baseline/${name}.png`));
+      sameLook(png, old, `${name} PNG`);
+      sameLook(await s.rasterize(svgUrl(svg), width, height),
+        await s.rasterize(svgUrl(fs.readFileSync(`fixtures/v1/baseline/${name}.svg`, "utf8")), width, height), `${name} SVG`);
+      assert.ok(!/blob:|asset:/.test(svg), "the SVG is self-contained");
+      sameLook(pdf, old, `${name} PDF`);
+      assert.ok(Math.abs(pdf.box[2] / pdf.box[3] - width / height) < 0.002);
+      pass(`Version 1 ${name} exports the same PNG, SVG, and PDF as before`);
+    }
+    await s.existingUser(fixture("multiple-artboards"));
+    const original = await s.evaluate(`localStorage.getItem('${V1}')`);
+    await s.reopen();
+    assert.equal(await s.evaluate(`localStorage.getItem('${V1}')`), original, "the original save is untouched");
+    assert.equal(await s.evaluate(`document.querySelector('[aria-label="Undo (Ctrl Z)"]').disabled`), true, "opening is not an edit");
+    const before = await s.saved();
+    assert.equal(before.pages.length, 4);
+    const heading = layersOf(before.pages[0]).find((layer) => layer.text?.startsWith("Let good"));
+    await s.typeInto(heading.id, "Changed offline");
+    const text = async () => layersOf((await s.saved()).pages[0]).find(({ id }) => id === heading.id).text;
+    assert.equal(await text(), "Changed offline");
+    await s.undo();
+    assert.deepEqual((await s.saved()).pages, before.pages, "undo is exact");
+    await s.redo();
+    assert.equal(await text(), "Changed offline");
+    const file = await s.saveProject(), bundle = read(file);
+    assert.equal(bundle.version, 2);
+    assert.ok(Object.keys(bundle.assets).length >= 3);
+    const exported = decodePng(await s.exportAs("PNG"));
+    await s.reopen();
+    await s.until(`localStorage.getItem('${V1}') === null`, "the original is archived after the copy reopens");
+    assert.ok((await s.evaluate(backups)).some(({ label, raw }) => label === "version-1" && raw === original), "the archive is complete");
+    await s.click('[aria-label="Project menu"]');
+    await s.until(`document.querySelector('#project-menu').textContent.includes('Download backup')`, "backup menu item");
+    const recovered = read(await s.download(".framelab", () => s.clickText("Download backup")));
+    assert.equal(JSON.stringify(recovered), original);
+    pass("An existing project opens, changes, undoes, redoes, and keeps a recoverable original");
+    await s.end();
+
+    const clean = await session(url);
+    await clean.until(`document.fonts.size >= 18 && [...document.fonts].every((font) => font.status !== 'loading')`, "fonts for offline use", 300);
+    await sleep(800);
+    await clean.S("Network.enable");
+    await clean.S("Network.emulateNetworkConditions", { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 });
+    await clean.openProject(file);
+    const reopened = await clean.saved();
+    assert.deepEqual(reopened.pages, bundle.pages);
+    sameLook(decodePng(await clean.exportAs("PNG")), exported, "offline PNG");
+    assert.equal((await clean.exportAs("PDF")).subarray(0, 4).toString(), "%PDF");
+    assert.ok((await clean.exportAs("SVG")).toString().includes("data:image/"));
+    pass("The download reopens offline in a clean browser and exports the same picture");
+    await clean.end();
+  },
+
+  async recovery(url) {
+    const s = await session(url);
+    await s.existingUser(fixture("multiple-artboards"));
+    const original = await s.evaluate(`localStorage.getItem('${V1}')`);
+    const { identifier } = await s.S("Page.addScriptToEvaluateOnNewDocument", { source: `(() => {
+      const digest = crypto.subtle.digest.bind(crypto.subtle); let calls = 0;
+      crypto.subtle.digest = (...args) => ++calls > 1 ? new Promise(() => {}) : digest(...args);
+    })()` });
+    await s.reload();
+    await s.until(`document.body.textContent.includes('Opening your project')`, "migration starts");
+    await sleep(800);
+    assert.equal(await s.evaluate(`localStorage.getItem('${V2}')`), null, "no partial project is saved");
+    assert.equal(await s.evaluate(`localStorage.getItem('${V1}')`), original);
+    await s.S("Page.removeScriptToEvaluateOnNewDocument", { identifier });
+    await s.reopen();
+    assert.equal((await s.saved()).pages.length, 4);
+    pass("Closing the page during migration loses nothing, and the next visit finishes it");
+    await s.evaluate(`new Promise((resolve) => { const request = indexedDB.open('framelab'); request.onsuccess = () => {
+      const transaction = request.result.transaction('assets', 'readwrite'); transaction.objectStore('assets').clear(); transaction.oncomplete = () => { request.result.close(); resolve(); }; }; })`);
+    await s.evaluate(`localStorage.setItem('${V1}', ${JSON.stringify(original)})`);
+    await s.reopen();
+    const wantedMedia = (await s.saved()).pages.flatMap(({ json }) => [...(json ?? "").matchAll(/asset:([a-f0-9]{64})/g)].map(([, id]) => id));
+    const stored = await s.evaluate(storedAssets);
+    assert.ok(wantedMedia.length && wantedMedia.every((id) => stored.includes(id)));
+    assert.equal(await s.evaluate(`document.querySelector('.toast')?.textContent.includes('no longer') ?? false`), false);
+    pass("Media missing after an interrupted migration is recovered from the original");
+    await s.evaluate(`localStorage.removeItem('${V1}'); localStorage.setItem('${V2}', '{"version":2,"broken')`);
+    await s.reopen();
+    assert.ok((await s.evaluate(backups)).some(({ label, raw }) => label === "damaged" && raw === '{"version":2,"broken'));
+    assert.ok(await s.evaluate(`document.querySelector('.toast').textContent.includes('damaged')`));
+    pass("A damaged save is kept as a backup and reported");
+    await s.end();
+  },
+
+  async storage(url) {
+    const s = await session(url);
+    const banner = `!!document.querySelector('.recovery-banner')`;
+    await s.existingUser(fixture("uploaded-images"));
+    const original = await s.evaluate(`localStorage.getItem('${V1}')`);
+    // Really fill the browser's local storage, leaving no room for the upgraded copy.
+    await s.evaluate(`(() => { let size = 1 << 20, filler = ''; while (size >= 64) { try { localStorage.setItem('filler', filler + 'x'.repeat(size)); filler += 'x'.repeat(size); } catch { size >>= 1; } } })()`);
+    await s.reopen(false);
+    assert.equal(await s.evaluate(`localStorage.getItem('${V2}')`), null);
+    assert.equal(await s.evaluate(`localStorage.getItem('${V1}')`), original);
+    assert.ok(await s.evaluate(banner), "the recovery message is visible");
+    await s.look("storage-full");
+    await s.click('[aria-label="Add circle"]');
+    const rescued = read(await s.download(".framelab", () => s.clickText("Download project", "document.querySelector('.recovery-banner')")));
+    assert.equal(layersOf(rescued.pages[0]).length, 3);
+    assert.ok(Object.keys(rescued.assets).length >= 2);
+    await s.evaluate(`localStorage.removeItem('filler')`);
+    await s.clickText("Try again");
+    await s.until(`!${banner} && !!localStorage.getItem('${V2}')`, "saving resumes");
+    pass("A full browser keeps the original, offers a download, and can save again later");
+
+    // Chrome ignores quota overrides here, so the media store refuses writes the way a full disk does.
+    await s.evaluate(`(() => { const put = IDBObjectStore.prototype.put; window.mediaFull = true;
+      IDBObjectStore.prototype.put = function (...args) {
+        if (window.mediaFull && this.name === 'assets') throw new DOMException('No space left', 'QuotaExceededError');
+        return put.apply(this, args);
+      }; })()`);
+    await s.setFiles('input[accept="image/*"]', [path.resolve("fixtures/v1/baseline/grouped-icons.png")]);
+    await s.until(banner, "media that cannot be stored is reported");
+    const file = read(await s.saveProject());
+    const ids = [...file.pages[0].json.matchAll(/asset:([a-f0-9]{64})/g)].map(([, id]) => id);
+    assert.ok(ids.length === 3 && ids.every((id) => file.assets[id]), "the download has every picture");
+    await s.evaluate(`window.mediaFull = false`);
+    await s.clickText("Try again");
+    await s.until(`!${banner}`, "media saving resumes");
+    await s.reopen();
+    const stored = await s.evaluate(storedAssets);
+    assert.ok(ids.every((id) => stored.includes(id)));
+    pass("Exhausted media storage is reported, stays downloadable, and recovers");
+    await s.end();
+  },
+
+  async templates(url) {
+    const s = await session(url);
+    const { templates } = read("public/templates/catalog.json");
+    await s.openPanel("Templates");
+    await s.until(`document.querySelectorAll('.template-card').length === ${templates.length}`, "all templates listed");
+    await s.look("templates");
+    await s.fill('[aria-label="Search templates"]', "citrus");
+    await s.until(`document.querySelectorAll('.template-card').length < 5 && !!document.querySelector('[data-template="post-recipe"]')`, "search");
+    await s.fill('[aria-label="Search templates"]', "nothing-like-this");
+    await s.until(`!document.querySelector('.template-card') && /No (matching )?templates/i.test(document.querySelector('.template-library').textContent)`, "empty search");
+    await s.fill('[aria-label="Search templates"]', "");
+    await s.fill('[aria-label="Template category"]', "Slides");
+    await s.until(`document.querySelectorAll('.template-card').length === ${templates.filter(({ category }) => category === "Slides").length}`, "category filter");
+    await s.fill('[aria-label="Template category"]', "All");
+    pass("Templates can be searched and filtered");
+    const start = await s.saved(), seen = new Set();
+    const replacement = path.resolve("fixtures/v1/baseline/uploaded-images.png");
+    let replaced = 0;
+    for (const entry of templates) {
+      const page = await s.addTemplate(entry.id);
+      assert.deepEqual([page.width, page.height, page.type, page.meta.templateId], [entry.width, entry.height, entry.type, entry.id]);
+      const layers = layersOf(page);
+      for (const { id } of layers) { assert.ok(!seen.has(id), "layer IDs are new"); seen.add(id); }
+      const media = await s.evaluate(storedAssets);
+      assert.ok(entry.media.every(({ id }) => media.includes(id)), `${entry.id} media is stored`);
+      const preview = await s.rasterize(`/${entry.preview}`, 160, Math.round(160 * entry.height / entry.width));
+      await s.until(`[...document.querySelectorAll('.page-tab img, [data-page-thumb] img')].length >= 0`, "pages");
+      const drawn = await s.evaluate(`(() => { const canvas = document.querySelector('.active-artboard .lower-canvas'); const out = document.createElement('canvas');
+        out.width = ${preview.width}; out.height = ${preview.height}; const c = out.getContext('2d'); c.imageSmoothingQuality = 'high'; c.drawImage(canvas, 0, 0, out.width, out.height); return out.toDataURL('image/png'); })()`);
+      sameLook(decodePng(Buffer.from(drawn.split(",")[1], "base64")), preview, `${entry.id} preview`, { mean: 8, clear: 0.12 });
+      const center = (layer) => [layer.left + (layer.width * layer.scaleX) / 2, layer.top + (layer.height * layer.scaleY) / 2];
+      const editable = layers.filter((layer, index) => layer.type === "Textbox" && !layer.angle && !layers.slice(index + 1).some((above) => {
+        const [x, y] = center(layer);
+        return x > above.left && y > above.top && x < above.left + above.width * above.scaleX && y < above.top + above.height * above.scaleY;
+      }));
+      const target = editable.sort((a, b) => b.fontSize - a.fontSize)[0];
+      await s.typeInto(target.id, "Made mine");
+      assert.equal(layersOf(await s.active()).find(({ id }) => id === target.id).text, "Made mine", `${entry.id} text can be edited`);
+      await s.undo();
+      assert.equal((await s.active()).json, page.json, `${entry.id} text edit undoes`);
+      const picture = layers.find((layer) => layer.type === "Image");
+      if (picture) {
+        await s.selectLayer(picture.id);
+        await s.setFiles("[data-replace-image]", [replacement]);
+        await s.until(`JSON.parse(JSON.parse(localStorage.getItem('${V2}')).pages.at(-1).json).objects.find(({ id }) => id === '${picture.id}').src !== '${picture.src}'`, "image replaced");
+        const next = layersOf(await s.active()).find(({ id }) => id === picture.id);
+        if (!picture.brand?.logo) {
+          assert.ok(Math.abs(next.width * next.scaleX - picture.width * picture.scaleX) < 0.1 && Math.abs(next.height * next.scaleY - picture.height * picture.scaleY) < 0.1);
+          assert.ok(Math.abs(next.scaleX - next.scaleY) < 0.001, "the new picture is not distorted");
+        }
+        assert.equal(next.left.toFixed(1) === picture.left.toFixed(1) || !!picture.brand?.logo, true);
+        replaced++;
+        await s.undo();
+        assert.equal((await s.active()).json, page.json);
+      }
+      await s.undo();
+      const now = await s.saved();
+      assert.deepEqual(now.pages, start.pages, `${entry.id} is removed by one undo`);
+    }
+    pass(`All ${templates.length} templates open with their media, match their preview, take new text, and undo in one step`);
+    assert.ok(replaced >= 30);
+    pass(`Images can be replaced in the ${replaced} templates that have one`);
+    await s.end();
+  },
+
+  async brand(url) {
+    const s = await session(url);
+    const logos = ["sunny", "harbour"].map((name, index) => {
+      const file = path.join(s.downloads, `${name}.svg`);
+      fs.writeFileSync(file, `<svg xmlns="http://www.w3.org/2000/svg" width="${index ? 300 : 120}" height="120"><rect width="100%" height="100%" rx="20" fill="${index ? "#0b3954" : "#e4572e"}"/></svg>`);
+      return file;
+    });
+    const kits = [
+      { name: "Sunny", colors: ["#c1440e", "#f2a541", "#f3ca40", "#fff8e7", "#3d1f0d"], heading: "DM Serif Display", body: "Lora", logo: logos[0] },
+      { name: "Harbour", colors: ["#0b3954", "#087e8b", "#ff5a5f", "#f4fbfc", "#10212b"], heading: "Missing Grotesk", body: "Inter", logo: logos[1] },
+    ];
+    await s.openPanel("Brand");
+    for (const kit of kits) {
+      await s.clickText("New brand kit");
+      await s.fill('[aria-label="Brand kit name"]', kit.name);
+      for (const [index, role] of ["Primary", "Secondary", "Accent", "Background", "Text"].entries())
+        await s.fill(`[aria-label="${role} color"]`, kit.colors[index]);
+      await s.fill('[aria-label="Heading font"]', kit.heading);
+      await s.fill('[aria-label="Body font"]', kit.body);
+      await s.setFiles("[data-kit-logo]", [kit.logo]);
+      await s.until(`!!document.querySelector('.kit-logo')`, "logo added");
+      if (kit.name === "Sunny") await s.look("brand-editor");
+      await s.clickText("Save brand kit");
+      await s.until(`!!document.querySelector('[data-kit="${kit.name}"]')`, "kit saved");
+    }
+    pass("Two brand kits can be created with colors, fonts, and logos");
+    await s.addTemplate("post-launch");
+    const second = await s.addTemplate("card-studio");
+    // Style one layer by hand, so it becomes an exception.
+    const title = layersOf(second).filter((layer) => layer.brand?.font === "heading")[0];
+    await s.selectLayer(title.id);
+    await s.fill('[aria-label="Fill color"]', "#c77b59");
+    await s.evaluate("document.activeElement.blur()");
+    assert.deepEqual(layersOf(await s.active()).find(({ id }) => id === title.id).brand.manual, ["color"]);
+    const before = await s.saved();
+    const apply = async (name, { scope = "project", manual = false, look } = {}) => {
+      await s.openPanel("Brand");
+      await s.until(`!!document.querySelector('[aria-label="Apply ${name}"]')`, "brand panel");
+      await s.click(`[aria-label="Apply ${name}"]`);
+      await s.evaluate(`document.querySelector('input[name="brand-scope"][value="${scope}"]').click()`);
+      if (manual) await s.evaluate(`document.querySelector('.modal .check-field input').click()`);
+      await sleep(100);
+      const ready = `!!document.querySelector('.modal-primary') && document.querySelector('.brand-preview')?.getAttribute('aria-busy') === 'false'`;
+      await s.until(ready, "brand preview", 300);
+      if (look) await s.look(look);
+      return s.evaluate(`document.querySelectorAll('[data-brand-preview]').length`);
+    };
+    const confirm = async () => { await s.evaluate(`document.querySelector('.modal-primary').click()`); await s.until(`!document.querySelector('.modal')`, "brand applied"); await sleep(400); };
+    const check = (project, kit, heading) => {
+      for (const page of project.pages) for (const layer of layersOf(page)) {
+        if (!layer.brand) continue;
+        if (layer.brand.font === "heading") assert.equal(layer.fontFamily, heading);
+        if (layer.brand.font === "body") assert.equal(layer.fontFamily, kit.body);
+        if (layer.brand.color && layer.id !== title.id && typeof layer.fill === "string" && layer.type === "Textbox")
+          assert.equal(layer.fill, kit.colors[["primary", "secondary", "accent", "background", "text"].indexOf(layer.brand.color)]);
+      }
+    };
+    assert.equal(await apply("Sunny", { look: "brand-apply" }), 3, "every artboard is previewed");
+    await confirm();
+    const sunny = await s.saved();
+    check(sunny, kits[0], "DM Serif Display");
+    assert.equal(layersOf(sunny.pages[2]).find(({ id }) => id === title.id).fill, "#c77b59", "manual styling is kept");
+    assert.ok(sunny.pages.every((page) => page.meta.kitId));
+    await apply("Harbour", { look: "brand-missing-font" });
+    assert.ok(await s.evaluate(`!!document.querySelector('[aria-label="Replacement for Missing Grotesk"]')`), "a missing font asks for a choice");
+    await s.fill('[aria-label="Replacement for Missing Grotesk"]', "Space Grotesk");
+    await s.until(`document.querySelector('.brand-preview').getAttribute('aria-busy') === 'false'`, "preview again", 300);
+    await confirm();
+    const harbour = await s.saved();
+    check(harbour, kits[1], "Space Grotesk");
+    const logo = (project) => layersOf(project.pages[2]).find((layer) => layer.brand?.logo);
+    assert.notEqual(logo(harbour).src, logo(sunny).src);
+    const shown = (layer) => [layer.width * layer.scaleX, layer.height * layer.scaleY];
+    assert.ok(shown(logo(harbour))[0] <= shown(logo(sunny))[0] + 0.1, "a wide logo stays inside the same space");
+    pass("Switching kits restyles three artboards, asks about a missing font, and keeps manual styling");
+    await s.undo();
+    assert.deepEqual((await s.saved()).pages, sunny.pages);
+    await s.undo();
+    assert.deepEqual((await s.saved()).pages, before.pages);
+    await s.redo();
+    await s.redo();
+    assert.deepEqual((await s.saved()).pages, harbour.pages);
+    pass("Each brand change is one undo step");
+    await apply("Harbour", { manual: true });
+    assert.equal(await s.evaluate(`document.querySelector('[aria-label="Replacement for Missing Grotesk"]').value`), "Space Grotesk", "the earlier choice is remembered");
+    await confirm();
+    const included = layersOf((await s.saved()).pages[2]).find(({ id }) => id === title.id);
+    assert.notEqual(included.fill, "#c77b59");
+    assert.equal(included.brand.manual, undefined);
+    pass("Manual styling can be included on request");
+    await s.selectLayer(title.id);
+    await apply("Sunny", { scope: "selection" });
+    await confirm();
+    const selected = await s.saved();
+    assert.notEqual(layersOf(selected.pages[2]).find(({ id }) => id === title.id).fill, included.fill);
+    assert.deepEqual(selected.pages.slice(0, 2), harbour.pages.slice(0, 2), "other artboards are untouched");
+    pass("A kit can be applied to the selection only");
+    const file = await s.saveProject();
+    await s.reopen();
+    assert.deepEqual((await s.saved()).pages, selected.pages);
+    await s.openPanel("Brand");
+    await s.until(`document.querySelectorAll('.kit-card').length === 2`, "kits survive reload");
+    pass("Brand kits and branded artboards survive a reload");
+    await s.end();
+    const clean = await session(url);
+    await clean.openProject(file);
+    await clean.openPanel("Brand");
+    await clean.until(`document.querySelectorAll('.kit-card').length >= 1`, "kits travel with the project file");
+    pass("The project file carries the brand kits it uses");
+    await clean.end();
+  },
+
+  async fonts(url) {
+    const s = await session(url);
+    const project = read(fixture("botanical-poster"));
+    project.pages[0].json = project.pages[0].json.replaceAll('"fontFamily":"Georgia"', '"fontFamily":"Nonexistent Serif"');
+    const file = path.join(s.downloads, "missing.framelab");
+    fs.writeFileSync(file, JSON.stringify(project));
+    await s.openProject(file);
+    await s.until(`document.querySelector('.modal')?.textContent.includes('Some fonts are missing')`, "missing font choice");
+    await s.look("missing-fonts");
+    await s.fill('[aria-label="Replacement for Nonexistent Serif"]', "Playfair Display");
+    await s.clickText("Use these fonts");
+    await s.until(`localStorage.getItem('${V2}').includes('Playfair Display')`, "font replaced");
+    assert.ok(!(await s.saved()).pages[0].json.includes("Nonexistent"));
+    await s.undo();
+    assert.ok((await s.saved()).pages[0].json.includes("Nonexistent"));
+    pass("Opening a project with a missing font asks for a replacement, and the change can be undone");
+    await s.end();
+  },
+
+  async resize(url) {
+    const s = await session(url);
+    const id = (name) => ({ id: name, layerName: name, originX: "left", originY: "top", scaleX: 1, scaleY: 1 });
+    const garden = `data:image/jpeg;base64,${fs.readFileSync("public/images/garden.jpg").toString("base64")}`;
+    const botanical = read(fixture("botanical-poster"));
+    const photo = layersOf(botanical.pages[0]).find((layer) => layer.type === "Image");
+    const text = (name, value, rest) => ({ type: "Textbox", ...id(name), text: value, fontFamily: "Arial", fontSize: 40, fill: "#1d2a22", lineHeight: 1.16, styles: [], ...rest });
+    const square = (objects, name = "Square") => ({ version: 1, name: `Resize ${name}`, activeId: "one", pages: [{ id: "one", name, width: 1080, height: 1080, json: JSON.stringify({ version: "7.4.0", objects, background: "#ffffff" }) }] });
+    const load = async (project) => { const file = path.join(s.downloads, `case-${Date.now()}.framelab`); fs.writeFileSync(file, JSON.stringify(project)); await s.openProject(file);
+      // Handwritten files gain Fabric's default values the first time they are saved.
+      await s.evaluate("document.activeElement?.blur()"); await s.key("s", CTRL); };
+    const resize = async (presets, look) => {
+      const count = (await s.saved()).pages.length;
+      await s.evaluate(`(() => { const button = [...document.querySelectorAll('button')].find((item) => item.textContent.trim() === 'Resize and copy'); if (!button) throw Error('Missing Resize and copy'); button.click(); })()`);
+      await s.until(`!!document.querySelector('.size-list')`, "resize dialog");
+      for (const name of presets) await s.evaluate(`[...document.querySelectorAll('.size-option')].find((item) => item.querySelector('strong')?.textContent === '${name}').querySelector('input').click()`);
+      await sleep(120);
+      if (look) await s.look(look);
+      await s.evaluate(`document.querySelector('.modal-primary').click()`);
+      await s.waitPages(count + presets.length);
+      await s.until(`!document.querySelector('.modal')`, "dialog closes");
+      await s.ready();
+      await sleep(300);
+      return (await s.saved()).pages;
+    };
+    const box = (layer) => ({ left: layer.left, top: layer.top, right: layer.left + layer.width * layer.scaleX, bottom: layer.top + layer.height * layer.scaleY });
+    await load(square([
+      { type: "Image", ...id("bleed"), src: photo.src, left: 0, top: 0, width: 750, height: 750, scaleX: 1.44, scaleY: 1.44, cropX: 120, cropY: 0, layout: { focal: { x: 0.5, y: 0.2 } } },
+      { type: "Rect", ...id("panel"), left: 0, top: 700, width: 1080, height: 380, fill: "#f6f3e9", strokeWidth: 0 },
+      text("heading", "A surprisingly long heading that has to wrap over several lines before it ends", { left: 72, top: 740, width: 900, fontSize: 56 }),
+      { type: "Group", ...id("tilted"), left: 830, top: 80, width: 150, height: 150, angle: 18, objects: [
+        { type: "Rect", ...id("tile"), left: -75, top: -75, width: 150, height: 150, fill: "#c77b59", strokeWidth: 0 },
+        { type: "Circle", ...id("dot"), left: -40, top: -40, radius: 40, fill: "#ffffff", strokeWidth: 0 }] },
+      { type: "Image", ...id("logo"), src: garden, left: 972, top: 990, width: 400, height: 400, cropX: 0, cropY: 0, scaleX: 0.18, scaleY: 0.18, brand: { logo: true } },
+    ]));
+    const [original] = (await s.saved()).pages;
+    const [kept, ...copies] = await resize(["Story", "Landscape post"], "resize-dialog");
+    assert.deepEqual(kept, original, "the original is intact");
+    assert.deepEqual(copies.map(({ width, height }) => [width, height]), [[1080, 1920], [1200, 630]]);
+    for (const copy of copies) {
+      const layers = layersOf(copy), at = Object.fromEntries(layers.map((layer) => [layer.layerName, layer]));
+      assert.equal(layers.length, 5);
+      assert.ok(layers.every((layer) => !["bleed", "panel", "heading", "tilted", "logo"].includes(layer.id)), "copies have their own layer IDs");
+      const bleed = box(at.bleed);
+      assert.ok(Math.abs(bleed.left) < 0.5 && Math.abs(bleed.top) < 0.5 && Math.abs(bleed.right - copy.width) < 1 && Math.abs(bleed.bottom - copy.height) < 1, "the photo still covers the artboard");
+      assert.ok(Math.abs(at.bleed.scaleX - at.bleed.scaleY) < 0.001, "the photo is cropped, not stretched");
+      assert.ok(Math.abs(at.heading.scaleX - at.heading.scaleY) < 0.001);
+      const heading = box(at.heading), panel = box(at.panel);
+      assert.ok(heading.left >= 0 && heading.right <= copy.width + 1 && heading.top >= panel.top - 1 && heading.bottom <= copy.height + 1, "the heading fits in its panel");
+      assert.equal(at.tilted.angle, 18);
+      assert.ok(Math.abs(at.tilted.scaleX - at.tilted.scaleY) < 0.001);
+      const logo = box(at.logo), margins = [copy.width - logo.right, copy.height - logo.bottom];
+      assert.ok(margins.every((margin) => margin >= 5 && margin <= 60), `the logo stays in its corner: ${margins}`);
+      assert.equal(copy.meta.sourceId, original.id);
+      assert.equal(copy.meta.review, undefined, "nothing needs review");
+    }
+    await s.click('[aria-label="Fit all artboards"]');
+    await sleep(500);
+    await s.look("resize-result");
+    const heading = layersOf(copies[0]).find(({ layerName }) => layerName === "heading");
+    await s.typeInto(heading.id, "Still editable");
+    assert.equal(layersOf(await s.active()).find(({ id }) => id === heading.id).text, "Still editable");
+    await s.undo();
+    await s.undo();
+    assert.deepEqual((await s.saved()).pages, [original]);
+    pass("A square becomes an editable story and landscape in one step, and one undo removes both");
+
+    const words = Array.from({ length: 48 }, (_, index) => `word${index}`).join(" ");
+    await load(square([
+      text("story", words, { left: 60, top: 20, width: 960, fontSize: 64, layout: { minFont: 64 } }),
+      text("fine", "Tiny print", { left: 60, top: 1000, width: 400, fontSize: 24, layout: { maxFont: 8 } }),
+    ], "Long text"));
+    const [, squeezed] = await resize(["Landscape post"]);
+    const kinds = squeezed.meta.review.map(({ kind }) => kind);
+    assert.ok(kinds.includes("overflow"), `overflow is flagged: ${kinds}`);
+    assert.ok(kinds.includes("small-text"), `small text is flagged: ${kinds}`);
+    assert.ok(await s.evaluate(`!!document.querySelector('.review-list')`));
+    await s.look("resize-review");
+    await s.click(".review-item");
+    const reviewed = await s.evaluate(`document.querySelectorAll('.review-list li').length`);
+    await s.click(".review-list li .icon-button");
+    await s.until(`document.querySelectorAll('.review-list li').length === ${reviewed - 1}`, "flag resolved");
+    await s.undo();
+    assert.equal(await s.evaluate(`document.querySelectorAll('.review-list li').length`), reviewed);
+    pass("Text that cannot fit, or becomes too small, is flagged for review");
+
+    await load(square([
+      { type: "Rect", ...id("left"), left: 100, top: 400, width: 120, height: 120, fill: "#234b37", strokeWidth: 0, layout: { h: "right", v: "bottom" } },
+      text("note", "Pinned", { left: 100, top: 100, width: 300, layout: { h: "center" } }),
+    ], "Anchors"));
+    const [, pinned] = await resize(["Story"]);
+    const at = Object.fromEntries(layersOf(pinned).map((layer) => [layer.layerName, layer]));
+    assert.ok(box(at.left).right > 1080 * 0.1 && Math.abs((box(at.note).left + box(at.note).right) / 2 - 540) < 2, "a chosen anchor is used");
+    assert.ok(box(at.left).bottom > 1100);
+    await s.evaluate(`[...document.querySelectorAll('button')].find((item) => item.textContent.trim() === 'Resize and copy').click()`);
+    await s.until(`!!document.querySelector('.size-custom input')`, "dialog");
+    await s.click(".size-custom input");
+    await s.fill(".custom-size label:nth-child(1) input", 9000);
+    assert.equal(await s.evaluate(`document.querySelector('.modal-primary').disabled`), true, "sizes are limited");
+    await s.fill(".custom-size label:nth-child(1) input", 300);
+    await s.fill(".custom-size label:nth-child(2) input", 250);
+    await s.evaluate(`document.querySelector('.modal-primary').click()`);
+    await s.waitPages(3);
+    assert.deepEqual((({ width, height }) => [width, height])(await s.active()), [300, 250]);
+    pass("Chosen anchors and custom sizes are respected");
+    await s.end();
+  },
+
+  async demo(url) {
+    const s = await session(url);
+    await s.openPanel("Brand");
+    await s.clickText("New brand kit");
+    await s.fill('[aria-label="Brand kit name"]', "Release");
+    await s.fill('[aria-label="Primary color"]', "#6b2d5c");
+    await s.fill('[aria-label="Background color"]', "#fdf3e7");
+    await s.clickText("Save brand kit");
+    const poster = await s.addTemplate("poster-garden");
+    await s.openPanel("Brand");
+    await s.until(`!!document.querySelector('[aria-label="Apply Release"]')`, "saved kit");
+    await s.click('[aria-label="Apply Release"]');
+    await s.evaluate(`document.querySelector('input[name="brand-scope"][value="artboard"]').click()`);
+    await s.until(`document.querySelector('.brand-preview').getAttribute('aria-busy') === 'false' && !!document.querySelector('[data-brand-preview]')`, "preview", 300);
+    await s.evaluate(`document.querySelector('.modal-primary').click()`);
+    await s.until(`!document.querySelector('.modal')`, "applied");
+    assert.notEqual((await s.active()).json, poster.json);
+    await s.evaluate(`[...document.querySelectorAll('button')].find((item) => item.textContent.trim() === 'Resize and copy').click()`);
+    await s.until(`!!document.querySelector('.size-list')`, "sizes");
+    for (const name of ["Square post", "Story"]) await s.evaluate(`[...document.querySelectorAll('.size-option')].find((item) => item.querySelector('strong')?.textContent === '${name}').querySelector('input').click()`);
+    await sleep(100);
+    await s.evaluate(`document.querySelector('.modal-primary').click()`);
+    await s.waitPages(4);
+    await s.ready();
+    for (const page of (await s.saved()).pages.slice(1)) {
+      await s.selectPage(page.id);
+      const png = decodePng(await s.exportAs("PNG"));
+      assert.deepEqual([png.width, png.height], [page.width, page.height]);
+      const svg = (await s.exportAs("SVG")).toString();
+      sameLook(await s.rasterize(svgUrl(svg), page.width, page.height), png, `${page.name} SVG and PNG`, { mean: 2.5, clear: 0.02 });
+      sameLook(decodePdf(await s.exportAs("PDF")), png, `${page.name} PDF and PNG`);
+    }
+    await s.click('[aria-label="Fit all artboards"]');
+    await sleep(500);
+    await s.look("release-demo");
+    pass("A poster takes a saved brand, becomes two social sizes, and every size exports");
+    await s.end();
+  },
+
+  async boards(url) {
+    const s = await session(url);
+    for (const id of ["post-grow", "post-quote", "post-sale", "post-launch", "post-recipe", "post-hiring", "post-tips", "post-event", "slide-title"]) await s.addTemplate(id);
+    const project = await s.saved();
+    assert.equal(project.pages.length, 10);
+    assert.equal(await s.evaluate(`document.querySelectorAll('.upper-canvas').length`), 6, "only six canvases stay live");
+    await s.until(`document.querySelectorAll('.artboard-resting').length === 4 && [...document.querySelectorAll('.artboard-resting img')].length === 4`, "the rest are pictures");
+    await s.click('[aria-label="Fit all artboards"]');
+    await sleep(400);
+    await s.look("many-artboards");
+    const resting = await s.evaluate(`document.querySelector('.artboard-resting').dataset.artboardId`);
+    await s.selectPage(resting);
+    assert.equal(await s.evaluate(`document.querySelectorAll('.upper-canvas').length`), 6);
+    assert.deepEqual((await s.saved()).pages, project.pages, "opening an artboard is not an edit");
+    await s.click('[aria-label="Add circle"]').catch(async () => { await s.click('.tool-rail [aria-label="Shapes"]'); await s.click('[aria-label="Add circle"]'); });
+    const edited = (await s.saved()).pages.find(({ id }) => id === resting);
+    await s.selectPage(project.pages.at(-1).id);
+    for (let index = 1; index < 8; index++) await s.selectPage(project.pages[index].id);
+    await s.undo();
+    const undone = (await s.saved()).pages.find(({ id }) => id === resting);
+    assert.notEqual(undone.json, edited.json);
+    assert.equal(undone.json, project.pages.find(({ id }) => id === resting).json, "undo reaches an artboard that is not live");
+    pass("Ten artboards keep six live canvases, and edits and undo reach all of them");
+    await s.selectPage(project.pages[1].id);
+    await s.clickText("Duplicate");
+    await s.waitPages(11);
+    await s.evaluate(`document.querySelector('[aria-label="Delete artboard"]').click()`);
+    await s.waitPages(10);
+    await s.undo();
+    await s.undo();
+    assert.deepEqual((await s.saved()).pages, project.pages);
+    pass("Artboards can be duplicated and deleted, one undo step each");
+    await s.end();
+  },
+
+  async layouts(url) {
+    const s = await session(url);
+    await s.openPanel("Brand");
+    await s.clickText("New brand kit");
+    await s.fill('[aria-label="Brand kit name"]', "Small screens");
+    await s.clickText("Save brand kit");
+    const inside = (selector) => s.evaluate(`(() => { const box = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();
+      return document.documentElement.scrollWidth <= innerWidth && box.left >= -0.5 && box.right <= innerWidth + 0.5 && box.top >= -0.5 && box.bottom <= innerHeight + 0.5; })()`);
+    /** The control is inside the window and nothing covers it. */
+    const reachable = (selector) => s.evaluate(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      const box = el.getBoundingClientRect(); return box.width > 0 && el.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)); })()`);
+    for (const theme of ["light", "dark"]) for (const [width, height] of [[320, 568], [390, 844], [768, 1024], [1440, 900]]) {
+      await s.viewport(width, height, width < 900);
+      await s.evaluate(`localStorage.setItem('framelab-theme', '${theme}')`);
+      await s.reopen();
+      assert.equal(await s.evaluate(`document.documentElement.dataset.theme`), theme);
+      for (const label of ["Select", "Hand", "Text", "Shapes", "Images", "Templates", "Brand"])
+        assert.ok(await reachable(`.tool-rail [aria-label="${label}"]`), `${label} is reachable at ${width}`);
+      const label = `${theme}-${width}`;
+      await s.click('.tool-rail [aria-label="Templates"]');
+      await s.until(`document.querySelectorAll('.template-card').length === 60`, "templates");
+      await sleep(250);
+      assert.ok(await inside("#assets-panel"), `templates fit at ${width}`);
+      assert.ok(await reachable('[data-template="post-quote"]'));
+      await s.look(`templates-${label}`);
+      if (width < 900) await s.click('[aria-label="Close assets and layers"]');
+      await s.click('.tool-rail [aria-label="Brand"]');
+      await s.until(`!!document.querySelector('[aria-label="Apply Small screens"]')`, "brand panel");
+      await sleep(250);
+      await s.look(`brand-${label}`);
+      await s.click('[aria-label="Apply Small screens"]');
+      await s.until(`document.querySelector('.brand-preview')?.getAttribute('aria-busy') === 'false'`, "brand dialog", 300);
+      assert.ok(await inside(".modal"), `brand dialog fits at ${width}`);
+      assert.ok(await reachable(".modal-primary"));
+      await s.look(`brand-dialog-${label}`);
+      await s.key("Escape");
+      if (width < 1280) { await s.click('[aria-label="Open properties"]'); await sleep(250); }
+      await s.evaluate(`[...document.querySelectorAll('button')].find((item) => item.textContent.trim() === 'Resize and copy').click()`);
+      await s.until(`!!document.querySelector('.size-list')`, "resize dialog");
+      await sleep(150);
+      assert.ok(await inside(".modal"), `resize dialog fits at ${width}`);
+      assert.ok(await reachable(".modal-primary"));
+      await s.look(`resize-${label}`);
+      await s.key("Escape");
+      await s.key("Escape");
+      pass(`Templates, brand kits, and resizing fit at ${width}×${height} in the ${theme} theme`);
+    }
+    await s.viewport(1440, 900);
+    await s.evaluate(`localStorage.setItem('framelab-theme', 'light')`);
+    await s.reopen();
+    const focused = () => s.evaluate(`document.activeElement?.getAttribute('aria-label') || document.activeElement?.textContent.trim()`);
+    await s.evaluate(`document.querySelector('.tool-rail [aria-label="Templates"]').focus()`);
+    await s.S("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r" });
+    await s.S("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
+    await s.until(`document.querySelectorAll('.template-card').length === 60`, "templates by keyboard");
+    const tabTo = async (match, limit = 40) => { for (let i = 0; i < limit; i++) { await s.key("Tab"); if (match.test(await focused() ?? "")) return; } throw new Error(`Not reached by keyboard: ${match}, at ${await focused()}`); };
+    const press = async () => { await s.S("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r" }); await s.S("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 }); await sleep(200); };
+    await tabTo(/^Use Room to grow template/);
+    await press();
+    await s.waitPages(2);
+    await s.ready();
+    await s.evaluate(`[...document.querySelectorAll('button')].find((item) => item.textContent.trim() === 'Resize and copy').focus()`);
+    await press();
+    await s.until(`!!document.querySelector('.size-list')`, "resize by keyboard");
+    for (let i = 0; i < 12; i++) { await s.key("Tab"); assert.ok(await s.evaluate(`document.querySelector('.modal').contains(document.activeElement)`), "focus stays in the dialog"); }
+    await s.key("Escape");
+    assert.equal(await s.evaluate(`!!document.querySelector('.modal')`), false);
+    assert.equal(await focused(), "Resize and copy", "focus returns to the button");
+    pass("Templates and resizing work with the keyboard");
+    await s.end();
+  },
+};
+
+const names = wanted.length ? wanted : Object.keys(sections);
+const server = process.env.TEST_URL ? null : await serve();
+const url = process.env.TEST_URL || server.url;
+let failed = 0;
+for (const name of names) {
+  console.log(`\n${name}`);
+  try { await sections[name](url); }
+  catch (error) { failed++; console.error(`FAIL ${name}:`, error); }
+}
+server?.close();
+console.log(`\n${results.length} acceptance checks passed${failed ? `, ${failed} sections failed` : ""}.`);
+process.exit(failed ? 1 : 0);

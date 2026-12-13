@@ -1,6 +1,36 @@
 GATE: ERROR (separate website design audit timed out)
 
-## Current workspace feature verification
+## Roadmap phases 0 and 1
+
+Checked on 12 December 2026 against the production build, with Chrome on Windows 10. TypeScript, Oxlint, 20 geometry checks, 14 document tests, the original 64 browser checks, and 36 acceptance checks pass. All 60 templates pass their build check.
+
+| Area | What was checked | Command |
+| --- | --- | --- |
+| Old projects | A version 1 project opens, changes, undoes, redoes, downloads, and reopens offline in a clean browser. PNG, SVG, and PDF exports match those from the old version for three fixtures. | `node scripts/acceptance.mjs files` |
+| Recovery | The page closes in the middle of an upgrade, media goes missing, and a save is damaged. | `… recovery` |
+| Full storage | Local storage is really filled. Media storage refuses writes through a simulated quota error, because Chrome ignored its own quota override. | `… storage` |
+| Templates | All 60 open with their media, match their preview, accept new text, and undo in one step. The 30 with a picture accept a replacement. | `… templates` |
+| Brand kits | Two kits, three artboards, a missing font, manual styling, selection only, undo, reload, and project files. | `… brand fonts` |
+| Resizing | Story and landscape copies in one step and one undo, a long heading, a rotated group, a corner logo, a full-bleed photo, flags, anchors, and custom sizes. | `… resize` |
+| Release demo | A poster takes a saved brand, becomes two social sizes, and each size exports as PNG, SVG, and PDF. | `… demo` |
+| Screens | New panels and dialogs at 320, 390, 768, and 1,440 px in both themes, and by keyboard. | `… layouts` |
+
+All 60 templates were also resized to all six preset sizes and reviewed by eye. None raised a flag. Some tall photos lose part of their subject in a wide frame, and text over a photo can lose contrast. The editor does not detect either case.
+
+Performance with the four-artboard fixture, median of three loads on the same laptop:
+
+| Measure | Old, laptop | New, laptop | Old, slow phone profile | New, slow phone profile |
+| --- | ---: | ---: | ---: | ---: |
+| Editor ready | 139 ms | 210 ms | 470 ms | 658 ms |
+| Memory after 40 edits | 16.5 MB | 9.2 MB | 16.5 MB | 9.3 MB |
+| Peak memory | 27.5 MB | 21.3 MB | 27.5 MB | 19.6 MB |
+| Longest freeze after opening | 0 ms | 0 ms | 67 ms | 113 ms |
+| Undo | 14.9 ms | 28.1 ms | 63 ms | 60.1 ms |
+| Project in local storage | 248 KB | 50 KB | 248 KB | 50 KB |
+
+The editor starts later than before because pictures now come from a database. Memory and local storage fell in return. The pictures themselves now sit in IndexedDB, once each, and are not counted in the last row. Laptop undo varied between 18 and 35 ms across runs, against 12 to 19 ms before. The phone profile is Chrome with a 4× CPU slowdown. No physical phone, Safari, or Firefox was tested.
+
+## Earlier workspace feature verification
 
 The production build and TypeScript checks, Oxlint, 20 geometry checks, and all 60 browser checks pass on the combined source. The browser suite uses an isolated profile and leaves the user's saved project untouched.
 

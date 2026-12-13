@@ -1,11 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Canvas, Textbox, FabricImage, ActiveSelection, Group } from "fabric";
 import type { FabricObject } from "fabric";
 import {
   ArrowLeft,
   ArrowDownToLine,
   ArrowUpFromLine,
-  ArrowUpRight,
   AlignLeft,
   AlignCenter,
   AlignRight,
@@ -43,7 +42,6 @@ import {
   Search,
   Settings2,
   Shapes,
-  Sparkles,
   Square,
   Type,
   Undo2,
@@ -52,6 +50,8 @@ import {
   X,
   Keyboard,
   Trash2,
+  TriangleAlert,
+  Scaling,
   RotateCw,
   Palette,
   Grid2X2,
@@ -59,26 +59,42 @@ import {
   Sun,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
+import { latestBackup } from "./assets";
+import { markManual, paint, replaceFonts } from "./brand";
 import {
-  exportSVG,
-  loadDesignImage,
-  makeElement,
-  named,
-  palette,
-  seedCanvas,
-} from "./editor";
+  addBlankPage, duplicatePage, insertObject, insertPages, pasteObject, removePage, setPageSize,
+  toggleGroup, updatePage,
+} from "./commands";
+import { defaultFonts, loadDesignImage, makeElement, named, palette } from "./editor";
 import type { DesignObject } from "./editor";
-import { parseProject, useProject } from "./store";
+import { bundleProject, legacyCopy, openProjectFile } from "./files";
+import { bundledFonts, loadFont, missingFonts, systemFonts } from "./fonts";
+import { canonical, exportPage, serialize, thumbnail, idle, withSurface } from "./render";
+import type { ExportFormat } from "./render";
+import type { Layer, Page } from "./schema";
+import { setThumbnail, useProject, useThumbnails } from "./store";
 import { useTheme } from "./useTheme";
-import { ArtboardCanvas } from "./ArtboardCanvas";
+import { ArtboardCanvas, ArtboardPreview } from "./ArtboardCanvas";
+import { BrandDialog } from "./BrandDialog";
+import { BrandPanel } from "./BrandPanel";
+import type { BrandTarget } from "./BrandPanel";
+import { FontDialog } from "./FontDialog";
+import { LayerSettings } from "./LayerSettings";
+import { coverImage } from "./resize";
+import { ResizeDialog } from "./ResizeDialog";
+import { ReviewList } from "./ReviewList";
+import { TemplatePanel } from "./TemplatePanel";
 import { iconLibrary, makeIcon } from "./icons";
 import { dropPoint } from "./geometry";
 import { TooltipButton } from "./TooltipButton";
 import "./App.css";
+import "./features.css";
 
-type Tool = "select" | "hand" | "text" | "shapes" | "images" | "templates";
+type Tool = "select" | "hand" | "text" | "shapes" | "images" | "templates" | "brand";
 type Placement = { x: number; y: number; canvas: Canvas; pageId: string };
-type Modal = "export" | "shortcuts" | "projects" | "preview" | null;
+type Modal = "export" | "shortcuts" | "projects" | "preview" | "resize" | "brand" | "fonts" | null;
+/** Artboards beyond this many stay on screen as pictures until they are selected. */
+const LIVE_ARTBOARDS = 6;
 function useMediaQuery(query: string) {
   const [matches, setMatches] = useState(
     () => window.matchMedia(query).matches,
@@ -148,6 +164,16 @@ function IconButton({
     </TooltipButton>
   );
 }
+/** Recolor a vector icon or group through the same rules a brand kit uses. */
+function recolorGroup(group: Group, color: string) {
+  const visit = (object: FabricObject) => {
+    if (object instanceof Group) { object.getObjects().forEach(visit); return; }
+    const layer = { type: object.type, fill: object.fill, stroke: object.stroke } as unknown as Layer;
+    paint(layer, color);
+    object.set({ fill: layer.fill as string, stroke: layer.stroke as string, dirty: true });
+  };
+  visit(group);
+}
 function Flower({ size = 24 }: { size?: number }) {
   return (
     <svg
@@ -180,6 +206,12 @@ function App() {
   const importing = useRef<HTMLInputElement>(null);
   const imageInput = useRef<HTMLInputElement>(null);
   const clipboard = useRef<FabricObject | null>(null);
+  const busyCanvases = useRef(new Set<Canvas>());
+  const thumbnails = useThumbnails();
+  const [recent, setRecent] = useState<string[]>([]);
+  const [brandTarget, setBrandTarget] = useState<(BrandTarget & { selectedIds: string[] }) | null>(null);
+  const [backup, setBackup] = useState<string | null>(null);
+  const [recoveryHidden, setRecoveryHidden] = useState(false);
   const [ready, setReady] = useState(false);
   const [tool, setTool] = useState<Tool>("select");
   const [tab, setTab] = useState("assets");
@@ -192,12 +224,12 @@ function App() {
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [snap, setSnap] = useState(true);
   const [iconCategory, setIconCategory] = useState("All icons");
-  const [modal, setModal] = useState<Modal>(null);
   const [menu, setMenu] = useState(false);
-  const [format, setFormat] = useState("PNG");
+  const [format, setFormat] = useState<ExportFormat>("PNG");
   const [exportScale, setExportScale] = useState("2");
   const [exporting, setExporting] = useState(false);
-  const [toast, setToast] = useState("");
+  // A message from startup stays until it is dismissed.
+  const [toast, setToast] = useState(() => useProject.getState().notice);
   const [inspectorTab, setInspectorTab] = useState("Design");
   const [rightOpen, setRightOpen] = useState(false);
   const [leftOpen, setLeftOpen] = useState(false);
@@ -218,6 +250,26 @@ function App() {
   const boardLayout = project.pages.map((page, index) => ({
     page, x: project.pages.slice(0, index).reduce((x, p) => x + p.width + 80, 0), y: 0,
   }));
+  const live = new Set(
+    [project.activeId, ...recent, ...project.pages.map((page) => page.id)]
+      .filter((id, index, ids) => ids.indexOf(id) === index && project.pages.some((page) => page.id === id))
+      .slice(0, LIVE_ARTBOARDS),
+  );
+  const [keptFonts, setKeptFonts] = useState<string[]>([]);
+  const lostFonts = useMemo(
+    () => missingFonts(project.pages).filter((font) => !keptFonts.includes(font)), [project.pages, keptFonts]);
+  const fontsKey = lostFonts.join("|");
+  const [fontsDismissed, setFontsDismissed] = useState("");
+  const [openModal, setOpenModal] = useState<Modal>(null);
+  // Unavailable fonts ask for a decision once, whenever no other dialog is open.
+  const modal: Modal = openModal ?? (fontsKey && fontsKey !== fontsDismissed ? "fonts" : null);
+  const setModal = useCallback((next: Modal) => {
+    if (!next) setFontsDismissed(fontsKey);
+    // A passing message would cover the dialog's buttons. Startup messages stay.
+    else if (toastTimer.current) setToast("");
+    setOpenModal(next);
+  }, [fontsKey]);
+  const keepFonts = (fonts: string[]) => setKeptFonts((kept) => [...kept, ...fonts]);
   const boardWidth = project.pages.reduce((width, p) => width + p.width + 80, -80);
   const focusBoard = useCallback((id: string, scale: number) => {
     const pages = useProject.getState().pages;
@@ -240,7 +292,7 @@ function App() {
     const controls = () =>
       [
         ...(dialog?.querySelectorAll<HTMLElement>(
-          'button:not(:disabled), input, select, [tabindex="0"]',
+          'button:not(:disabled), input:not(:disabled), select:not(:disabled), [tabindex="0"]',
         ) || []),
       ].filter((item) => item.getClientRects().length > 0);
     controls()[0]?.focus();
@@ -272,7 +324,7 @@ function App() {
       document.removeEventListener("keydown", trap, true);
       if (previous?.isConnected) previous.focus();
     };
-  }, [modal, activeDrawer]);
+  }, [modal, activeDrawer, setModal]);
   useEffect(() => {
     const breakpoints = [
       window.matchMedia("(max-width: 899px)"),
@@ -338,28 +390,36 @@ function App() {
   }, []);
   const sync = useCallback(() => {
     const c = canvas.current;
-    if (!c) return;
+    if (!c) {
+      setObjects([]);
+      setSelection(null);
+      return;
+    }
     setObjects([...c.getObjects()] as DesignObject[]);
     setSelection((c.getActiveObject() as DesignObject) || null);
     setBackgroundState(String(c.backgroundColor || "#f6f3e9"));
     redraw((n) => n + 1);
   }, []);
-  const commitCanvas = useCallback((id: string, c: Canvas) => {
+  const commitCanvas = useCallback((id: string, c: Canvas, mergeKey?: string, changes?: Partial<Page>) => {
     const s = useProject.getState();
-    if (!s.pages.some((p) => p.id === id)) return;
-    const json = JSON.stringify(c.toJSON());
-    let thumbnail = "";
-    try {
-      thumbnail = c.toDataURL({ format: "png", multiplier: 0.18 / c.getZoom() });
-    } catch { /* Serialization remains available. */ }
-    s.commit(s.pages.map((p) => p.id === id ? { ...p, json, thumbnail } : p));
+    const page = s.pages.find((p) => p.id === id);
+    // A canvas that is still loading holds an older state, never an edit.
+    if (!page || canvases.current.get(id) !== c || busyCanvases.current.has(c)) return;
+    const json = serialize(c);
+    const untouchedBlank = page.json === null && !c.getObjects().length && c.backgroundColor === "#f6f3e9";
+    if ((json !== page.json && !untouchedBlank) || changes)
+      s.commit(s.pages.map((p) => p.id === id ? { ...p, ...changes, json } : p), undefined, mergeKey);
     if (canvas.current === c) sync();
   }, [sync]);
-  const commit = useCallback(() => {
+  const commit = useCallback((mergeKey?: string, changes?: Partial<Page>) => {
     const s = useProject.getState();
     const c = canvases.current.get(s.activeId);
-    if (c) commitCanvas(s.activeId, c);
+    if (c) commitCanvas(s.activeId, c, mergeKey, changes);
   }, [commitCanvas]);
+  const markBusy = useCallback((c: Canvas, value: boolean) => {
+    if (value) busyCanvases.current.add(c);
+    else busyCanvases.current.delete(c);
+  }, []);
   const activateCanvas = useCallback((id: string, c: Canvas) => {
     if (canvas.current !== c) {
       canvas.current?.discardActiveObject();
@@ -367,6 +427,7 @@ function App() {
     }
     canvas.current = c;
     if (useProject.getState().activeId !== id) useProject.getState().navigate(id);
+    setRecent((ids) => ids[0] === id ? ids : [id, ...ids.filter((other) => other !== id)].slice(0, LIVE_ARTBOARDS));
     setReady(true);
     sync();
   }, [sync]);
@@ -380,35 +441,60 @@ function App() {
   useEffect(() => {
     const c = canvases.current.get(activePage.id);
     if (c && canvas.current !== c) activateCanvas(activePage.id, c);
-  }, [activePage.id, activateCanvas]);
+    if (!c && canvas.current) {
+      // The selected artboard is still opening. Nothing may edit the previous one meanwhile.
+      canvas.current.discardActiveObject();
+      canvas.current.requestRenderAll();
+      canvas.current = null;
+      sync();
+    }
+  }, [activePage.id, activateCanvas, sync]);
+  // Keep artboard pictures current after edits, undo, templates, and brand changes.
+  useEffect(() => {
+    const stale = project.pages.filter((page) => {
+      const saved = useThumbnails.getState()[page.id];
+      return !saved || saved.json !== page.json || saved.width !== page.width || saved.height !== page.height;
+    });
+    if (!stale.length) return;
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      for (const page of stale) {
+        await idle();
+        if (cancelled) return;
+        try { setThumbnail(page, await withSurface(page, thumbnail)); }
+        catch { /* The artboard itself reports anything it cannot open. */ }
+      }
+    }, 120);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [project.pages]);
+  useEffect(() => {
+    if (menu) void latestBackup().then((saved) => setBackup(saved?.raw ?? legacyCopy()));
+  }, [menu]);
+
   const patch = (values: Record<string, unknown>) => {
     const c = canvas.current;
-    if (!c) return;
-    const obj = c.getActiveObject();
-    if (!obj) return;
-    if (obj instanceof Group && (obj as DesignObject).iconName && typeof values.fill === "string") {
-      const color = values.fill;
-      const recolor = (o: FabricObject) => {
-        if (o.stroke && o.stroke !== "none") o.set("stroke", color);
-        if (o.fill && o.fill !== "none" && o.fill !== "transparent") o.set("fill", color);
-        if (o instanceof Group) o.getObjects().forEach(recolor);
-        o.set("dirty", true);
-      };
-      obj.getObjects().forEach(recolor);
+    const obj = c?.getActiveObject();
+    if (!c || !obj) return;
+    const geometry = ["left", "top", "angle", "scaleX", "scaleY"].some((key) => key in values);
+    const targets = obj instanceof ActiveSelection && !geometry ? obj.getObjects() : [obj];
+    for (const target of targets as DesignObject[]) {
+      if (typeof values.fill === "string") {
+        if ((target as FabricObject) instanceof Group) recolorGroup(target as unknown as Group, values.fill);
+        target.brand = markManual(target.brand, "color");
+      }
+      if ("fontFamily" in values) target.brand = markManual(target.brand, "font");
+      target.set(values);
+      target.setCoords();
     }
-    obj.set(values);
-    obj.setCoords();
+    obj.set("dirty", true);
     c.requestRenderAll();
-    commit();
+    commit(`${Object.keys(values).join()}:${(targets as DesignObject[]).map((item) => item.id).join()}`);
   };
   const add = useCallback(
     (kind: string, placement?: Placement) => {
       const c = placement?.canvas || canvas.current;
       if (!c) return;
-      const obj = makeElement(kind);
-      if (placement) obj.set({ left: placement.x, top: placement.y });
-      c.add(obj);
-      c.setActiveObject(obj);
+      insertObject(c, makeElement(kind), placement);
       setTool("select");
       setLeftOpen(false);
       commitCanvas(placement?.pageId || useProject.getState().activeId, c);
@@ -431,7 +517,7 @@ function App() {
             top: 180,
             width: 410,
             fontSize: kind === "heading" ? 48 : kind === "subheading" ? 25 : 16,
-            fontFamily: kind === "heading" ? "Georgia" : "Arial",
+            fontFamily: defaultFonts()[kind === "heading" ? "heading" : "body"],
             fill: "#294836",
             lineHeight: 1.1,
           },
@@ -442,26 +528,22 @@ function App() {
             ? "Subheading"
             : "Body text",
       );
-      if (placement) obj.set({ left: placement.x, top: placement.y });
-      c.add(obj);
-      c.setActiveObject(obj);
+      insertObject(c, obj, placement);
       setTool("select");
       setLeftOpen(false);
       commitCanvas(placement?.pageId || useProject.getState().activeId, c);
     },
     [commitCanvas],
   );
-  const addImage = async (url: string, placement?: Placement) => {
+  const addImage = async (source: Blob | string, placement?: Placement) => {
     try {
       const c = placement?.canvas || canvas.current;
       const pageId = placement?.pageId || useProject.getState().activeId;
       if (!c) return;
-      const img = await loadDesignImage(url);
+      const img = await loadDesignImage(source);
       if (canvases.current.get(pageId) !== c) return;
       img.scaleToWidth(330);
-      img.set({ left: placement?.x ?? 100, top: placement?.y ?? 230 });
-      c.add(named(img, "Image"));
-      c.setActiveObject(img);
+      insertObject(c, named(img, "Image"), placement ?? { x: 100, y: 230 });
       setTool("select");
       setLeftOpen(false);
       commitCanvas(pageId, c);
@@ -470,6 +552,37 @@ function App() {
       notify("This image could not be opened. Try another file.");
     }
   };
+  const replaceImage = async (file: File) => {
+    const c = canvas.current;
+    const image = c?.getActiveObject();
+    if (!c || !(image instanceof FabricImage)) return;
+    try {
+      const next = await loadDesignImage(file);
+      if (canvas.current !== c) return;
+      const frame = { left: image.left, top: image.top, width: image.getScaledWidth(), height: image.getScaledHeight() };
+      const logo = (image as DesignObject).brand?.logo;
+      // Swap only the picture, so its place, effects, and links stay the same.
+      image.setElement(next.getElement() as HTMLImageElement);
+      const size = image.getOriginalSize();
+      image.set({ cropX: 0, cropY: 0, width: size.width, height: size.height });
+      if (logo) {
+        const scale = Math.min(frame.width / size.width, frame.height / size.height);
+        image.set({ scaleX: scale, scaleY: scale,
+          left: frame.left + (frame.width - size.width * scale) / 2, top: frame.top + (frame.height - size.height * scale) / 2 });
+        (image as DesignObject).brand = markManual({ ...(image as DesignObject).brand, box: undefined }, "logo");
+      } else {
+        coverImage(image, frame);
+        // The old picture's focal point says nothing about the new one.
+        const { focal: _, ...layout } = (image as DesignObject).layout ?? {};
+        (image as DesignObject).layout = Object.keys(layout).length ? layout : undefined;
+      }
+      image.set("dirty", true);
+      image.setCoords();
+      c.requestRenderAll();
+      commit();
+      notify("Image replaced");
+    } catch { notify("This image could not be opened. Try another file."); }
+  };
   const addIcon = async (id: string, placement?: Placement) => {
     const c = placement?.canvas || canvas.current;
     const pageId = placement?.pageId || useProject.getState().activeId;
@@ -477,10 +590,7 @@ function App() {
     try {
       const obj = await makeIcon(id);
       if (canvases.current.get(pageId) !== c) return;
-      if (placement) obj.set({ left: placement.x, top: placement.y });
-      c.add(obj);
-      c.setActiveObject(obj);
-      c.requestRenderAll();
+      insertObject(c, obj, placement);
       setTool("select");
       setLeftOpen(false);
       commitCanvas(pageId, c);
@@ -497,31 +607,14 @@ function App() {
     const c = canvas.current;
     const obj = c?.getActiveObject();
     if (!c || !obj) return;
-    const copy = await obj.clone();
-    copy.set({ left: obj.left + 18, top: obj.top + 18 });
-    c.add(named(copy, `${(obj as DesignObject).layerName || "Element"} copy`));
-    c.setActiveObject(copy);
+    await pasteObject(c, obj, 18, `${(obj as DesignObject).layerName || "Element"} copy`);
     commit();
   }, [commit]);
   const group = () => {
     const c = canvas.current;
     if (!c) return;
-    const obj = c.getActiveObject();
-    if (obj instanceof ActiveSelection) {
-      const items = obj.getObjects();
-      c.discardActiveObject();
-      c.remove(...items);
-      const grouped = named(new Group(items), "Group");
-      c.add(grouped);
-      c.setActiveObject(grouped);
-      commit();
-    } else if (obj instanceof Group) {
-      const items = obj.removeAll();
-      c.remove(obj);
-      c.add(...items);
-      c.setActiveObject(new ActiveSelection(items, { canvas: c }));
-      commit();
-    } else notify("Select multiple layers with Shift, then group them");
+    if (toggleGroup(c)) commit();
+    else notify("Select multiple layers with Shift, then group them");
   };
   const fit = useCallback(() => {
     const el = workspace.current;
@@ -558,76 +651,27 @@ function App() {
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
-  const downloadProject = () => {
+  const downloadProject = async () => {
     commit();
-    const s = useProject.getState();
-    saveFile(
-      new Blob(
-        [
-          JSON.stringify(
-            { version: 1, name: s.name, pages: s.pages, activeId: s.activeId },
-            null,
-            2,
-          ),
-        ],
-        { type: "application/json" },
-      ),
-      `${s.name}.framelab`,
-    );
+    try { saveFile(await bundleProject(), `${useProject.getState().name || "Untitled project"}.framelab`); }
+    catch { notify("The project could not be downloaded. Please try again."); return; }
     notify("Project downloaded");
     setMenu(false);
   };
+  const downloadBackup = () => {
+    if (backup) saveFile(new Blob([backup], { type: "application/json" }), "framelab-backup.framelab");
+    setMenu(false);
+  };
   const exportDesign = async () => {
-    const c = canvas.current;
-    if (!c) return;
+    commit();
+    const s = useProject.getState();
+    const page = s.pages.find((p) => p.id === s.activeId);
+    if (!page) return;
     setExporting(true);
     try {
-      c.discardActiveObject();
-      const oldZoom = c.getZoom();
-      const oldWidth = c.width;
-      const oldHeight = c.height;
-      c.setDimensions({ width: activePage.width, height: activePage.height });
-      c.setZoom(1);
-      c.renderAll();
-      try {
-        const filename = `${project.name.toLowerCase().replaceAll(" ", "-")}-${activePage.name.toLowerCase().replaceAll(" ", "-")}`;
-        if (format === "SVG") {
-          saveFile(
-            new Blob([exportSVG(c)], { type: "image/svg+xml" }),
-            `${filename}.svg`,
-          );
-        } else {
-          const data = c.toDataURL({
-            format: "png",
-            multiplier: Number(exportScale),
-          });
-          if (format === "PDF") {
-            const { jsPDF } = await import("jspdf");
-            const pdf = new jsPDF({
-              orientation:
-                activePage.width > activePage.height ? "landscape" : "portrait",
-              unit: "px",
-              format: [activePage.width, activePage.height],
-            });
-            pdf.addImage(
-              data,
-              "PNG",
-              0,
-              0,
-              activePage.width,
-              activePage.height,
-            );
-            pdf.save(`${filename}.pdf`);
-          } else {
-            const response = await fetch(data);
-            saveFile(await response.blob(), `${filename}.png`);
-          }
-        }
-      } finally {
-        c.setDimensions({ width: oldWidth, height: oldHeight });
-        c.setZoom(oldZoom);
-        c.renderAll();
-      }
+      const slug = (text: string) => text.toLowerCase().replaceAll(" ", "-");
+      saveFile(await exportPage(page, format, Number(exportScale)),
+        `${slug(s.name)}-${slug(page.name)}.${format.toLowerCase()}`);
       setModal(null);
       notify(`${format} exported successfully`);
     } catch {
@@ -636,68 +680,47 @@ function App() {
       setExporting(false);
     }
   };
-  const newPage = () => {
-    commit();
-    const s = useProject.getState();
-    const id = crypto.randomUUID();
-    s.commit(
-      [
-        ...s.pages,
-        {
-          id,
-          name: `Artboard ${s.pages.length + 1}`,
-          json: null,
-          width: 540,
-          height: 700,
-        },
-      ],
-      id,
-    );
+  const showPage = (id: string | undefined, message: string) => {
+    if (!id) return;
+    setTool("select");
+    setLeftOpen(false);
     focusBoard(id, zoom);
-    notify("New artboard created");
+    notify(message);
   };
-  const createTemplate = async () => {
+  const tryCommand = async (run: () => Promise<void> | void) => {
     commit();
-    const template = new Canvas(document.createElement("canvas"), {
-      width: 540,
-      height: 700,
-    });
-    try {
-      await seedCanvas(template);
-      const heading = template
-        .getObjects()
-        .find(
-          (object) =>
-            (object as DesignObject).layerName === "Let good things grow.",
-        ) as Textbox;
-      heading.set({ text: "Room\nto grow.", fontSize: 88 });
-      Object.assign(heading, { layerName: "Room to grow." });
-      template.renderAll();
-      const state = useProject.getState();
-      const id = crypto.randomUUID();
-      state.commit(
-        [
-          ...state.pages,
-          {
-            id,
-            name: "Room to grow",
-            width: 540,
-            height: 700,
-            json: JSON.stringify(template.toJSON()),
-            thumbnail: template.toDataURL({ format: "png", multiplier: 0.18 }),
-          },
-        ],
-        id,
-      );
-      setTool("select");
-      setLeftOpen(false);
-      focusBoard(id, zoom);
-      notify("Template added. Make it yours.");
-    } catch {
-      notify("This template could not be opened. Please try again.");
-    } finally {
-      void template.dispose();
-    }
+    try { await run(); }
+    catch (error) { notify(error instanceof Error ? error.message : "That did not work. Please try again."); }
+  };
+  const newPage = () => tryCommand(() => showPage(addBlankPage(), "New artboard created"));
+  const copyPage = () => tryCommand(async () =>
+    showPage(await duplicatePage(useProject.getState().activeId), "Artboard duplicated"));
+  const deletePage = () => tryCommand(() => {
+    removePage(useProject.getState().activeId);
+    focusBoard(useProject.getState().activeId, zoom);
+    notify("Artboard deleted. Undo brings it back.");
+  });
+  const pickTemplate = (build: () => Promise<Page>) => tryCommand(async () =>
+    showPage(insertPages([await build()]), "Template added. Make it yours."));
+  const addResized = (pages: Page[]) => {
+    const id = insertPages(pages, useProject.getState().activeId);
+    setModal(null);
+    const review = pages.filter((page) => page.meta?.review?.length).length;
+    showPage(id, review
+      ? `${pages.length} resized. ${review} need${review === 1 ? "s" : ""} a quick review.`
+      : `${pages.length} resized ${pages.length === 1 ? "copy" : "copies"} added`);
+  };
+  const replacePages = (changed: Page[]) => {
+    const s = useProject.getState();
+    s.commit(s.pages.map((page) => changed.find((next) => next.id === page.id) ?? page));
+  };
+  const selectLayer = (id: string) => {
+    const c = canvas.current;
+    const object = c?.getObjects().find((item) => (item as DesignObject).id === id);
+    if (!c || !object) return;
+    c.setActiveObject(object);
+    c.requestRenderAll();
+    sync();
   };
   useEffect(() => {
     const key = async (e: KeyboardEvent) => {
@@ -757,10 +780,7 @@ function App() {
       } else if (mod && e.key.toLowerCase() === "v" && clipboard.current) {
         const c = canvas.current;
         if (c) {
-          const obj = await clipboard.current.clone();
-          obj.set({ left: obj.left + 20, top: obj.top + 20 });
-          c.add(named(obj, "Pasted element"));
-          c.setActiveObject(obj);
+          await pasteObject(c, clipboard.current, 20, "Pasted element");
           commit();
         }
       } else if (e.key === "Delete" || e.key === "Backspace") {
@@ -808,7 +828,7 @@ function App() {
           });
           obj.setCoords();
           canvas.current?.requestRenderAll();
-          commit();
+          commit(`nudge:${(obj as DesignObject).id}`);
         }
       }
     };
@@ -823,12 +843,14 @@ function App() {
     add,
     addText,
     modal,
+    setModal,
     activeDrawer,
   ]);
   const setBackground = (color: string) => {
     if (!canvas.current) return;
     canvas.current.backgroundColor = color;
-    commit();
+    const linked = activePage.meta?.background;
+    commit("background", linked ? { meta: { ...activePage.meta, background: { ...linked, manual: true } } } : undefined);
   };
   const changeTool = (value: Tool) => {
     setTool(value);
@@ -848,16 +870,13 @@ function App() {
       setTab("assets");
       setAssetTab("Photos");
     }
-    if (value === "templates") setTab("templates");
+    if (value === "templates" || value === "brand") setTab(value);
   };
   const inputProject = async (file: File) => {
     try {
-      if (file.size > 20 * 1024 * 1024)
-        throw new Error("Project file is too large");
-      const data = parseProject(JSON.parse(await file.text()));
-      project.restore(data);
+      await openProjectFile(file);
       setModal(null);
-      notify("Project opened");
+      notify(useProject.getState().notice || "Project opened");
     } catch {
       notify("Choose a valid FrameLab project file");
     }
@@ -939,16 +958,16 @@ function App() {
             title={
               project.savedLocally
                 ? "All changes saved in this browser"
-                : "Storage full. Download your project."
+                : "Not saved in this browser. Download your project."
             }
             role="status"
-            aria-label={project.savedLocally ? "All changes saved in this browser" : "Storage full. Download your project."}
+            aria-label={project.savedLocally ? "All changes saved in this browser" : "Not saved in this browser. Download your project."}
           >
             <CheckCheck size={16} />
             <span>
               {project.savedLocally
                 ? "All changes saved"
-                : "Storage full · Download project"}
+                : "Not saved · Download project"}
             </span>
           </div>
           <IconButton
@@ -1005,9 +1024,9 @@ function App() {
               <FolderOpen size={15} />
               Your projects
             </button>
-            <button onClick={downloadProject}>
+            <button onClick={() => void downloadProject()}>
               <Download size={15} />
-              Download project <kbd>⌘ S</kbd>
+              Download project
             </button>
             <button
               onClick={() => {
@@ -1018,6 +1037,12 @@ function App() {
               <Upload size={15} />
               Open project
             </button>
+            {backup && (
+              <button onClick={downloadBackup}>
+                <Download size={15} />
+                Download backup
+              </button>
+            )}
             <button
               onClick={() => {
                 setModal("shortcuts");
@@ -1034,6 +1059,16 @@ function App() {
           </div>
         )}
       </header>
+      {!project.savedLocally && !recoveryHidden && (
+        <div className="recovery-banner" role="alert">
+          <TriangleAlert size={17} />
+          <p><strong>This browser could not save your latest changes.</strong> Download the project to keep them.</p>
+          <button className="small-button primary" onClick={() => void downloadProject()}>Download project</button>
+          <button className="small-button" onClick={() => void project.retrySave().then((saved) =>
+            notify(saved ? "Saved in this browser" : "Still not enough space. Download your project to keep it."))}>Try again</button>
+          <button className="icon-button" aria-label="Hide this message" onClick={() => setRecoveryHidden(true)}><X size={16} /></button>
+        </div>
+      )}
       <div className="editor-body" inert={!!modal}>
         <nav
           className="tool-rail"
@@ -1059,6 +1094,7 @@ function App() {
                   label: "Templates",
                   key: "",
                 },
+                { id: "brand", icon: Palette, label: "Brand", key: "" },
               ] as const
             ).map((item) => (
               <TooltipButton
@@ -1126,7 +1162,7 @@ function App() {
           <div className="panel-tabs">
             <button
               className={
-                tab === "assets" || tab === "templates" ? "selected" : ""
+                tab !== "layers" ? "selected" : ""
               }
               onClick={() => setTab("assets")}
             >
@@ -1244,60 +1280,38 @@ function App() {
             </div>
           ) : (
             <>
-              <div className="asset-search">
+              {tab !== "brand" && <div className="asset-search">
                 <Search size={15} />
                 <input
-                  placeholder="Search your inspiration"
-                  aria-label="Search assets"
+                  placeholder={tab === "templates" ? "Search templates" : "Search your inspiration"}
+                  aria-label={tab === "templates" ? "Search templates" : "Search assets"}
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                 />
                 <kbd>⌘ K</kbd>
-              </div>
-              <div className="asset-categories">
+              </div>}
+              {tab === "assets" && <div className="asset-categories">
                 {["All", "Shapes", "Text", "Photos", "Icons"].map((t) => (
                   <button
                     key={t}
                     className={assetTab === t ? "selected" : ""}
-                    onClick={() => {
-                      setAssetTab(t);
-                      setTab("assets");
-                    }}
+                    onClick={() => setAssetTab(t)}
                   >
                     {t}
                   </button>
                 ))}
-              </div>
+              </div>}
               <div className="asset-scroll">
-                {tab === "templates" ? (
-                  <>
-                    <div className="section-heading">
-                      <h2>Made for a fresh start</h2>
-                      <Sparkles size={15} />
-                    </div>
-                    <button
-                      className="template-preview"
-                      onClick={() => {
-                        void createTemplate();
-                      }}
-                    >
-                      <div className="template-art">
-                        <span>
-                          Room
-                          <br />
-                          to grow.
-                        </span>
-                        <Leaf size={50} />
-                      </div>
-                      <span>
-                        Botanical collection <ArrowUpRight size={14} />
-                      </span>
-                    </button>
-                    <button className="upload-button" onClick={newPage}>
-                      <Plus size={16} />
-                      Start with a blank canvas
-                    </button>
-                  </>
+                {tab === "brand" ? (
+                  <BrandPanel notify={notify} onApply={(target) => {
+                    commit();
+                    const selected = (canvas.current?.getActiveObjects() ?? []) as DesignObject[];
+                    setBrandTarget({ ...target, selectedIds: selected.flatMap((item) => item.id ?? []) });
+                    setLeftOpen(false);
+                    setModal("brand");
+                  }} />
+                ) : tab === "templates" ? (
+                  <TemplatePanel query={query} onPick={pickTemplate} onBlank={() => void newPage()} />
                 ) : (
                   <>
                     {(assetTab === "All" || assetTab === "Shapes") && (
@@ -1484,13 +1498,13 @@ function App() {
                 icon={Undo2}
                 label="Undo (Ctrl Z)"
                 onClick={() => project.travel(-1)}
-                disabled={project.historyIndex === 0}
+                disabled={project.history.index === 0}
               />
               <IconButton
                 icon={Redo2}
                 label="Redo (Ctrl Shift Z)"
                 onClick={() => project.travel(1)}
-                disabled={project.historyIndex >= project.history.length - 1}
+                disabled={project.history.index >= project.history.entries.length - 1}
               />
               <span className="toolbar-divider" />
               <button
@@ -1604,9 +1618,7 @@ function App() {
               else {
                 for (const file of e.dataTransfer.files) {
                   if (!file.type.startsWith("image/")) continue;
-                  const reader = new FileReader();
-                  reader.onload = () => void addImage(reader.result as string, placement);
-                  reader.readAsDataURL(file);
+                  void addImage(file, placement);
                 }
               }
             }}
@@ -1711,12 +1723,12 @@ function App() {
               height: project.pages[0].height * zoom,
               transform: `translate(${pan.x}px,${pan.y}px)`,
             }}>
-              {boardLayout.map(({ page, x, y }, index) => <ArtboardCanvas
+              {boardLayout.map(({ page, x, y }, index) => live.has(page.id) ? <ArtboardCanvas
                 key={page.id} page={page} index={index} x={x} y={y}
                 active={page.id === project.activeId} zoom={zoom} hand={tool === "hand"}
-                snap={snap} register={registerCanvas} activate={activateCanvas}
+                snap={snap} register={registerCanvas} activate={activateCanvas} busy={markBusy}
                 change={commitCanvas} refresh={sync} error={notify}
-              />)}
+              /> : <ArtboardPreview key={page.id} page={page} index={index} x={x} y={y} zoom={zoom} />)}
             </div>
             <div className="workspace-hint">
               <MousePointer2 size={12} />
@@ -1777,21 +1789,21 @@ function App() {
                   }}
                 >
                   <div className="page-thumbnail">
-                    {page.thumbnail ? (
-                      <img src={page.thumbnail} alt="" />
+                    {thumbnails[page.id] ? (
+                      <img src={thumbnails[page.id].url} alt="" />
                     ) : (
                       <Frame size={16} />
                     )}
                   </div>
                   <div>
                     <span>{page.name}</span>
-                    <small>{String(index + 1).padStart(2, "0")}</small>
+                    <small>{String(index + 1).padStart(2, "0")}{page.meta?.review?.length ? " · Review" : ""}</small>
                   </div>
                 </button>
               ))}
               <TooltipButton
                 className="add-artboard"
-                onClick={newPage}
+                onClick={() => void newPage()}
                 title="Add artboard"
                 aria-label="Add artboard"
               >
@@ -1953,15 +1965,8 @@ function App() {
                     onChange={(e) => {
                       if (selection) {
                         Object.assign(selection, { layerName: e.target.value });
-                        commit();
-                      } else
-                        project.commit(
-                          project.pages.map((p) =>
-                            p.id === activePage.id
-                              ? { ...p, name: e.target.value }
-                              : p,
-                          ),
-                        );
+                        commit(`name:${selection.id}`);
+                      } else updatePage(activePage.id, { name: e.target.value }, "name");
                     }}
                   />
                   <div className="property-grid">
@@ -1982,12 +1987,7 @@ function App() {
                                 (selection.scaleX * n) /
                                 selection.getScaledWidth(),
                             });
-                          else
-                            project.commit(
-                              project.pages.map((p) =>
-                                p.id === activePage.id ? { ...p, width: n } : p,
-                              ),
-                            );
+                          else setPageSize(activePage.id, { width: n });
                         }}
                       />
                     </label>
@@ -2008,14 +2008,7 @@ function App() {
                                 (selection.scaleY * n) /
                                 selection.getScaledHeight(),
                             });
-                          else
-                            project.commit(
-                              project.pages.map((p) =>
-                                p.id === activePage.id
-                                  ? { ...p, height: n }
-                                  : p,
-                              ),
-                            );
+                          else setPageSize(activePage.id, { height: n });
                         }}
                       />
                     </label>
@@ -2065,7 +2058,26 @@ function App() {
                       <LockKeyhole size={11} />
                     </label>
                   </div>
+                  {!selection && (
+                    <div className="page-actions">
+                      <button className="panel-export-button" onClick={() => { commit(); setModal("resize"); }}>
+                        <Scaling size={14} />
+                        Resize and copy
+                      </button>
+                      <div>
+                        <button className="small-button" onClick={() => void copyPage()}><Copy size={14} />Duplicate</button>
+                        <button className="small-button" disabled={project.pages.length < 2}
+                          aria-label="Delete artboard" onClick={() => void deletePage()}><Trash2 size={14} />Delete</button>
+                      </div>
+                    </div>
+                  )}
                 </div>
+                <ReviewList page={activePage} onSelect={selectLayer}
+                  layerName={(id) => objects.find((item) => item.id === id)?.layerName || "Layer"}
+                  onResolve={(id) => {
+                    const review = activePage.meta?.review?.filter((flag) => flag.objectId !== id);
+                    updatePage(activePage.id, { meta: { ...activePage.meta, review: review?.length ? review : undefined } });
+                  }} />
                 {isText && (
                   <div className="properties-section">
                     <div className="section-heading">
@@ -2076,15 +2088,16 @@ function App() {
                       className="full-select"
                       aria-label="Font family"
                       value={selection.fontFamily}
-                      onChange={(e) => patch({ fontFamily: e.target.value })}
+                      onChange={(e) => {
+                        const fontFamily = e.target.value;
+                        void loadFont(fontFamily).then(() => patch({ fontFamily }),
+                          () => notify("This font could not be loaded. Please try again."));
+                      }}
                     >
-                      {[
-                        "Georgia",
-                        "Arial",
-                        "Times New Roman",
-                        "Verdana",
-                        "Courier New",
-                      ].map((font) => (
+                      {![...bundledFonts, ...systemFonts].includes(selection.fontFamily) && (
+                        <option>{selection.fontFamily}</option>
+                      )}
+                      {[...bundledFonts, ...systemFonts].sort().map((font) => (
                         <option key={font}>{font}</option>
                       ))}
                     </select>
@@ -2242,6 +2255,17 @@ function App() {
                     }
                   />
                 </div>
+                {selection && (
+                  <LayerSettings
+                    objects={(selection instanceof ActiveSelection ? selection.getObjects() : [selection]) as DesignObject[]}
+                    onReplaceImage={(file) => void replaceImage(file)}
+                    onChange={(change, key) => {
+                      const items = (canvas.current?.getActiveObjects() ?? []) as DesignObject[];
+                      items.forEach(change);
+                      commit(`${key}:${items.map((item) => item.id).join()}`);
+                    }}
+                  />
+                )}
                 <div className="properties-section export-section">
                   <div className="section-heading">
                     <h2>Export</h2>
@@ -2260,7 +2284,7 @@ function App() {
                     <select
                       aria-label="Export format"
                       value={format}
-                      onChange={(e) => setFormat(e.target.value)}
+                      onChange={(e) => setFormat(e.target.value as ExportFormat)}
                     >
                       <option>PNG</option>
                       <option>SVG</option>
@@ -2297,11 +2321,7 @@ function App() {
         accept="image/*"
         onChange={(e) => {
           const file = e.target.files?.[0];
-          if (file) {
-            const reader = new FileReader();
-            reader.onload = () => void addImage(reader.result as string);
-            reader.readAsDataURL(file);
-          }
+          if (file) void addImage(file);
           e.target.value = "";
         }}
       />
@@ -2331,7 +2351,7 @@ function App() {
       {modal && (
         <div className="modal-backdrop" onClick={() => setModal(null)}>
           <div
-            className={`modal ${modal === "shortcuts" ? "shortcuts-modal" : modal === "preview" ? "preview-modal" : ""}`}
+            className={`modal ${modal === "shortcuts" ? "shortcuts-modal" : modal === "preview" ? "preview-modal" : modal === "brand" ? "brand-modal" : ""}`}
             role="dialog"
             aria-modal="true"
             aria-label={
@@ -2341,7 +2361,13 @@ function App() {
                   ? "Your projects"
                   : modal === "preview"
                     ? "Design preview"
-                    : "Keyboard shortcuts"
+                    : modal === "resize"
+                      ? "Resize and copy"
+                      : modal === "brand"
+                        ? "Apply brand kit"
+                        : modal === "fonts"
+                          ? "Missing fonts"
+                          : "Keyboard shortcuts"
             }
             onClick={(e) => e.stopPropagation()}
           >
@@ -2352,7 +2378,31 @@ function App() {
             >
               <X size={20} />
             </button>
-            {modal === "preview" ? (
+            {modal === "resize" ? (
+              <ResizeDialog page={activePage} pageCount={project.pages.length} onDone={addResized} />
+            ) : modal === "brand" && brandTarget ? (
+              <BrandDialog kit={brandTarget.kit} pages={project.pages} activeId={project.activeId}
+                selectedIds={brandTarget.selectedIds}
+                onApply={(pages, kept) => {
+                  keepFonts(kept);
+                  replacePages(pages);
+                  setModal(null);
+                  notify(`${brandTarget.kit.name} applied. Undo brings back the previous look.`);
+                }} />
+            ) : modal === "fonts" ? (
+              <FontDialog fonts={lostFonts} onApply={(choices) => {
+                keepFonts(lostFonts.filter((font) => !choices[font]));
+                setModal(null);
+                void tryCommand(async () => {
+                  const changed = replaceFonts(project.pages, choices).filter((page, i) => page !== project.pages[i]);
+                  if (!changed.length) return;
+                  const pages: Page[] = [];
+                  for (const page of changed) pages.push({ ...page, json: await canonical(page) });
+                  replacePages(pages);
+                  notify("Fonts replaced");
+                });
+              }} />
+            ) : modal === "preview" ? (
               <img
                 className="design-preview-image"
                 src={previewUrl}
@@ -2366,9 +2416,9 @@ function App() {
                 <h2>Ready to go out into the world.</h2>
                 <p>Export your design, just the way you made it.</p>
                 <div className="export-preview">
-                  {activePage.thumbnail && (
+                  {thumbnails[activePage.id] && (
                     <img
-                      src={activePage.thumbnail}
+                      src={thumbnails[activePage.id].url}
                       alt="Preview of the design to export"
                     />
                   )}
@@ -2384,7 +2434,7 @@ function App() {
                   File format
                   <select
                     value={format}
-                    onChange={(e) => setFormat(e.target.value)}
+                    onChange={(e) => setFormat(e.target.value as ExportFormat)}
                   >
                     <option value="PNG">PNG — High-quality image</option>
                     <option value="SVG">SVG — Scalable vector</option>
@@ -2457,9 +2507,9 @@ function App() {
                   Your current project is saved automatically in this browser.
                 </p>
                 <button className="project-card" onClick={() => setModal(null)}>
-                  {activePage.thumbnail && (
+                  {thumbnails[activePage.id] && (
                     <img
-                      src={activePage.thumbnail}
+                      src={thumbnails[activePage.id].url}
                       alt="Current project thumbnail"
                     />
                   )}
@@ -2476,7 +2526,7 @@ function App() {
                   className="primary-button modal-primary"
                   onClick={() => {
                     setModal(null);
-                    newPage();
+                    void newPage();
                   }}
                 >
                   <FilePlus2 size={16} />
@@ -2487,7 +2537,7 @@ function App() {
                     <FolderOpen size={16} />
                     Open a project
                   </button>
-                  <button onClick={downloadProject}>
+                  <button onClick={() => void downloadProject()}>
                     <Download size={16} />
                     Save a project file
                   </button>

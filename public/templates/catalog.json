@@ -1,0 +1,1261 @@
+{
+ "version": 1,
+ "templates": [
+  {
+   "id": "post-grow",
+   "name": "Room to grow",
+   "category": "Posts",
+   "tags": [
+    "plants",
+    "quote",
+    "calm",
+    "photo",
+    "nature"
+   ],
+   "width": 1080,
+   "height": 1350,
+   "type": "artboard",
+   "media": [
+    {
+     "id": "958ff148e6c4b469d3a28bd09a92b042900154e6c083c373ddaa8d24f991ae96",
+     "file": "images/botanical.jpg",
+     "credit": "Botanical plant photograph from Unsplash (photo-1501004318641-b39e6451bec6)"
+    },
+    {
+     "id": "de8bd0eb9606c4d7d1a1ba430df8562f40e1368e6c1d34108c1893080711ab9d",
+     "file": "templates/media/logo-light.svg",
+     "credit": "Original artwork by FrameLab"
+    }
+   ],
+   "preview": "templates/previews/post-grow.webp",
+   "data": "templates/layouts/post-grow.json"
+  },
+  {
+   "id": "post-quote",
+   "name": "Big quote",
+   "category": "Posts",
+   "tags": [
+    "quote",
+    "testimonial",
+    "words",
+    "minimal"
+   ],
+   "width": 1080,
+   "height": 1080,
+   "type": "artboard",
+   "media": [
+    {
+     "id": "395e1f0cd7a8a4f04665d35cf38ac0a32362f1e055ec72057c1a613c3dff4ff9",
+     "file": "templates/media/logo-dark.svg",
+     "credit": "Original artwork by FrameLab"
+    }
+   ],
+   "preview": "templates/previews/post-quote.webp",
+   "data": "templates/layouts/post-quote.json"
+  },
+  {
+   "id": "post-sale",
+   "name": "Weekend sale",
+   "category": "Posts",
+   "tags": [
+    "sale",
+    "shop",
+    "discount",
+    "offer",
+    "retail"
+   ],
+   "width": 1080,
+   "height": 1080,
+   "type": "artboard",
+   "media": [],
+   "preview": "templates/previews/post-sale.webp",
+   "data": "templates/layouts/post-sale.json"
+  },
+  {
+   "id": "post-launch",
+   "name": "Product launch",
+   "category": "Posts",
+   "tags": [
+    "launch",
+    "product",
+    "new",
+    "announcement",
+    "tech"
+   ],
+   "width": 1080,
+   "height": 1350,
+   "type": "artboard",
+   "media": [
+    {
+     "id": "6d81e96a8cbf8643564a69de91aae3db0c52fd501a50b38d07291ca04752a2da",
+     "file": "templates/media/ribbons.jpg",
+     "credit": "Original artwork by FrameLab"
+    },
+    {
+     "id": "395e1f0cd7a8a4f04665d35cf38ac0a32362f1e055ec72057c1a613c3dff4ff9",
+     "file": "templates/media/logo-dark.svg",
+     "credit": "Original artwork by FrameLab"
+    }
+   ],
+   "preview": "templates/previews/post-launch.webp",
+   "data": "templates/layouts/post-launch.json"
+  },
+  {
+   "id": "post-recipe",
+   "name": "Recipe card",
+   "category": "Posts",
+   "tags": [
+    "food",
+    "recipe",
+    "citrus",
+    "kitchen",
+    "summer"
+   ],
+   "width": 1080,
+   "height": 1350,
+   "type": "artboard",
+   "media": [
+    {
+     "id": "1ea7ba12eff101f2bfec495375597fad12f3a303e33c862612dc3222a64698b3",
+     "file": "templates/media/citrus.jpg",
+     "credit": "Original artwork by FrameLab"
+    }
+   ],
+   "preview": "templates/previews/post-recipe.webp",
+   "data": "templates/layouts/post-recipe.json"
+  },
+  {
+   "id": "post-hiring",
+   "name": "We are hiring",
+   "category": "Posts",
+   "tags": [
+    "jobs",
+    "hiring",
+    "team",
+    "career",
+    "work"
+   ],
+   "width": 1080,
+   "height": 1080,
+   "type": "artboard",
+   "media": [
+    {
+     "id": "962879ad0125906e430be597702c535067b62df44513d261f579ff40727936d1",
+     "file": "templates/media/portrait-amber.jpg",
+     "credit": "Original artwork by FrameLab"
+    }
+   ],
+   "preview": "templates/previews/post-hiring.webp",
+   "data": "templates/layouts/post-hiring.json"
+  },
+  {
+   "id": "post-tips",
+   "name": "Three quick tips",
+   "category": "Posts",
+   "tags": [
+    "tips",
+    "list",
+    "how to",
+    "education",
+    "steps"
+   ],
+   "width": 1080,
+   "height": 1350,
+   "type": "artboard",
+   "media": [],
+   "preview": "templates/previews/post-tips.webp",
+   "data": "templates/layouts/post-tips.json"
+  },
+  {
+   "id": "post-event",
+   "name": "Night market",
+   "category": "Posts",
+   "tags": [
+    "event",
+    "market",
+    "city",
+    "night",
+    "community"
+   ],
+   "width": 1080,
+   "height": 1350,
+   "type": "artboard",
+   "media": [
+    {
+     "id": "0139e2bf4dfeb74a581a1c84e3b19cd2c6fe87645c3b35f26daa562e50aa5e9a",
+     "file": "templates/media/skyline.jpg",
+     "credit": "Original artwork by FrameLab"
+    }
+   ],
+   "preview": "templates/previews/post-event.webp",
+   "data": "templates/layouts/post-event.json"
+  },
+  {
+   "id": "post-review",
+   "name": "Customer review",
+   "category": "Posts",
+   "tags": [
+    "review",
+    "testimonial",
+    "customer",
+    "stars"
+   ],
+   "width": 1080,
+   "height": 1080,
+   "type": "artboard",
+   "media": [
+    {
+     "id": "4754a44b48626a64e5f639d5a3346b04b38246a934023ad3db50a1b685277074",
+     "file": "templates/media/portrait-sage.jpg",
+     "credit": "Original artwork by FrameLab"
+    }
+   ],
+   "preview": "templates/previews/post-review.webp",
+   "data": "templates/layouts/post-review.json"
+  },
+  {
+   "id": "post-count",
+   "name": "By the numbers",
+   "category": "Posts",
+   "tags": [
+    "statistics",
+    "numbers",
+    "report",
+    "impact",
+    "data"
+   ],
+   "width": 1080,
+   "height": 1080,
+   "type": "artboard",
+   "media": [
+    {
+     "id": "de8bd0eb9606c4d7d1a1ba430df8562f40e1368e6c1d34108c1893080711ab9d",
+     "file": "templates/media/logo-light.svg",
+     "credit": "Original artwork by FrameLab"
+    }
+   ],
+   "preview": "templates/previews/post-count.webp",
+   "data": "templates/layouts/post-count.json"
+  },
+  {
+   "id": "story-golden-hour",
+   "name": "Golden hour",
+   "category": "Stories",
+   "tags": [
+    "travel",
+    "sunset",
+    "photo",
+    "quote"
+   ],
+   "width": 1080,
+   "height": 1920,
+   "type": "artboard",
+   "media": [
+    {
+     "id": "dd6d5868329afce7130c7b049e23a8533e9fa435406f86ab3d826488a5d445ec",
+     "file": "templates/media/dunes.jpg",
+     "credit": "Original artwork by FrameLab"
+    }
+   ],
+   "preview": "templates/previews/story-golden-hour.webp",
+   "data": "templates/layouts/story-golden-hour.json"
+  },
+  {
+   "id": "story-drop",
+   "name": "New drop",
+   "category": "Stories",
+   "tags": [
+    "fashion",
+    "launch",
+    "shop",
+    "new",
+    "bold"
+   ],
+   "width": 1080,
+   "height": 1920,
+   "type": "artboard",
+   "media": [
+    {
+     "id": "c6fc1f39ef4927b242d6ccf3b04e75923303c966bb1ded84ed9e0601ace45cec",
+     "file": "templates/media/aurora.jpg",
+     "credit": "Original artwork by FrameLab"
+    }
+   ],
+   "preview": "templates/previews/story-drop.webp",
+   "data": "templates/layouts/story-drop.json"
+  },
+  {
+   "id": "story-workshop",
+   "name": "Pottery workshop",
+   "category": "Stories",
+   "tags": [
+    "class",
+    "workshop",
+    "craft",
+    "event"
+   ],
+   "width": 1080,
+   "height": 1920,
+   "type": "artboard",
+   "media": [
+    {
+     "id": "cabad576ff2dc27e50c9b371f6b6131c7c53cfaf60881e9041e02fe636ae4963",
+     "file": "templates/media/still-life.jpg",
+     "credit": "Original artwork by FrameLab"
+    }
+   ],
+   "preview": "templates/previews/story-workshop.webp",
+   "data": "templates/layouts/story-workshop.json"
+  },
+  {
+   "id": "story-poll",
+   "name": "This or that",
+   "category": "Stories",
+   "tags": [
+    "poll",
+    "question",
+    "interactive",
+    "fun"
+   ],
+   "width": 1080,
+   "height": 1920,
+   "type": "artboard",
+   "media": [],
+   "preview": "templates/previews/story-poll.webp",
+   "data": "templates/layouts/story-poll.json"
+  },
+  {
+   "id": "story-menu",
+   "name": "Today at the cafe",
+   "category": "Stories",
+   "tags": [
+    "menu",
+    "cafe",
+    "food",
+    "restaurant"
+   ],
+   "width": 1080,
+   "height": 1920,
+   "type": "artboard",
+   "media": [
+    {
+     "id": "de8bd0eb9606c4d7d1a1ba430df8562f40e1368e6c1d34108c1893080711ab9d",
+     "file": "templates/media/logo-light.svg",
+     "credit": "Original artwork by FrameLab"
+    }
+   ],
+   "preview": "templates/previews/story-menu.webp",
+   "data": "templates/layouts/story-menu.json"
+  },
+  {
+   "id": "story-sale",
+   "name": "Flash sale",
+   "category": "Stories",
+   "tags": [
+    "sale",
+    "discount",
+    "shop",
+    "offer",
+    "bold"
+   ],
+   "width": 1080,
+   "height": 1920,
+   "type": "artboard",
+   "media": [],
+   "preview": "templates/previews/story-sale.webp",
+   "data": "templates/layouts/story-sale.json"
+  },
+  {
+   "id": "story-interview",
+   "name": "Meet the maker",
+   "category": "Stories",
+   "tags": [
+    "interview",
+    "people",
+    "portrait",
+    "team"
+   ],
+   "width": 1080,
+   "height": 1920,
+   "type": "artboard",
+   "media": [
+    {
+     "id": "962879ad0125906e430be597702c535067b62df44513d261f579ff40727936d1",
+     "file": "templates/media/portrait-amber.jpg",
+     "credit": "Original artwork by FrameLab"
+    }
+   ],
+   "preview": "templates/previews/story-interview.webp",
+   "data": "templates/layouts/story-interview.json"
+  },
+  {
+   "id": "story-countdown",
+   "name": "Days to go",
+   "category": "Stories",
+   "tags": [
+    "countdown",
+    "event",
+    "launch",
+    "date"
+   ],
+   "width": 1080,
+   "height": 1920,
+   "type": "artboard",
+   "media": [],
+   "preview": "templates/previews/story-countdown.webp",
+   "data": "templates/layouts/story-countdown.json"
+  },
+  {
+   "id": "story-selfcare",
+   "name": "Sunday reset",
+   "category": "Stories",
+   "tags": [
+    "wellness",
+    "list",
+    "checklist",
+    "calm"
+   ],
+   "width": 1080,
+   "height": 1920,
+   "type": "artboard",
+   "media": [],
+   "preview": "templates/previews/story-selfcare.webp",
+   "data": "templates/layouts/story-selfcare.json"
+  },
+  {
+   "id": "story-travel",
+   "name": "Trail notes",
+   "category": "Stories",
+   "tags": [
+    "travel",
+    "mountains",
+    "hiking",
+    "outdoors",
+    "guide"
+   ],
+   "width": 1080,
+   "height": 1920,
+   "type": "artboard",
+   "media": [
+    {
+     "id": "0f4759f740cca84635c080da4921ac57c6e1fadbcd7ada8d56f08cc456877cb1",
+     "file": "templates/media/mountains.jpg",
+     "credit": "Original artwork by FrameLab"
+    }
+   ],
+   "preview": "templates/previews/story-travel.webp",
+   "data": "templates/layouts/story-travel.json"
+  },
+  {
+   "id": "poster-jazz",
+   "name": "Late jazz",
+   "category": "Posters",
+   "tags": [
+    "music",
+    "concert",
+    "jazz",
+    "event",
+    "gig"
+   ],
+   "width": 1200,
+   "height": 1600,
+   "type": "artboard",
+   "media": [],
+   "preview": "templates/previews/poster-jazz.webp",
+   "data": "templates/layouts/poster-jazz.json"
+  },
+  {
+   "id": "poster-exhibition",
+   "name": "Cut and paste",
+   "category": "Posters",
+   "tags": [
+    "art",
+    "exhibition",
+    "gallery",
+    "museum"
+   ],
+   "width": 1200,
+   "height": 1600,
+   "type": "artboard",
+   "media": [
+    {
+     "id": "b08987e334d75572dd1e6210aed839d25df8987020b64202556eeeb6812dbe7d",
+     "file": "templates/media/cutouts.jpg",
+     "credit": "Original artwork by FrameLab"
+    }
+   ],
+   "preview": "templates/previews/poster-exhibition.webp",
+   "data": "templates/layouts/poster-exhibition.json"
+  },
+  {
+   "id": "poster-film",
+   "name": "Film club",
+   "category": "Posters",
+   "tags": [
+    "film",
+    "cinema",
+    "movie",
+    "club",
+    "screening"
+   ],
+   "width": 1200,
+   "height": 1600,
+   "type": "artboard",
+   "media": [
+    {
+     "id": "0e7b0e80c0ac3cf2f7930984e6f1207ed67f8b200ea336656760e69d37385ef5",
+     "file": "templates/media/coast.jpg",
+     "credit": "Original artwork by FrameLab"
+    }
+   ],
+   "preview": "templates/previews/poster-film.webp",
+   "data": "templates/layouts/poster-film.json"
+  },
+  {
+   "id": "poster-market",
+   "name": "Farmers market",
+   "category": "Posters",
+   "tags": [
+    "market",
+    "food",
+    "local",
+    "community",
+    "fruit"
+   ],
+   "width": 1200,
+   "height": 1600,
+   "type": "artboard",
+   "media": [
+    {
+     "id": "1ea7ba12eff101f2bfec495375597fad12f3a303e33c862612dc3222a64698b3",
+     "file": "templates/media/citrus.jpg",
+     "credit": "Original artwork by FrameLab"
+    }
+   ],
+   "preview": "templates/previews/poster-market.webp",
+   "data": "templates/layouts/poster-market.json"
+  },
+  {
+   "id": "poster-type",
+   "name": "Swiss grid",
+   "category": "Posters",
+   "tags": [
+    "typography",
+    "conference",
+    "design",
+    "minimal",
+    "bold"
+   ],
+   "width": 1200,
+   "height": 1600,
+   "type": "artboard",
+   "media": [
+    {
+     "id": "de8bd0eb9606c4d7d1a1ba430df8562f40e1368e6c1d34108c1893080711ab9d",
+     "file": "templates/media/logo-light.svg",
+     "credit": "Original artwork by FrameLab"
+    }
+   ],
+   "preview": "templates/previews/poster-type.webp",
+   "data": "templates/layouts/poster-type.json"
+  },
+  {
+   "id": "poster-run",
+   "name": "City run",
+   "category": "Posters",
+   "tags": [
+    "sport",
+    "running",
+    "race",
+    "fitness",
+    "charity"
+   ],
+   "width": 1200,
+   "height": 1600,
+   "type": "artboard",
+   "media": [],
+   "preview": "templates/previews/poster-run.webp",
+   "data": "templates/layouts/poster-run.json"
+  },
+  {
+   "id": "poster-garden",
+   "name": "Plant swap",
+   "category": "Posters",
+   "tags": [
+    "plants",
+    "garden",
+    "community",
+    "swap",
+    "nature"
+   ],
+   "width": 1200,
+   "height": 1600,
+   "type": "artboard",
+   "media": [
+    {
+     "id": "958ff148e6c4b469d3a28bd09a92b042900154e6c083c373ddaa8d24f991ae96",
+     "file": "images/botanical.jpg",
+     "credit": "Botanical plant photograph from Unsplash (photo-1501004318641-b39e6451bec6)"
+    }
+   ],
+   "preview": "templates/previews/poster-garden.webp",
+   "data": "templates/layouts/poster-garden.json"
+  },
+  {
+   "id": "poster-lecture",
+   "name": "Public lecture",
+   "category": "Posters",
+   "tags": [
+    "talk",
+    "lecture",
+    "education",
+    "university",
+    "speaker"
+   ],
+   "width": 1200,
+   "height": 1600,
+   "type": "artboard",
+   "media": [
+    {
+     "id": "4754a44b48626a64e5f639d5a3346b04b38246a934023ad3db50a1b685277074",
+     "file": "templates/media/portrait-sage.jpg",
+     "credit": "Original artwork by FrameLab"
+    }
+   ],
+   "preview": "templates/previews/poster-lecture.webp",
+   "data": "templates/layouts/poster-lecture.json"
+  },
+  {
+   "id": "poster-bakery",
+   "name": "Fresh bread",
+   "category": "Posters",
+   "tags": [
+    "bakery",
+    "food",
+    "shop",
+    "opening",
+    "bread"
+   ],
+   "width": 1200,
+   "height": 1600,
+   "type": "artboard",
+   "media": [],
+   "preview": "templates/previews/poster-bakery.webp",
+   "data": "templates/layouts/poster-bakery.json"
+  },
+  {
+   "id": "poster-dance",
+   "name": "Dance all night",
+   "category": "Posters",
+   "tags": [
+    "party",
+    "dance",
+    "club",
+    "night",
+    "music"
+   ],
+   "width": 1200,
+   "height": 1600,
+   "type": "artboard",
+   "media": [],
+   "preview": "templates/previews/poster-dance.webp",
+   "data": "templates/layouts/poster-dance.json"
+  },
+  {
+   "id": "invite-garden-wedding",
+   "name": "Garden wedding",
+   "category": "Invitations",
+   "tags": [
+    "wedding",
+    "floral",
+    "elegant",
+    "save the date"
+   ],
+   "width": 1000,
+   "height": 1400,
+   "type": "artboard",
+   "media": [],
+   "preview": "templates/previews/invite-garden-wedding.webp",
+   "data": "templates/layouts/invite-garden-wedding.json"
+  },
+  {
+   "id": "invite-birthday",
+   "name": "Bright birthday",
+   "category": "Invitations",
+   "tags": [
+    "birthday",
+    "party",
+    "fun",
+    "kids",
+    "confetti"
+   ],
+   "width": 1000,
+   "height": 1400,
+   "type": "artboard",
+   "media": [],
+   "preview": "templates/previews/invite-birthday.webp",
+   "data": "templates/layouts/invite-birthday.json"
+  },
+  {
+   "id": "invite-dinner",
+   "name": "Supper club",
+   "category": "Invitations",
+   "tags": [
+    "dinner",
+    "food",
+    "supper",
+    "friends",
+    "dark"
+   ],
+   "width": 1000,
+   "height": 1400,
+   "type": "artboard",
+   "media": [],
+   "preview": "templates/previews/invite-dinner.webp",
+   "data": "templates/layouts/invite-dinner.json"
+  },
+  {
+   "id": "invite-baby",
+   "name": "Little one",
+   "category": "Invitations",
+   "tags": [
+    "baby shower",
+    "baby",
+    "soft",
+    "family"
+   ],
+   "width": 1000,
+   "height": 1400,
+   "type": "artboard",
+   "media": [],
+   "preview": "templates/previews/invite-baby.webp",
+   "data": "templates/layouts/invite-baby.json"
+  },
+  {
+   "id": "invite-gala",
+   "name": "Winter gala",
+   "category": "Invitations",
+   "tags": [
+    "gala",
+    "formal",
+    "charity",
+    "winter",
+    "evening"
+   ],
+   "width": 1000,
+   "height": 1400,
+   "type": "artboard",
+   "media": [],
+   "preview": "templates/previews/invite-gala.webp",
+   "data": "templates/layouts/invite-gala.json"
+  },
+  {
+   "id": "invite-housewarming",
+   "name": "Housewarming",
+   "category": "Invitations",
+   "tags": [
+    "house",
+    "home",
+    "party",
+    "moving",
+    "friends"
+   ],
+   "width": 1000,
+   "height": 1400,
+   "type": "artboard",
+   "media": [],
+   "preview": "templates/previews/invite-housewarming.webp",
+   "data": "templates/layouts/invite-housewarming.json"
+  },
+  {
+   "id": "invite-minimal",
+   "name": "Quiet ceremony",
+   "category": "Invitations",
+   "tags": [
+    "wedding",
+    "minimal",
+    "modern",
+    "elegant"
+   ],
+   "width": 1000,
+   "height": 1400,
+   "type": "artboard",
+   "media": [],
+   "preview": "templates/previews/invite-minimal.webp",
+   "data": "templates/layouts/invite-minimal.json"
+  },
+  {
+   "id": "invite-graduation",
+   "name": "She did it",
+   "category": "Invitations",
+   "tags": [
+    "graduation",
+    "school",
+    "celebration",
+    "party"
+   ],
+   "width": 1000,
+   "height": 1400,
+   "type": "artboard",
+   "media": [],
+   "preview": "templates/previews/invite-graduation.webp",
+   "data": "templates/layouts/invite-graduation.json"
+  },
+  {
+   "id": "invite-anniversary",
+   "name": "Fifty years",
+   "category": "Invitations",
+   "tags": [
+    "anniversary",
+    "family",
+    "celebration",
+    "gold"
+   ],
+   "width": 1000,
+   "height": 1400,
+   "type": "artboard",
+   "media": [
+    {
+     "id": "cabad576ff2dc27e50c9b371f6b6131c7c53cfaf60881e9041e02fe636ae4963",
+     "file": "templates/media/still-life.jpg",
+     "credit": "Original artwork by FrameLab"
+    }
+   ],
+   "preview": "templates/previews/invite-anniversary.webp",
+   "data": "templates/layouts/invite-anniversary.json"
+  },
+  {
+   "id": "invite-opening",
+   "name": "Opening night",
+   "category": "Invitations",
+   "tags": [
+    "opening",
+    "gallery",
+    "art",
+    "launch",
+    "reception"
+   ],
+   "width": 1000,
+   "height": 1400,
+   "type": "artboard",
+   "media": [
+    {
+     "id": "b08987e334d75572dd1e6210aed839d25df8987020b64202556eeeb6812dbe7d",
+     "file": "templates/media/cutouts.jpg",
+     "credit": "Original artwork by FrameLab"
+    },
+    {
+     "id": "395e1f0cd7a8a4f04665d35cf38ac0a32362f1e055ec72057c1a613c3dff4ff9",
+     "file": "templates/media/logo-dark.svg",
+     "credit": "Original artwork by FrameLab"
+    }
+   ],
+   "preview": "templates/previews/invite-opening.webp",
+   "data": "templates/layouts/invite-opening.json"
+  },
+  {
+   "id": "card-studio",
+   "name": "Studio split",
+   "category": "Business cards",
+   "tags": [
+    "professional",
+    "creative",
+    "logo",
+    "modern"
+   ],
+   "width": 1050,
+   "height": 600,
+   "type": "artboard",
+   "media": [
+    {
+     "id": "de8bd0eb9606c4d7d1a1ba430df8562f40e1368e6c1d34108c1893080711ab9d",
+     "file": "templates/media/logo-light.svg",
+     "credit": "Original artwork by FrameLab"
+    }
+   ],
+   "preview": "templates/previews/card-studio.webp",
+   "data": "templates/layouts/card-studio.json"
+  },
+  {
+   "id": "card-type",
+   "name": "Bold name",
+   "category": "Business cards",
+   "tags": [
+    "typography",
+    "minimal",
+    "black",
+    "creative"
+   ],
+   "width": 1050,
+   "height": 600,
+   "type": "artboard",
+   "media": [],
+   "preview": "templates/previews/card-type.webp",
+   "data": "templates/layouts/card-type.json"
+  },
+  {
+   "id": "card-arch",
+   "name": "Sunlit arches",
+   "category": "Business cards",
+   "tags": [
+    "warm",
+    "boutique",
+    "interior",
+    "shapes"
+   ],
+   "width": 1050,
+   "height": 600,
+   "type": "artboard",
+   "media": [],
+   "preview": "templates/previews/card-arch.webp",
+   "data": "templates/layouts/card-arch.json"
+  },
+  {
+   "id": "card-tech",
+   "name": "Signal",
+   "category": "Business cards",
+   "tags": [
+    "tech",
+    "startup",
+    "software",
+    "modern"
+   ],
+   "width": 1050,
+   "height": 600,
+   "type": "artboard",
+   "media": [
+    {
+     "id": "6d81e96a8cbf8643564a69de91aae3db0c52fd501a50b38d07291ca04752a2da",
+     "file": "templates/media/ribbons.jpg",
+     "credit": "Original artwork by FrameLab"
+    },
+    {
+     "id": "395e1f0cd7a8a4f04665d35cf38ac0a32362f1e055ec72057c1a613c3dff4ff9",
+     "file": "templates/media/logo-dark.svg",
+     "credit": "Original artwork by FrameLab"
+    }
+   ],
+   "preview": "templates/previews/card-tech.webp",
+   "data": "templates/layouts/card-tech.json"
+  },
+  {
+   "id": "card-photo",
+   "name": "Full picture",
+   "category": "Business cards",
+   "tags": [
+    "photo",
+    "travel",
+    "guide",
+    "outdoors"
+   ],
+   "width": 1050,
+   "height": 600,
+   "type": "artboard",
+   "media": [
+    {
+     "id": "0f4759f740cca84635c080da4921ac57c6e1fadbcd7ada8d56f08cc456877cb1",
+     "file": "templates/media/mountains.jpg",
+     "credit": "Original artwork by FrameLab"
+    }
+   ],
+   "preview": "templates/previews/card-photo.webp",
+   "data": "templates/layouts/card-photo.json"
+  },
+  {
+   "id": "card-bakery",
+   "name": "Corner bakery",
+   "category": "Business cards",
+   "tags": [
+    "food",
+    "bakery",
+    "cafe",
+    "friendly"
+   ],
+   "width": 1050,
+   "height": 600,
+   "type": "artboard",
+   "media": [],
+   "preview": "templates/previews/card-bakery.webp",
+   "data": "templates/layouts/card-bakery.json"
+  },
+  {
+   "id": "card-therapy",
+   "name": "Soft focus",
+   "category": "Business cards",
+   "tags": [
+    "wellness",
+    "therapy",
+    "calm",
+    "health"
+   ],
+   "width": 1050,
+   "height": 600,
+   "type": "artboard",
+   "media": [],
+   "preview": "templates/previews/card-therapy.webp",
+   "data": "templates/layouts/card-therapy.json"
+  },
+  {
+   "id": "card-architect",
+   "name": "Plan view",
+   "category": "Business cards",
+   "tags": [
+    "architect",
+    "minimal",
+    "professional",
+    "lines"
+   ],
+   "width": 1050,
+   "height": 600,
+   "type": "artboard",
+   "media": [],
+   "preview": "templates/previews/card-architect.webp",
+   "data": "templates/layouts/card-architect.json"
+  },
+  {
+   "id": "card-florist",
+   "name": "Stem and vine",
+   "category": "Business cards",
+   "tags": [
+    "florist",
+    "flowers",
+    "plants",
+    "elegant"
+   ],
+   "width": 1050,
+   "height": 600,
+   "type": "artboard",
+   "media": [
+    {
+     "id": "958ff148e6c4b469d3a28bd09a92b042900154e6c083c373ddaa8d24f991ae96",
+     "file": "images/botanical.jpg",
+     "credit": "Botanical plant photograph from Unsplash (photo-1501004318641-b39e6451bec6)"
+    }
+   ],
+   "preview": "templates/previews/card-florist.webp",
+   "data": "templates/layouts/card-florist.json"
+  },
+  {
+   "id": "card-coach",
+   "name": "Forward",
+   "category": "Business cards",
+   "tags": [
+    "coach",
+    "fitness",
+    "sport",
+    "energy",
+    "bold"
+   ],
+   "width": 1050,
+   "height": 600,
+   "type": "artboard",
+   "media": [],
+   "preview": "templates/previews/card-coach.webp",
+   "data": "templates/layouts/card-coach.json"
+  },
+  {
+   "id": "slide-title",
+   "name": "Opening title",
+   "category": "Slides",
+   "tags": [
+    "title",
+    "cover",
+    "presentation",
+    "pitch"
+   ],
+   "width": 1920,
+   "height": 1080,
+   "type": "slide",
+   "media": [
+    {
+     "id": "6d81e96a8cbf8643564a69de91aae3db0c52fd501a50b38d07291ca04752a2da",
+     "file": "templates/media/ribbons.jpg",
+     "credit": "Original artwork by FrameLab"
+    },
+    {
+     "id": "de8bd0eb9606c4d7d1a1ba430df8562f40e1368e6c1d34108c1893080711ab9d",
+     "file": "templates/media/logo-light.svg",
+     "credit": "Original artwork by FrameLab"
+    }
+   ],
+   "preview": "templates/previews/slide-title.webp",
+   "data": "templates/layouts/slide-title.json"
+  },
+  {
+   "id": "slide-agenda",
+   "name": "Agenda",
+   "category": "Slides",
+   "tags": [
+    "agenda",
+    "list",
+    "meeting",
+    "contents"
+   ],
+   "width": 1920,
+   "height": 1080,
+   "type": "slide",
+   "media": [],
+   "preview": "templates/previews/slide-agenda.webp",
+   "data": "templates/layouts/slide-agenda.json"
+  },
+  {
+   "id": "slide-section",
+   "name": "Section break",
+   "category": "Slides",
+   "tags": [
+    "section",
+    "divider",
+    "chapter",
+    "bold"
+   ],
+   "width": 1920,
+   "height": 1080,
+   "type": "slide",
+   "media": [],
+   "preview": "templates/previews/slide-section.webp",
+   "data": "templates/layouts/slide-section.json"
+  },
+  {
+   "id": "slide-photo-text",
+   "name": "Picture and story",
+   "category": "Slides",
+   "tags": [
+    "photo",
+    "content",
+    "story",
+    "two columns"
+   ],
+   "width": 1920,
+   "height": 1080,
+   "type": "slide",
+   "media": [
+    {
+     "id": "207be65d118fbf892b246d3f01f0ce7605d8437b4fff58356004113812d9f5fb",
+     "file": "images/garden.jpg",
+     "credit": "Gardening tools photograph from Unsplash (photo-1416879595882-3373a0480b5b)"
+    }
+   ],
+   "preview": "templates/previews/slide-photo-text.webp",
+   "data": "templates/layouts/slide-photo-text.json"
+  },
+  {
+   "id": "slide-three-points",
+   "name": "Three points",
+   "category": "Slides",
+   "tags": [
+    "three",
+    "columns",
+    "features",
+    "content"
+   ],
+   "width": 1920,
+   "height": 1080,
+   "type": "slide",
+   "media": [],
+   "preview": "templates/previews/slide-three-points.webp",
+   "data": "templates/layouts/slide-three-points.json"
+  },
+  {
+   "id": "slide-big-number",
+   "name": "One big number",
+   "category": "Slides",
+   "tags": [
+    "number",
+    "data",
+    "statistics",
+    "impact"
+   ],
+   "width": 1920,
+   "height": 1080,
+   "type": "slide",
+   "media": [],
+   "preview": "templates/previews/slide-big-number.webp",
+   "data": "templates/layouts/slide-big-number.json"
+  },
+  {
+   "id": "slide-quote",
+   "name": "Pull quote",
+   "category": "Slides",
+   "tags": [
+    "quote",
+    "testimonial",
+    "words",
+    "people"
+   ],
+   "width": 1920,
+   "height": 1080,
+   "type": "slide",
+   "media": [
+    {
+     "id": "4754a44b48626a64e5f639d5a3346b04b38246a934023ad3db50a1b685277074",
+     "file": "templates/media/portrait-sage.jpg",
+     "credit": "Original artwork by FrameLab"
+    }
+   ],
+   "preview": "templates/previews/slide-quote.webp",
+   "data": "templates/layouts/slide-quote.json"
+  },
+  {
+   "id": "slide-timeline",
+   "name": "Roadmap",
+   "category": "Slides",
+   "tags": [
+    "timeline",
+    "roadmap",
+    "plan",
+    "milestones"
+   ],
+   "width": 1920,
+   "height": 1080,
+   "type": "slide",
+   "media": [],
+   "preview": "templates/previews/slide-timeline.webp",
+   "data": "templates/layouts/slide-timeline.json"
+  },
+  {
+   "id": "slide-comparison",
+   "name": "Before and after",
+   "category": "Slides",
+   "tags": [
+    "comparison",
+    "before",
+    "after",
+    "two columns"
+   ],
+   "width": 1920,
+   "height": 1080,
+   "type": "slide",
+   "media": [],
+   "preview": "templates/previews/slide-comparison.webp",
+   "data": "templates/layouts/slide-comparison.json"
+  },
+  {
+   "id": "slide-thanks",
+   "name": "Thank you",
+   "category": "Slides",
+   "tags": [
+    "closing",
+    "thanks",
+    "contact",
+    "end"
+   ],
+   "width": 1920,
+   "height": 1080,
+   "type": "slide",
+   "media": [
+    {
+     "id": "dd6d5868329afce7130c7b049e23a8533e9fa435406f86ab3d826488a5d445ec",
+     "file": "templates/media/dunes.jpg",
+     "credit": "Original artwork by FrameLab"
+    },
+    {
+     "id": "395e1f0cd7a8a4f04665d35cf38ac0a32362f1e055ec72057c1a613c3dff4ff9",
+     "file": "templates/media/logo-dark.svg",
+     "credit": "Original artwork by FrameLab"
+    }
+   ],
+   "preview": "templates/previews/slide-thanks.webp",
+   "data": "templates/layouts/slide-thanks.json"
+  }
+ ]
+}

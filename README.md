@@ -22,6 +22,10 @@ npm run preview     # Serve the production build
 ## Editor features
 
 - Edit multiple named artboards side by side on one infinite workspace. Pan, zoom, focus an artboard, or fit all artboards to the screen.
+- Start from 60 editable templates: posts, stories, posters, invitations, business cards, and slides. Search them or filter by category. Adding one is a single undo step.
+- Save brand kits with logos, five color roles, and heading and body fonts. Preview a kit on the selection, one artboard, or the whole project before applying it. Layers you styled by hand keep their look unless you include them.
+- Use **Resize and copy** to turn one design into several sizes at once. Text rewraps, pictures crop around their focal point, and anything that needs attention is listed for review.
+- Replace a picture while keeping its frame. Set its focal point, and choose how a layer is anchored when resized.
 - Add eight shapes, text, botanical photos, and uploaded images. Drag shapes, text, photos, icons, or image files to an exact position on any artboard, including after panning and zooming.
 - Browse 40 editable Lucide vector icons, search by name or keyword, filter by category, and insert by clicking or dragging. Resize, rotate, and recolor inserted icons.
 - Select, move, resize, and rotate objects using Fabric's interactive controls. Double-click text to edit it.
@@ -59,25 +63,41 @@ npm run preview     # Serve the production build
 
 ## Browser verification
 
-With the dev server running:
+These checks run the production build in a clean headless browser, so build first:
 
 ```sh
-npm run test:browser
-npm run test:geometry
+npm run build
+npm test                  # Geometry, saved files, brand kits, and template checks
+npm run test:browser      # Editing, phones, touch, themes, and exports
+npm run test:acceptance   # Old projects, recovery, templates, brand kits, and resizing
 ```
 
-The smoke test launches an isolated headless Chromium profile and checks 16 responsive viewport sizes, touch gestures, panel focus, reduced motion, editing, undo/redo, grouping, artboard persistence, preview, project import/export, and actual PNG/SVG/PDF downloads. Both themes are checked at five sizes from 320px to 1440px, including their controls and drawers. Theme checks cover system preferences, persistence across reloads, unavailable storage, and preservation of artwork colors. It uses installed Chrome or Edge; set `CHROME_PATH` for another Chromium executable and `TEST_URL` for another local server. Test results and screenshots go in the ignored `.taste-skill` directory.
+Run part of the acceptance suite by naming sections, for example `node scripts/acceptance.mjs brand resize`.
+
+The smoke test launches an isolated headless Chromium profile and checks 16 responsive viewport sizes, touch gestures, panel focus, reduced motion, editing, undo/redo, grouping, artboard persistence, preview, project import/export, and actual PNG/SVG/PDF downloads. Both themes are checked at five sizes from 320px to 1440px, including their controls and drawers. Theme checks cover system preferences, persistence across reloads, unavailable storage, and preservation of artwork colors. It uses installed Chrome or Edge; set `CHROME_PATH` for another Chromium executable and `TEST_URL` for a server that is already running.
+
+`fixtures/v1` holds projects saved by the first version and the pictures it exported. The acceptance suite compares new exports with them, which needs Georgia and Arial. `node scripts/measure.mjs dist` records load time, memory, and undo speed.
 
 ## Project structure
 
+- `src/schema.ts`: project format, validation, and the version 1 reader.
+- `src/assets.ts` and `src/files.ts`: media storage, startup, upgrades, backups, and project files.
+- `src/history.ts`, `src/commands.ts`: undo history and actions that make one undo step.
+- `src/render.ts`: offscreen drawing for exports and previews.
+- `src/templates.ts`, `src/brand.ts`, `src/resize.ts`, `src/layout.ts`: templates, brand kits, and resizing.
+- `scripts/templates/`: source of the template library. Run `npm run templates` to redraw `public/templates`.
 - `src/App.tsx`: editor layout, interaction handlers, properties panels, and dialogs.
 - `src/editor.ts`: Fabric object defaults, starter design, shape factory, embedded images, and SVG export.
 - `src/ArtboardCanvas.tsx`: persistent editable artboard surfaces within the shared workspace.
 - `src/geometry.ts`: document-coordinate snapping, equal spacing, and drop placement.
 - `src/icons.ts`: searchable Lucide catalogue and editable vector icon construction.
-- `src/store.ts`: validated project serialization, browser persistence, artboards, and bounded history.
+- `src/store.ts`: project state and browser persistence.
 - `scripts/smoke.mjs`: browser integration checks without an additional test framework.
 
-Projects are stored locally; there is no account, cloud sync, or collaboration backend. Browser storage has a size limit, so use downloadable project files for image-heavy designs. Undo history lives in memory and resets on reload. PDF export embeds a raster rendering of the active artboard; SVG preserves vector text and shapes.
+Projects are stored locally; there is no account, cloud sync, or collaboration backend. Pictures are stored once in IndexedDB, and the project refers to them. If the browser runs out of space, the editor says so and offers a download that contains everything. Brand kits belong to this browser; a project file includes the kits it uses.
 
-Demo photographs: [botanical plant](https://images.unsplash.com/photo-1501004318641-b39e6451bec6) and [gardening tools](https://images.unsplash.com/photo-1416879595882-3373a0480b5b), from Unsplash. The interface uses DM Sans, with a local system-font fallback; artwork uses system serif and sans-serif fonts.
+Projects from the first version are upgraded when opened. The original save stays until the upgraded copy has reopened completely. It is then kept as a backup, available under **Download backup** in the project menu.
+
+Undo history lives in memory and resets on reload. PDF export embeds a raster rendering of the active artboard; SVG preserves vector text and shapes.
+
+Demo photographs: [botanical plant](https://images.unsplash.com/photo-1501004318641-b39e6451bec6) and [gardening tools](https://images.unsplash.com/photo-1416879595882-3373a0480b5b), from Unsplash. The other template artwork was made for FrameLab. Ten font families are included under the SIL Open Font License and work offline. They cover Latin text; other scripts use fonts from the device. The interface uses DM Sans, with a local system-font fallback; artwork uses system serif and sans-serif fonts.

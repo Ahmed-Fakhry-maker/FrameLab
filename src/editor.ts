@@ -1,5 +1,4 @@
 import {
-  Canvas,
   Rect,
   Circle,
   Textbox,
@@ -8,10 +7,21 @@ import {
   Line,
   Path,
   Polygon,
+  Group,
 } from "fabric";
-FabricObject.customProperties = ["id", "layerName", "iconName"];
+import type { StaticCanvas } from "fabric";
+import { addAsset, assetUrl } from "./assets.ts";
+import { fontAvailable, loadFonts } from "./fonts.ts";
+import type { BrandLink, LayoutHints } from "./schema.ts";
+FabricObject.customProperties = ["id", "layerName", "iconName", "brand", "layout"];
 Object.assign(FabricObject.ownDefaults, { originX: "left", originY: "top" });
-export type DesignObject = FabricObject & { id?: string; layerName?: string; iconName?: string };
+export type DesignObject = FabricObject & {
+  id?: string;
+  layerName?: string;
+  iconName?: string;
+  brand?: BrandLink;
+  layout?: LayoutHints;
+};
 export const palette = [
   "#234b37",
   "#7d9471",
@@ -22,10 +32,16 @@ export const palette = [
   "#c77b59",
   "#272b28",
 ];
-export function named<T extends FabricObject>(object: T, name: string): T {
+/** Starting fonts for new text, with a bundled stand-in where the system font is absent. */
+export const defaultFonts = () => ({
+  heading: fontAvailable("Georgia") ? "Georgia" : "Lora",
+  body: fontAvailable("Arial") ? "Arial" : "DM Sans",
+});
+export function named<T extends FabricObject>(object: T, name: string, brand?: BrandLink): T {
   Object.assign(object, {
     id: crypto.randomUUID(),
     layerName: name,
+    ...(brand ? { brand } : {}),
     cornerColor: "#ffffff",
     cornerStrokeColor: "#43745b",
     borderColor: "#43745b",
@@ -36,22 +52,20 @@ export function named<T extends FabricObject>(object: T, name: string): T {
   });
   return object;
 }
-export async function loadDesignImage(url: string) {
-  let source = url;
-  if (!url.startsWith("data:")) {
-    const response = await fetch(url);
-    if (!response.ok) throw new Error("Image could not be loaded");
-    const blob = await response.blob();
-    source = await new Promise<string>((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(String(reader.result));
-      reader.onerror = () => reject(reader.error);
-      reader.readAsDataURL(blob);
-    });
-  }
-  return FabricImage.fromURL(source);
+/** Store the original picture once, then draw it from its stored copy. */
+export async function loadDesignImage(source: Blob | string) {
+  return FabricImage.fromURL(assetUrl(await addAsset(source)));
 }
-export function exportSVG(canvas: Canvas): string {
+/** Give an object and everything inside it a new identity after copying. */
+export function freshIds<T extends FabricObject>(object: T): T {
+  const visit = (item: FabricObject) => {
+    Object.assign(item, { id: crypto.randomUUID() });
+    if (item instanceof Group) item.getObjects().forEach(visit);
+  };
+  visit(object);
+  return object;
+}
+export function exportSVG(canvas: StaticCanvas): string {
   let svg = canvas.toSVG();
   const applyBlend = (objects: FabricObject[]) => {
     for (const object of objects) {
@@ -69,8 +83,10 @@ export function exportSVG(canvas: Canvas): string {
   applyBlend(canvas.getObjects());
   return svg;
 }
-export async function seedCanvas(canvas: Canvas) {
+export async function seedCanvas(canvas: StaticCanvas) {
   canvas.backgroundColor = "#f6f3e9";
+  const fonts = defaultFonts();
+  await loadFonts(Object.values(fonts));
   const image = await loadDesignImage("/images/botanical.jpg");
   image.set({
     left: 0,
@@ -84,6 +100,7 @@ export async function seedCanvas(canvas: Canvas) {
     named(
       new Rect({ left: 0, top: 0, width: 540, height: 288, fill: "#f6f3e9" }),
       "Cream background",
+      { color: "background" },
     ),
   );
   canvas.add(
@@ -92,12 +109,13 @@ export async function seedCanvas(canvas: Canvas) {
         left: 42,
         top: 39,
         width: 420,
-        fontFamily: "Arial",
+        fontFamily: fonts.body,
         fontSize: 11,
         charSpacing: 220,
         fill: "#35503a",
       }),
       "Edition label",
+      { color: "text", font: "body" },
     ),
   );
   canvas.add(
@@ -106,13 +124,14 @@ export async function seedCanvas(canvas: Canvas) {
         left: 38,
         top: 87,
         width: 470,
-        fontFamily: "Georgia",
+        fontFamily: fonts.heading,
         fontSize: 80,
         lineHeight: 0.99,
         charSpacing: -45,
         fill: "#294836",
       }),
       "Let good things grow.",
+      { color: "primary", font: "heading" },
     ),
   );
   canvas.add(
@@ -121,17 +140,19 @@ export async function seedCanvas(canvas: Canvas) {
         left: 43,
         top: 275,
         width: 450,
-        fontFamily: "Arial",
+        fontFamily: fonts.body,
         fontSize: 14,
         fill: "#35503a",
       }),
       "Supporting text",
+      { color: "text", font: "body" },
     ),
   );
   canvas.add(
     named(
       new Rect({ left: 0, top: 647, width: 540, height: 53, fill: "#294836" }),
       "Forest green footer",
+      { color: "primary" },
     ),
   );
   canvas.add(
@@ -140,12 +161,13 @@ export async function seedCanvas(canvas: Canvas) {
         left: 30,
         top: 668,
         width: 365,
-        fontFamily: "Arial",
+        fontFamily: fonts.body,
         fontSize: 9,
         charSpacing: 170,
         fill: "#f6f3e9",
       }),
       "Footer text",
+      { color: "background", font: "body" },
     ),
   );
   canvas.add(
@@ -154,15 +176,15 @@ export async function seedCanvas(canvas: Canvas) {
         left: 428,
         top: 668,
         width: 90,
-        fontFamily: "Arial",
+        fontFamily: fonts.body,
         fontSize: 9,
         charSpacing: 100,
         fill: "#f6f3e9",
       }),
       "Established",
+      { color: "background", font: "body" },
     ),
   );
-  canvas.discardActiveObject();
   canvas.renderAll();
 }
 export function makeElement(kind: string, color = "#7d9471"): FabricObject {
