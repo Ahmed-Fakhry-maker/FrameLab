@@ -1,20 +1,21 @@
 // A small layout toolkit for template authors. Objects are real editor objects,
 // so text is measured with the same fonts and line breaks people will edit.
-import { Circle, FabricImage, Path, Polygon, Rect, StaticCanvas, Textbox } from "fabric";
+import { Circle, FabricImage, Line, Path, Polygon, Rect, StaticCanvas, Textbox } from "fabric";
 import type { FabricObject } from "fabric";
 import { named } from "../../src/editor.ts";
 import type { DesignObject } from "../../src/editor.ts";
 import { makeIcon } from "../../src/icons.ts";
 import { coverImage } from "../../src/resize.ts";
 import { paletteRoles } from "../../src/schema.ts";
-import type { BrandLink, FontRole, LayoutHints, PaletteRole } from "../../src/schema.ts";
+import type { BrandLink, FontRole, LayoutHints, ListKind, PaletteRole } from "../../src/schema.ts";
 
 export type Theme = Record<PaletteRole | FontRole, string>;
-type Paint = PaletteRole | `#${string}`;
+export type Paint = PaletteRole | `#${string}`;
 type Common = LayoutHints & { opacity?: number; angle?: number; name?: string };
 export type TextStyle = Common & {
   size: number; color?: Paint; font?: FontRole | (string & {}); weight?: "400" | "700";
   align?: "left" | "center" | "right"; spacing?: number; line?: number; width?: number;
+  list?: ListKind; link?: string;
 };
 type ShapeStyle = Common & { round?: number; stroke?: Paint; strokeWidth?: number };
 type StackItem = [string, TextStyle & { gap?: number }] | { rule: number; color?: Paint; weight?: number; gap?: number };
@@ -59,11 +60,11 @@ export class Studio {
     this.background = isRole(paint) ? paint : null;
   }
   text(value: string, left: number, top: number, width: number, style: TextStyle) {
-    const { size, color = "text", font = "body", weight = "400", align = "left", spacing = 0, line = 1.16 } = style;
+    const { size, color = "text", font = "body", weight = "400", align = "left", spacing = 0, line = 1.16, list, link } = style;
     const role = font === "heading" || font === "body" ? font : undefined;
     const object = new Textbox(value, {
       left, top, width, fontSize: size, fill: this.hex(color), fontFamily: role ? this.theme[role] : font,
-      fontWeight: weight, textAlign: align, charSpacing: spacing, lineHeight: line,
+      fontWeight: weight, textAlign: align, charSpacing: spacing, lineHeight: line, ...(list ? { list } : {}), ...(link ? { link } : {}),
     });
     if (object.width > width + 0.5) throw new Error(`"${value.slice(0, 40)}" needs ${Math.ceil(object.width)} px, not ${width}`);
     return this.add(object, value.replace(/\s+/g, " ").slice(0, 40), style, { color: isRole(color) ? color : undefined, font: role });
@@ -98,6 +99,11 @@ export class Studio {
       left, top, width: width - strokeWidth, height: height - strokeWidth, rx: round, ry: round,
       fill: color ? this.hex(color) : "transparent", stroke: stroke ? this.hex(stroke) : null, strokeWidth,
     }), "Panel", style, { color: link && isRole(link) ? link : undefined });
+  }
+  /** A thin line under a section title. */
+  rule(left: number, top: number, width: number, color: Paint, thickness = 1) {
+    return this.add(new Line([0, 0, width, 0], { left, top, stroke: this.hex(color), fill: this.hex(color), strokeWidth: thickness }),
+      "Section rule", {}, { color: isRole(color) ? color : undefined });
   }
   circle(x: number, y: number, radius: number, color: Paint | null, style: ShapeStyle = {}) {
     const { stroke, strokeWidth = stroke ? 2 : 0 } = style;

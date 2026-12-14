@@ -21,6 +21,19 @@ const shared = (a: Box, b: Box) =>
   Math.max(0, Math.min(bottom(a), bottom(b)) - Math.max(a.top, b.top));
 export const overlaps = (a: Box, b: Box) => shared(a, b) > 0;
 
+/** Indexes of every box under box `from`, including boxes that are only under another one that moves. */
+export function layersBelow(boxes: Box[], from: number) {
+  const moved = new Set([from]);
+  for (const index of moved)
+    boxes.forEach((box, other) => {
+      const above = boxes[index];
+      // Line spacing lets neighboring text boxes touch or overlap slightly.
+      if (box.top >= bottom(above) - 4 && box.left < right(above) && right(box) > above.left) moved.add(other);
+    });
+  moved.delete(from);
+  return [...moved];
+}
+
 type Entry = { box: Box; index: number };
 /** Split boxes into bands separated by an empty gap along one axis. */
 function bands(entries: Entry[], start: (box: Box) => number, end: (box: Box) => number, gap: number) {

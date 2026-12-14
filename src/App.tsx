@@ -74,7 +74,7 @@ import { paperOf, paperSizes } from "./paper";
 import type { Paper } from "./paper";
 import { canonical, exportPage, exportPdf, serialize, thumbnail, idle, withSurface } from "./render";
 import type { ExportFormat } from "./render";
-import type { Layer, Page } from "./schema";
+import type { Layer, ListKind, Page } from "./schema";
 import { setThumbnail, useProject, useThumbnails } from "./store";
 import { useTheme } from "./useTheme";
 import { ArtboardCanvas, ArtboardPreview } from "./ArtboardCanvas";
@@ -83,6 +83,11 @@ import { BrandPanel } from "./BrandPanel";
 import type { BrandTarget } from "./BrandPanel";
 import { CropDialog } from "./CropDialog";
 import { NumberField } from "./Fields";
+import { TextSettings } from "./TextSettings";
+import { BlockPanel } from "./BlockPanel";
+import { addBlock } from "./blocks";
+import { PAGE_FULL, flows, reflow } from "./flow";
+import { isBold as heavy, setList, styleLayer, styleOf } from "./text";
 import { FontDialog } from "./FontDialog";
 import { LayerSettings } from "./LayerSettings";
 import { cropPhoto, renderPhoto } from "./photoRender";
@@ -485,26 +490,72 @@ function App() {
     if (menu) void latestBackup().then((saved) => setBackup(saved?.raw ?? legacyCopy()));
   }, [menu]);
 
+  /** Change layers one at a time, letting documents make room for text that grows. */
+  const makeRoom = (c: Canvas, targets: FabricObject[], change: (target: DesignObject) => void) => {
+    // Layers in a multiple selection are placed relative to it, so let go of them while others move.
+    const together = c.getActiveObject() instanceof ActiveSelection && flows(activePage) &&
+      targets.some((target) => target instanceof Textbox);
+    const selected = c.getActiveObjects();
+    if (together) c.discardActiveObject();
+    let full = false;
+    for (const target of together ? [...targets].sort((a, b) => a.top - b.top) : targets) {
+      const before = target.getScaledHeight();
+      change(target as DesignObject);
+      target.setCoords();
+      if (flows(activePage)) full = reflow(c, target, activePage, before) || full;
+    }
+    if (together) c.setActiveObject(new ActiveSelection(selected, { canvas: c }));
+    if (full) notify(PAGE_FULL);
+  };
+  const toggleStyle = useRef<(key: "fontWeight" | "fontStyle" | "underline") => void>(() => {});
   const patch = (values: Record<string, unknown>) => {
     const c = canvas.current;
     const obj = c?.getActiveObject();
     if (!c || !obj) return;
     const geometry = ["left", "top", "angle", "scaleX", "scaleY"].some((key) => key in values);
-    const targets = obj instanceof ActiveSelection && !geometry ? obj.getObjects() : [obj];
-    for (const target of targets as DesignObject[]) {
+    const words = ["fontFamily", "fontSize", "fontWeight", "fontStyle", "underline", "textAlign", "lineHeight", "charSpacing"].some((key) => key in values);
+    const targets = obj instanceof ActiveSelection && !geometry
+      ? obj.getObjects().filter((item) => !words || item instanceof Textbox) : [obj];
+    const change = (target: DesignObject) => {
       if (typeof values.fill === "string") {
         if ((target as FabricObject) instanceof Group) recolorGroup(target as unknown as Group, values.fill);
         target.brand = markManual(target.brand, "color");
       }
       if ("fontFamily" in values) target.brand = markManual(target.brand, "font");
-      target.set(values);
+      styleLayer(target, values);
       // A line has no inside to fill, so its color is its stroke.
       if (typeof values.fill === "string" && (target as FabricObject) instanceof Line) target.set({ stroke: values.fill });
-      target.setCoords();
-    }
+    };
+    if (geometry) targets.forEach((target) => { change(target as DesignObject); target.setCoords(); });
+    else makeRoom(c, targets, change);
     obj.set("dirty", true);
+    // Keep typing where you were after styling a word.
+    if (obj instanceof Textbox && obj.isEditing && Object.keys(values).some((key) => ["fontWeight", "fontStyle", "underline"].includes(key))) obj.hiddenTextarea?.focus();
     c.requestRenderAll();
     commit(`${Object.keys(values).join()}:${(targets as DesignObject[]).map((item) => item.id).join()}`);
+  };
+  const changeList = (list: ListKind | undefined) => {
+    const c = canvas.current;
+    if (!c) return;
+    const targets = c.getActiveObjects().filter((item) => item instanceof Textbox);
+    makeRoom(c, targets, (target) => setList(target as unknown as Textbox, list));
+    c.requestRenderAll();
+    commit();
+  };
+  const insertBlock = async (id: string) => {
+    const c = canvas.current;
+    if (!c) return;
+    const { id: pageId, width, height } = activePage;
+    try {
+      const added = await addBlock(c, id, { width, height });
+      if (canvases.current.get(pageId) !== c) return;
+      if (!added) { notify("There is no room left in this column. Shorten some text, or add another page with +."); return; }
+      c.setActiveObject(added.length > 1 ? new ActiveSelection(added, { canvas: c }) : added[0]);
+      c.requestRenderAll();
+      setTool("select");
+      setLeftOpen(false);
+      commitCanvas(pageId, c);
+    } catch { notify("This block could not be added. Please try again."); }
   };
   const add = useCallback(
     (kind: string, placement?: Placement) => {
@@ -791,6 +842,15 @@ function App() {
       }
       if (activeDrawer) return;
       const target = e.target as HTMLElement;
+      const typing = canvas.current?.getActiveObject();
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && typing instanceof Textbox && target === typing.hiddenTextarea) {
+        const style = ({ b: "fontWeight", i: "fontStyle", u: "underline" } as const)[e.key.toLowerCase()];
+        if (style) {
+          e.preventDefault();
+          toggleStyle.current(style);
+          return;
+        }
+      }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setTab("assets");
@@ -951,8 +1011,18 @@ function App() {
     setModal(null);
   };
   const isText = selection instanceof Textbox;
-  const isBold = isText && (selection.fontWeight === "bold" || Number(selection.fontWeight) >= 600);
-  const paint = (selection as FabricObject | null) instanceof Line ? selection?.stroke : selection?.fill;
+  /** The text whose settings are shown. With several layers selected, changes reach all of their text. */
+  const textLayer = isText ? selection : (selection as FabricObject | null) instanceof ActiveSelection
+    ? (selection as unknown as ActiveSelection).getObjects().find((item) => item instanceof Textbox) : undefined;
+  const isBold = !!textLayer && heavy(styleOf(textLayer, "fontWeight"));
+  const isItalic = !!textLayer && styleOf(textLayer, "fontStyle") === "italic";
+  const isUnderlined = !!textLayer && !!styleOf(textLayer, "underline");
+  const switchStyle = (key: "fontWeight" | "fontStyle" | "underline") => patch(
+    key === "fontWeight" ? { fontWeight: isBold ? "normal" : "bold" }
+      : key === "fontStyle" ? { fontStyle: isItalic ? "normal" : "italic" } : { underline: !isUnderlined });
+  useEffect(() => { toggleStyle.current = switchStyle; });
+  const paint = (selection as FabricObject | null) instanceof Line ? selection?.stroke
+    : isText ? styleOf(selection, "fill") : selection?.fill;
   const fill = typeof paint === "string" ? paint : "#294836";
   const shapeItems = [
     ["rectangle", "Square"],
@@ -967,6 +1037,8 @@ function App() {
   const filteredShapes = shapeItems.filter(([kind, label]) =>
     `${kind} ${label}`.toLowerCase().includes(query.toLowerCase()),
   );
+  /** Names used by several layers, such as "Job title" in a CV, which need their words beside them. */
+  const sharedNames = new Set(objects.map((item) => item.layerName ?? "").filter((name, index, all) => all.indexOf(name) !== index));
   const filteredIcons = iconLibrary.filter((entry) =>
     (iconCategory === "All icons" || entry.category === iconCategory) &&
     `${entry.name} ${entry.category} ${entry.tags}`.toLowerCase().includes(query.toLowerCase()),
@@ -1329,7 +1401,10 @@ function App() {
                       ) : (
                         <Square size={14} />
                       )}
-                      <span>{o.layerName || o.type}</span>
+                      <span>{o.layerName || o.type}
+                        {o instanceof Textbox && sharedNames.has((o as DesignObject).layerName ?? "") &&
+                          <span className="layer-words">: {o.text.slice(0, 40).replace(/\s+/g, " ")}</span>}
+                      </span>
                     </button>
                     <IconButton
                       icon={o.visible ? Eye : EyeOff}
@@ -1438,7 +1513,7 @@ function App() {
                         <div className="section-heading"><h2>Icon library</h2><span>{iconLibrary.length} icons</span></div>
                         <label className="icon-category-label">Category
                           <select aria-label="Icon category" value={iconCategory} onChange={(e) => setIconCategory(e.target.value)}>
-                            {["All icons", "Nature", "Symbols", "Arrows", "Interface", "Media"].map((category) => <option key={category}>{category}</option>)}
+                            {["All icons", "Career", "Nature", "Symbols", "Arrows", "Interface", "Media"].map((category) => <option key={category}>{category}</option>)}
                           </select>
                         </label>
                         <div className="icon-grid">
@@ -1481,6 +1556,8 @@ function App() {
                         </button>
                       </section>
                     )}
+                    {(assetTab === "Text" || (assetTab === "All" && !!paperOf(activePage))) &&
+                      <BlockPanel query={query} onAdd={insertBlock} />}
                     {(assetTab === "All" || assetTab === "Photos") && (
                       <section className="asset-section">
                         <div className="section-heading">
@@ -2132,6 +2209,13 @@ function App() {
                           {paperSizes.map((paper) => <option key={paper.id} value={paper.id}>{paper.name} ({paper.note})</option>)}
                         </select>
                       </label>
+                      {paperOf(activePage) && (
+                        <label className="check-field">
+                          <input type="checkbox" checked={activePage.meta?.flow !== false}
+                            onChange={(e) => updatePage(activePage.id, { meta: { ...activePage.meta, flow: e.target.checked ? undefined : false } })} />
+                          <span>Keep spacing<small>Layers below move when text grows</small></span>
+                        </label>
+                      )}
                       <button className="panel-export-button" onClick={() => { commit(); setModal("resize"); }}>
                         <Scaling size={14} />
                         Resize and copy
@@ -2150,7 +2234,7 @@ function App() {
                     const review = activePage.meta?.review?.filter((flag) => flag.objectId !== id);
                     updatePage(activePage.id, { meta: { ...activePage.meta, review: review?.length ? review : undefined } });
                   }} />
-                {isText && (
+                {textLayer && (
                   <div className="properties-section">
                     <div className="section-heading">
                       <h2>Typography</h2>
@@ -2159,15 +2243,15 @@ function App() {
                     <select
                       className="full-select"
                       aria-label="Font family"
-                      value={selection.fontFamily}
+                      value={styleOf(textLayer, "fontFamily")}
                       onChange={(e) => {
                         const fontFamily = e.target.value;
                         void loadFont(fontFamily).then(() => patch({ fontFamily }),
                           () => notify("This font could not be loaded. Please try again."));
                       }}
                     >
-                      {![...bundledFonts, ...systemFonts].includes(selection.fontFamily) && (
-                        <option>{selection.fontFamily}</option>
+                      {![...bundledFonts, ...systemFonts].includes(textLayer.fontFamily) && (
+                        <option>{textLayer.fontFamily}</option>
                       )}
                       {[...bundledFonts, ...systemFonts].sort().map((font) => (
                         <option key={font}>{font}</option>
@@ -2187,7 +2271,7 @@ function App() {
                         <input
                           aria-label="Font size"
                           type="number"
-                          value={selection.fontSize}
+                          value={styleOf(textLayer, "fontSize")}
                           onChange={(e) =>
                             patch({
                               fontSize: Math.max(1, Number(e.target.value)),
@@ -2202,52 +2286,46 @@ function App() {
                         label="Bold text"
                         active={isBold}
                         onClick={() =>
-                          patch({
-                            fontWeight: isBold ? "normal" : "bold",
-                          })
+                          switchStyle("fontWeight")
                         }
                       />
                       <IconButton
                         icon={Italic}
                         label="Italic text"
-                        active={selection.fontStyle === "italic"}
+                        active={isItalic}
                         onClick={() =>
-                          patch({
-                            fontStyle:
-                              selection.fontStyle === "italic"
-                                ? "normal"
-                                : "italic",
-                          })
+                          switchStyle("fontStyle")
                         }
                       />
                       <IconButton
                         icon={Underline}
                         label="Underline text"
-                        active={selection.underline}
+                        active={isUnderlined}
                         onClick={() =>
-                          patch({ underline: !selection.underline })
+                          switchStyle("underline")
                         }
                       />
                       <span className="toolbar-divider" />
                       <IconButton
                         icon={AlignLeft}
                         label="Text align left"
-                        active={selection.textAlign === "left"}
+                        active={textLayer.textAlign === "left"}
                         onClick={() => patch({ textAlign: "left" })}
                       />
                       <IconButton
                         icon={AlignCenter}
                         label="Text align center"
-                        active={selection.textAlign === "center"}
+                        active={textLayer.textAlign === "center"}
                         onClick={() => patch({ textAlign: "center" })}
                       />
                       <IconButton
                         icon={AlignRight}
                         label="Text align right"
-                        active={selection.textAlign === "right"}
+                        active={textLayer.textAlign === "right"}
                         onClick={() => patch({ textAlign: "right" })}
                       />
                     </div>
+                    <TextSettings text={textLayer} onChange={patch} onList={changeList} />
                   </div>
                 )}
                 <div className="properties-section">
@@ -2591,6 +2669,7 @@ function App() {
                     ["Duplicate selection", "Ctrl / ⌘ D"],
                     ["Copy / paste", "Ctrl / ⌘ C / V"],
                     ["Select all layers", "Ctrl / ⌘ A"],
+                    ["Bold, italic, underline while typing", "Ctrl / ⌘ B, I, U"],
                     ["Save project", "Ctrl / ⌘ S"],
                     ["Delete selection", "Delete"],
                     ["Move selection", "↑ ↓ ← →"],

@@ -721,7 +721,7 @@ try {
   pass("Shapes, text, photos, and uploaded files land at the exact drop point after zoom and pan");
 
   await clickText("Icons");
-  assert.equal(await evaluate(`document.querySelectorAll('.icon-grid button').length`), 40);
+  assert.equal(await evaluate(`document.querySelectorAll('.icon-grid button').length`), 52);
   await evaluate(`(() => {
     const select = document.querySelector('[aria-label="Icon category"]');
     select.value = 'Nature'; select.dispatchEvent(new Event('change', {bubbles:true}));

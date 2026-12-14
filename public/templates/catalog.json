@@ -1256,6 +1256,194 @@
    ],
    "preview": "templates/previews/slide-thanks.webp",
    "data": "templates/layouts/slide-thanks.json"
+  },
+  {
+   "id": "cv-classic",
+   "name": "Classic",
+   "category": "CVs",
+   "tags": [
+    "cv",
+    "resume",
+    "simple",
+    "one column"
+   ],
+   "width": 794,
+   "height": 1123,
+   "type": "artboard",
+   "media": [],
+   "preview": "templates/previews/cv-classic.webp",
+   "data": "templates/layouts/cv-classic.json"
+  },
+  {
+   "id": "cv-sidebar",
+   "name": "Quiet sidebar",
+   "category": "CVs",
+   "tags": [
+    "cv",
+    "resume",
+    "modern",
+    "two columns"
+   ],
+   "width": 794,
+   "height": 1123,
+   "type": "artboard",
+   "media": [],
+   "preview": "templates/previews/cv-sidebar.webp",
+   "data": "templates/layouts/cv-sidebar.json"
+  },
+  {
+   "id": "cv-portrait",
+   "name": "Portrait panel",
+   "category": "CVs",
+   "tags": [
+    "cv",
+    "resume",
+    "photo",
+    "two columns"
+   ],
+   "width": 794,
+   "height": 1123,
+   "type": "artboard",
+   "media": [
+    {
+     "id": "4754a44b48626a64e5f639d5a3346b04b38246a934023ad3db50a1b685277074",
+     "file": "templates/media/portrait-sage.jpg",
+     "credit": "Original artwork by FrameLab"
+    }
+   ],
+   "preview": "templates/previews/cv-portrait.webp",
+   "data": "templates/layouts/cv-portrait.json"
+  },
+  {
+   "id": "cv-minimal",
+   "name": "Plain and clear",
+   "category": "CVs",
+   "tags": [
+    "cv",
+    "resume",
+    "minimal",
+    "ats",
+    "black"
+   ],
+   "width": 794,
+   "height": 1123,
+   "type": "artboard",
+   "media": [],
+   "preview": "templates/previews/cv-minimal.webp",
+   "data": "templates/layouts/cv-minimal.json"
+  },
+  {
+   "id": "cv-executive",
+   "name": "Executive",
+   "category": "CVs",
+   "tags": [
+    "cv",
+    "resume",
+    "letter size",
+    "leadership",
+    "formal"
+   ],
+   "width": 816,
+   "height": 1056,
+   "type": "artboard",
+   "media": [],
+   "preview": "templates/previews/cv-executive.webp",
+   "data": "templates/layouts/cv-executive.json"
+  },
+  {
+   "id": "cv-first-job",
+   "name": "First job",
+   "category": "CVs",
+   "tags": [
+    "cv",
+    "resume",
+    "letter size",
+    "student",
+    "graduate"
+   ],
+   "width": 816,
+   "height": 1056,
+   "type": "artboard",
+   "media": [],
+   "preview": "templates/previews/cv-first-job.webp",
+   "data": "templates/layouts/cv-first-job.json"
+  },
+  {
+   "id": "cv-creative",
+   "name": "Bold header",
+   "category": "CVs",
+   "tags": [
+    "cv",
+    "resume",
+    "creative",
+    "photo",
+    "color"
+   ],
+   "width": 794,
+   "height": 1123,
+   "type": "artboard",
+   "media": [
+    {
+     "id": "962879ad0125906e430be597702c535067b62df44513d261f579ff40727936d1",
+     "file": "templates/media/portrait-amber.jpg",
+     "credit": "Original artwork by FrameLab"
+    }
+   ],
+   "preview": "templates/previews/cv-creative.webp",
+   "data": "templates/layouts/cv-creative.json"
+  },
+  {
+   "id": "cv-tech",
+   "name": "Engineer",
+   "category": "CVs",
+   "tags": [
+    "cv",
+    "resume",
+    "tech",
+    "developer",
+    "two columns"
+   ],
+   "width": 794,
+   "height": 1123,
+   "type": "artboard",
+   "media": [],
+   "preview": "templates/previews/cv-tech.webp",
+   "data": "templates/layouts/cv-tech.json"
+  },
+  {
+   "id": "cv-academic",
+   "name": "Academic",
+   "category": "CVs",
+   "tags": [
+    "cv",
+    "resume",
+    "research",
+    "teaching",
+    "publications"
+   ],
+   "width": 794,
+   "height": 1123,
+   "type": "artboard",
+   "media": [],
+   "preview": "templates/previews/cv-academic.webp",
+   "data": "templates/layouts/cv-academic.json"
+  },
+  {
+   "id": "cv-letter",
+   "name": "Cover letter",
+   "category": "CVs",
+   "tags": [
+    "cover letter",
+    "cv",
+    "application",
+    "simple"
+   ],
+   "width": 794,
+   "height": 1123,
+   "type": "artboard",
+   "media": [],
+   "preview": "templates/previews/cv-letter.webp",
+   "data": "templates/layouts/cv-letter.json"
   }
  ]
 }

@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
 import { pathToFileURL } from "node:url";
 import { assetsIn, parseProject, walkLayers } from "../src/schema.ts";
 
-const minimum = { Posts: 10, Stories: 10, Posters: 10, Invitations: 10, "Business cards": 10, Slides: 10 };
+const minimum = { Posts: 10, Stories: 10, Posters: 10, Invitations: 10, "Business cards": 10, Slides: 10, CVs: 10 };
 const text = (value) => typeof value === "string" && value.trim().length > 0;
 
 export function checkTemplates(root = "public") {
