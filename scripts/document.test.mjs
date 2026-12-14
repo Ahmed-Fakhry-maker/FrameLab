@@ -11,7 +11,7 @@ import { packProject, PROJECT_FILE_LIMIT, ProjectFileError } from "../src/bundle
 import { adjustKeys, adjustPixels, isNeutral, moveCrop, photoPresets, resizeCrop, sharpenRadius, shapeCrop } from "../src/photo.ts";
 import { applyKit, contrast, markManual, replaceFonts } from "../src/brand.ts";
 import { fitAxis } from "../src/layout.ts";
-import { linkAddress, paperOf, paperSizes, POINTS, readingOrder } from "../src/paper.ts";
+import { layersBelow, linkAddress, paperOf, paperSizes, POINTS, readingOrder } from "../src/paper.ts";
 import { checkTemplates } from "./check-templates.mjs";
 
 const fixtures = fs.readdirSync("fixtures/v1").filter((name) => name.endsWith(".framelab"));
@@ -197,10 +197,26 @@ test("brand helpers", () => {
   assert.throws(() => parseKit({ ...valid, fonts: { heading: "Lora", body: " " } }));
 });
 
+test("growing text moves only what is under it", () => {
+  const at = (left, top, width, height = 20) => ({ left, top, width, height });
+  // 0 job, 1 its dates, 2 its bullets, 3 next job, 4 next dates, 5 sidebar, 6 panel behind everything, 7 above.
+  const boxes = [at(300, 100, 300), at(620, 100, 100), at(300, 122, 420, 60), at(300, 195, 300), at(620, 195, 100), at(20, 195, 200), at(0, 0, 800, 1100), at(300, 60, 420)];
+  assert.deepEqual(layersBelow(boxes, 2).sort(), [3, 4]);
+  assert.deepEqual(layersBelow(boxes, 0).sort(), [2, 3, 4], "the next dates follow through the bullets");
+  assert.deepEqual(layersBelow(boxes, 5), []);
+});
+
+test("lists and page settings are saved, and unknown values are dropped", () => {
+  const clean = (value) => JSON.parse(normalizeCanvas(JSON.stringify({ objects: [{ type: "Textbox", id: "a", text: "One", list: value }] })).json).objects[0].list;
+  assert.deepEqual([clean("bullet"), clean("number"), clean("<b>"), clean(4)], ["bullet", "number", undefined, undefined]);
+  const meta = (flow) => parseProject(project([page([], { meta: { flow } })])).pages[0].meta;
+  assert.deepEqual([meta(false), meta(true), meta("no")], [{ flow: false }, undefined, undefined]);
+});
+
 test("the template library is complete", () => {
   const { count, problems } = checkTemplates();
   assert.deepEqual(problems, []);
-  assert.ok(count >= 60);
+  assert.ok(count >= 70);
 });
 
 test("resizing keeps edges aligned and gives spare room to empty areas", () => {

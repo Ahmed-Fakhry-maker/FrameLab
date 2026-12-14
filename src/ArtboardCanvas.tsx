@@ -7,6 +7,7 @@ import type { Page } from "./store";
 import { hydrate } from "./assets";
 import { fontsIn, loadFonts } from "./fonts";
 import { PAPER, serialize } from "./render";
+import { PAGE_FULL, flows, reflow } from "./flow";
 import { snapBounds } from "./geometry";
 import type { Guide } from "./geometry";
 
@@ -83,6 +84,20 @@ export function ArtboardCanvas(props: Props) {
     c.on("selection:cleared", selected);
     c.on("object:modified", changed);
     c.on("text:editing:exited", changed);
+    c.on("text:selection:changed", selected);
+    // Document text pushes the layers below it as it grows, while typing and while changing its width.
+    let height = 0;
+    const remember = ({ target }: { target?: FabricObject }) => { if (target) height = target.getScaledHeight(); };
+    const follow = ({ target }: { target?: FabricObject }) => {
+      if (!target || loading.current) return;
+      const { page } = latest.current;
+      if (flows(page) && reflow(c, target, page, height)) latest.current.error(PAGE_FULL);
+      remember({ target });
+    };
+    c.on("text:editing:entered", remember);
+    c.on("text:changed", follow);
+    c.on("before:transform", ({ transform }) => remember(transform));
+    c.on("object:resizing", follow);
     const init = async () => {
       try {
         await restoreCanvas(c, latest.current.page.json);

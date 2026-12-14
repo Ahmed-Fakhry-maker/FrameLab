@@ -7,6 +7,7 @@ import {
   ArrowRight, ArrowLeft, ArrowUp, ArrowDown, ArrowUpRight, MoveRight, Download, Upload,
   Search, Menu, Settings, Home, Mail, Phone, User, Users,
   Camera, Image, Music, Play, Bookmark, Calendar, MapPin, Globe,
+  Briefcase, GraduationCap, Award, Trophy, Languages, Link, Building2, CodeXml, BookOpen, Target, Lightbulb, Handshake,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { named } from "./editor";
@@ -52,6 +53,18 @@ const entries: [string, string, string, LucideIcon, string][] = [
   ["calendar", "Calendar", "Media", Calendar, "date event"],
   ["pin", "Map pin", "Media", MapPin, "location place"],
   ["globe", "Globe", "Media", Globe, "world earth"],
+  ["briefcase", "Briefcase", "Career", Briefcase, "work job experience cv"],
+  ["education", "Graduation cap", "Career", GraduationCap, "education school degree cv"],
+  ["award", "Award", "Career", Award, "certificate medal cv"],
+  ["trophy", "Trophy", "Career", Trophy, "achievement win cv"],
+  ["languages", "Languages", "Career", Languages, "speak translate cv"],
+  ["link", "Link", "Career", Link, "website portfolio url cv"],
+  ["company", "Company", "Career", Building2, "office building employer cv"],
+  ["code", "Code", "Career", CodeXml, "developer software skills cv"],
+  ["book", "Book", "Career", BookOpen, "courses publications reading cv"],
+  ["target", "Target", "Career", Target, "goal objective cv"],
+  ["idea", "Idea", "Career", Lightbulb, "projects creative cv"],
+  ["handshake", "Handshake", "Career", Handshake, "volunteer partner references cv"],
 ];
 export const iconLibrary = entries.map(([id, name, category, icon, tags]) => ({ id, name, category, icon, tags }));
 

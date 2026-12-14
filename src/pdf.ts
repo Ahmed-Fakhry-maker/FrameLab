@@ -2,7 +2,7 @@
 // simple bars and lines stay vector, and the rest is drawn as pictures around the text.
 // This module is loaded the first time someone exports a PDF.
 import fontkit from "@pdf-lib/fontkit";
-import { Color, FabricText, Group, Line, Rect, util } from "fabric";
+import { Color, FabricText, Group, Line, Rect, Textbox, util } from "fabric";
 import type { FabricObject, StaticCanvas } from "fabric";
 import {
   PDFDocument, PDFHexString, PDFName, PDFNumber, PDFOperator, PDFOperatorNames, PDFString, StandardFonts,
@@ -14,6 +14,7 @@ import type { Box } from "./paper.ts";
 import { renderFullPhotos } from "./photoRender.ts";
 import { withSurface } from "./render.ts";
 import type { Page } from "./schema.ts";
+import { listMarkers } from "./text.ts";
 
 // PDF viewers need the font file itself, and the library can only trim the older WOFF format.
 const fontFiles = import.meta.glob<string>(
@@ -87,11 +88,15 @@ function widen(font: PDFFont, spacing: number) {
 /** Where every character of a text layer sits, measured from the layer's center. */
 function layOut(object: Laid): Run[] {
   const runs: Run[] = [];
+  const markers = object instanceof Textbox ? listMarkers(object) : [];
   let top = -object.height / 2;
   object._textLines.forEach((line, row) => {
     const height = object.getHeightOfLine(row), left = -object.width / 2 + object._getLineLeftOffset(row);
     const baseline = top + (height / object.lineHeight) * (1 - object._fontSizeFraction);
     let key = "";
+    // Each marker comes right before its own line, so copied text reads as a list.
+    for (const { glyphs, end, y, style } of markers.filter((marker) => marker.row === row))
+      runs.push({ glyphs, end, y, style: style as unknown as CharStyle });
     line.forEach((text, column) => {
       const style = object.getCompleteStyleDeclaration(row, column), bounds = object.__charBounds[row][column];
       if (!column || styleKey(style) !== key) {

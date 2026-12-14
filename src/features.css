@@ -735,3 +735,47 @@
   line-height: 1.5;
   color: var(--muted);
 }
+
+/* CV blocks and lists */
+.block-list {
+  display: grid;
+  gap: 6px;
+  margin-top: 10px;
+}
+.block-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 44px;
+  padding: 8px 11px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface-soft);
+  color: var(--ink);
+  font-size: 13px;
+  text-align: left;
+}
+.block-option:hover:not(:disabled) {
+  background: var(--accent-soft);
+}
+.block-option:disabled {
+  opacity: 0.6;
+}
+.block-option small {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.list-options {
+  justify-content: flex-start;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+.layer-words {
+  color: var(--muted);
+}
+.resize-grid + .link-note {
+  margin-top: 8px;
+}

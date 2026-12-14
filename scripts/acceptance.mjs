@@ -1104,7 +1104,8 @@ const sections = {
     const misses = [];
     for (const { id } of templates.filter((entry, index) => process.env.ALL_TEMPLATES || index % 6 === 0)) {
       await s.addTemplate(id);
-      const [pdf] = await readPdf(await s.exportAs("PDF")), png = decodePng(await s.exportAs("PNG"));
+      const scale = id.startsWith("cv-") ? 2 : 1;
+      const [pdf] = await readPdf(await s.exportAs("PDF"), scale), png = decodePng(await s.exportAs("PNG", scale));
       const { mean, clear } = compare(pdf, png);
       if (mean > 1.2 || clear > 0.012) { misses.push(`${id} ${mean.toFixed(2)} ${clear.toFixed(4)}`); fs.writeFileSync(path.join(shots, `pdf-${id}.png`), pdf.png()); }
       const words = layersOf(await s.active()).filter((item) => item.type === "Textbox").flatMap(({ text }) => text.split(/\s+/));
@@ -1153,6 +1154,170 @@ const sections = {
     await s.end();
   },
 
+  async cv(url) {
+    const s = await session(url);
+    const wait = (check, what) => s.until(`(() => { const board = JSON.parse(localStorage.getItem('${V2}')); const page = board.pages.find(({ id }) => id === board.activeId); const layers = JSON.parse(page.json).objects; return ${check}; })()`, what);
+    const layers = async () => layersOf(await s.active());
+    const find = async (match) => (await layers()).find(({ text }) => text?.startsWith(match));
+    const press = async (name, code) => { for (const type of ["keyDown", "keyUp"]) await s.S("Input.dispatchKeyEvent", { type, key: name, code: `Key${name.toUpperCase()}`, modifiers: CTRL, windowsVirtualKeyCode: code }); };
+
+    // Every template exports as a readable PDF that looks like the canvas.
+    const ids = read("public/templates/catalog.json").templates.filter(({ category }) => category === "CVs").map(({ id }) => id);
+    for (const id of ids) {
+      const page = await s.addTemplate(id);
+      // Browsers and PDF viewers smooth 12 px letters differently, so compare small text at twice the size.
+      const [pdf] = await readPdf(await s.exportAs("PDF"), 2), png = decodePng(await s.exportAs("PNG", 2));
+      fs.writeFileSync(path.join(shots, `${id}.png`), pdf.png());
+      sameLook(pdf, png, `${id} PDF and PNG`, { mean: 1.2, clear: 0.012 });
+      const texts = layersOf(page).filter(({ type }) => type === "Textbox");
+      assert.ok(texts.some(({ layerName }) => layerName === "Name"), `${id} has a name`);
+      await s.undo();
+      await s.waitPages(1);
+    }
+    pass(`${ids.length} CV templates open and export`);
+
+    await s.addTemplate("cv-classic");
+    const original = await layers(), bullets = await find("Cut late deliveries"), next = await find("Shift Supervisor");
+    assert.equal(bullets.list, "bullet");
+    await s.typeInto(bullets.id, "Planned every route for 24 drivers\nSaved £40,000 a year on fuel\nTrained four new supervisors\nWrote the safety guide\nRan the winter timetable\nHired two planners");
+    const taller = await find("Planned every route"), after = await find("Shift Supervisor");
+    const moved = after.top - next.top;
+    assert.ok(moved > 30 && Math.abs(moved - (taller.height - bullets.height)) < 1, `the next job moved by the new height: ${moved}`);
+    const dates = original.filter(({ layerName }) => layerName === "Dates"), datesNow = (await layers()).filter(({ layerName }) => layerName === "Dates");
+    assert.equal(datesNow[0].top, dates[0].top, "dates beside the job stay");
+    assert.ok(Math.abs(datesNow[1].top - dates[1].top - moved) < 0.1, "later dates move with their job");
+    await s.undo();
+    assert.deepEqual(await layers(), original, "typing and moving are one undo step");
+    await s.redo();
+    pass("Typing more under one job moves everything below it, in one undo step");
+
+    await s.selectLayer(taller.id);
+    await s.click('[aria-label="Numbered list"]');
+    await wait(`layers.find(({ id }) => id === '${taller.id}').list === 'number'`, "numbers");
+    const [numbered] = await readPdf(await s.exportAs("PDF"), 2);
+    const flat = numbered.text.replace(/\s+/g, " ");
+    assert.ok(/1\. ?Planned every route/.test(flat) && /6\. ?Hired two planners/.test(flat), `numbers are real text: ${flat}`);
+    assert.ok(flat.indexOf("Experience") < flat.indexOf("Operations Manager, Fern") && flat.indexOf("2021 – Present") < flat.indexOf("Planned every") && flat.indexOf("Hired two") < flat.indexOf("Shift Supervisor"), "reading order");
+    const { width, height } = await s.active();
+    const png = decodePng(await s.exportAs("PNG", 2));
+    sameLook(numbered, png, "numbered PDF and PNG", { mean: 1, clear: 0.01 });
+    sameLook(await s.rasterize(svgUrl((await s.exportAs("SVG")).toString()), width * 2, height * 2), png, "list SVG and PNG", { mean: 2.5, clear: 0.02 });
+    await s.click('[aria-label="Numbered list"]');
+    await wait(`!layers.find(({ id }) => id === '${taller.id}').list`, "plain text again");
+    await s.fill('[aria-label="Line spacing"]', 2);
+    const spaced = await find("Shift Supervisor"), grown = (await find("Planned every")).height - taller.height;
+    assert.ok(grown > 30 && Math.abs(spaced.top - after.top - grown) < 1, `wider lines also push the next job down: ${spaced.top - after.top}, ${grown}`);
+    await s.fill('[aria-label="Letter spacing"]', 50);
+    assert.equal((await find("Planned every")).charSpacing, 50);
+    pass("Lists, line spacing, and letter spacing work and match in PDF, SVG, and PNG");
+
+    // Typed markers become a real list.
+    await s.typeInto(taller.id, "• First point\n- Second point that is long enough to wrap onto another line because it keeps going with several more words about planning routes and people\n1. Third point");
+    await s.click('[aria-label="Bulleted list"]');
+    const cleaned = await find("First point");
+    assert.ok(cleaned.list === "bullet" && cleaned.text.includes("\nSecond point") && cleaned.text.includes("\nThird point"), `typed markers are removed: ${cleaned.text}`);
+    await s.look("cv-list");
+
+    // Style one word while typing.
+    const profile = await find("Operations manager with");
+    await s.selectLayer(profile.id);
+    const point = await s.evaluate(`(() => { const box = document.querySelector('.active-artboard .upper-canvas').getBoundingClientRect(), zoom = box.width / 794; return { x: box.left + ${profile.left + 25} * zoom, y: box.top + ${profile.top + 8} * zoom }; })()`);
+    for (const clickCount of [1, 2]) for (const type of ["mousePressed", "mouseReleased"]) await s.S("Input.dispatchMouseEvent", { type, ...point, button: "left", clickCount });
+    await sleep(150);
+    for (const clickCount of [1, 2]) for (const type of ["mousePressed", "mouseReleased"]) await s.S("Input.dispatchMouseEvent", { type, ...point, button: "left", clickCount });
+    await sleep(150);
+    await press("b", 66);
+    await sleep(150);
+    assert.equal(await s.evaluate(`document.querySelector('[aria-label="Bold text"]').getAttribute('aria-pressed')`), "true", "the panel shows the word's style");
+    await s.click('[aria-label="Italic text"]');
+    await s.key("Escape");
+    await sleep(200);
+    const styled = await find("Operations manager with");
+    assert.deepEqual(styled.styles, [{ start: 0, end: 10, style: { fontWeight: "bold", fontStyle: "italic" } }], JSON.stringify(styled.styles));
+    assert.equal(styled.fontWeight, profile.fontWeight, "the rest keeps its weight");
+    await s.click('[aria-label="Bold text"]');
+    assert.ok(!JSON.stringify((await find("Operations manager with")).styles).includes("fontWeight"), "styling the layer includes every word");
+    pass("Ctrl+B and the panel style only the selected words");
+
+    // Dragging a side handle, changing every layer, and turning the spacing off.
+    await s.addTemplate("cv-classic");
+    const wide = await find("Operations manager with"), below = await find("Experience"), top = async () => (await find("Experience")).top;
+    await s.click('[aria-label="Fit artboard to screen"]');
+    await s.selectLayer(wide.id);
+    const handle = await s.evaluate(`(() => { const box = document.querySelector('.active-artboard .upper-canvas').getBoundingClientRect(), zoom = box.width / 794; return { x: box.left + ${wide.left + wide.width} * zoom + 2, y: box.top + ${wide.top + wide.height / 2} * zoom, zoom }; })()`);
+    const pointer = (type, x) => s.S("Input.dispatchMouseEvent", { type, x, y: handle.y, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1 });
+    await pointer("mousePressed", handle.x);
+    for (let step = 1; step <= 8; step++) await pointer("mouseMoved", handle.x - step * 40 * handle.zoom);
+    await pointer("mouseReleased", handle.x - 320 * handle.zoom);
+    await sleep(200);
+    const thin = await find("Operations manager with");
+    assert.ok(thin.width < wide.width - 250 && Math.abs(await top() - below.top - (thin.height - wide.height)) < 1, `dragging: ${thin.width}, ${await top() - below.top}, ${thin.height - wide.height}`);
+    await s.undo();
+    assert.equal(await top(), below.top);
+    await s.evaluate("document.activeElement?.blur()");
+    await press("a", 65);
+    await s.fill('[aria-label="Line spacing"]', 1.8);
+    await wait(`layers.filter(({ type }) => type === 'Textbox').every(({ lineHeight }) => lineHeight === 1.8)`, "every layer changes");
+    const texts = (await layers()).filter(({ type }) => type === "Textbox");
+    for (const one of texts) for (const two of texts) {
+      const x = Math.min(one.left + one.width, two.left + two.width) - Math.max(one.left, two.left), y = Math.min(one.top + one.height, two.top + two.height) - Math.max(one.top, two.top);
+      assert.ok(one === two || x <= 2 || y <= 4, `"${one.text}" overlaps "${two.text}" by ${y}`);
+    }
+    await s.undo();
+    await s.key("Escape");
+    await s.until(`!!document.querySelector('.page-actions input[type=checkbox]')`, "spacing setting");
+    await s.click(".page-actions input[type=checkbox]");
+    assert.equal((await s.active()).meta.flow, false);
+    await s.typeInto(wide.id, "One\\nTwo\\nThree\\nFour\\nFive\\nSix".replaceAll("\\n", "\n"));
+    assert.equal(await top(), below.top, "layers stay put when spacing is off");
+    await s.evaluate(`document.querySelector('[aria-label="Delete artboard"]')?.click()`);
+    if ((await s.saved()).pages.length > 2) { await s.key("Escape"); await s.click('[aria-label="Delete artboard"]'); }
+    await s.waitPages(2);
+    pass("Spacing follows a dragged width and changes to every layer, and can be turned off");
+
+    // Blocks take the template's look and go under its column.
+    await s.addTemplate("cv-sidebar");
+    const side = (await layers()).find(({ text }) => text === "Certificates"), count = (await layers()).length;
+    await s.selectLayer(side.id);
+    await s.openPanel("Text");
+    await s.click('[data-block="languages"]');
+    await wait(`layers.length === ${count + 3}`, "block");
+    const added = (await layers()).slice(-3);
+    assert.deepEqual(added.map(({ layerName }) => layerName), ["Section title", "Section rule", "Details"]);
+    assert.ok(added.every(({ left, width }) => Math.abs(left - 32) < 1 && width <= 194), `stays in the sidebar: ${JSON.stringify(added.map(({ left, width }) => [left, width]))}`);
+    assert.deepEqual([added[0].fontFamily, added[0].fontSize, added[0].fill], [side.fontFamily, side.fontSize, side.fill]);
+    await s.look("cv-block");
+    await s.undo();
+    assert.equal((await layers()).length, count, "a block is one undo step");
+    await s.openPanel("Templates");
+    await s.clickText("A4 page");
+    await s.waitPages(4);
+    await s.ready();
+    for (const block of ["header", "profile", "experience", "job", "education", "skills"]) {
+      const before = (await layers()).length;
+      if (!await s.evaluate(`!!document.querySelector('[data-block="${block}"]')?.offsetParent`)) await s.openPanel("Text");
+      await s.click(`[data-block="${block}"]`);
+      await wait(`layers.length > ${before}`, block);
+    }
+    const built = (await layers()).filter(({ type }) => type === "Textbox");
+    assert.ok(built.every(({ top, height: tall }) => top + tall < 1123), "everything fits");
+    await s.evaluate("document.activeElement?.blur()");
+    await s.key("Escape");
+    await s.look("cv-from-blocks");
+    for (let full = 0; full < 12 && !await s.evaluate(`document.body.textContent.includes('no room left')`); full++) {
+      if (!await s.evaluate(`!!document.querySelector('[data-block="job"]')?.offsetParent`)) await s.openPanel("Text");
+      await s.click('[data-block="job"]');
+      await sleep(350);
+    }
+    assert.ok(await s.evaluate(`document.body.textContent.includes('no room left')`), "a full page says so");
+    assert.ok((await layers()).every(({ top, height: tall }) => top + tall < 1123), "nothing lands off the page");
+    const saved = await s.active();
+    await s.reopen();
+    assert.equal((await s.active()).json, saved.json, "lists and styles survive a reload unchanged");
+    pass("Blocks build a CV from an empty page, match a template, and stop when the page is full");
+    await s.end();
+  },
+
   async layouts(url) {
     const s = await session(url);
     await s.openPanel("Brand");
@@ -1173,7 +1338,7 @@ const sections = {
         assert.ok(await reachable(`.tool-rail [aria-label="${label}"]`), `${label} is reachable at ${width}`);
       const label = `${theme}-${width}`;
       await s.click('.tool-rail [aria-label="Templates"]');
-      await s.until(`document.querySelectorAll('.template-card').length === 60`, "templates");
+      await s.until(`document.querySelectorAll('.template-card').length === 70`, "templates");
       await sleep(250);
       assert.ok(await inside("#assets-panel"), `templates fit at ${width}`);
       assert.ok(await reachable('[data-template="post-quote"]'));
@@ -1207,7 +1372,7 @@ const sections = {
     await s.evaluate(`document.querySelector('.tool-rail [aria-label="Templates"]').focus()`);
     await s.S("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r" });
     await s.S("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
-    await s.until(`document.querySelectorAll('.template-card').length === 60`, "templates by keyboard");
+    await s.until(`document.querySelectorAll('.template-card').length === 70`, "templates by keyboard");
     const tabTo = async (match, limit = 40) => { for (let i = 0; i < limit; i++) { await s.key("Tab"); if (match.test(await focused() ?? "")) return; } throw new Error(`Not reached by keyboard: ${match}, at ${await focused()}`); };
     const press = async () => { await s.S("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r" }); await s.S("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 }); await sleep(200); };
     await tabTo(/^Use Room to grow template/);

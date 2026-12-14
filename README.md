@@ -22,13 +22,16 @@ npm run preview     # Serve the production build
 ## Editor features
 
 - Edit multiple named artboards side by side on one infinite workspace. Pan, zoom, focus an artboard, or fit all artboards to the screen.
-- Start from 60 editable templates: posts, stories, posters, invitations, business cards, and slides. Search them or filter by category. Adding one is a single undo step.
+- Start from 70 editable templates: posts, stories, posters, invitations, business cards, slides, and CVs with a matching cover letter. Search them or filter by category. Adding one is a single undo step.
 - Save brand kits with logos, five color roles, and heading and body fonts. Preview a kit on the selection, one artboard, or the whole project before applying it. Layers you styled by hand keep their look unless you include them.
 - Use **Resize and copy** to turn one design into several sizes at once. Text rewraps, pictures crop around their focal point, and anything that needs attention is listed for review.
 - Edit photos without changing the original: eight filters, sliders for exposure, contrast, saturation, warmth, and sharpness, and cropping with free or fixed shapes. Exports use the full-size picture.
 - Replace a picture while keeping its frame. Set its focal point, and choose how a layer is anchored when resized.
 - Add eight shapes, text, botanical photos, and uploaded images. Drag shapes, text, photos, icons, or image files to an exact position on any artboard, including after panning and zooming.
-- Browse 40 editable Lucide vector icons, search by name or keyword, filter by category, and insert by clicking or dragging. Resize, rotate, and recolor inserted icons.
+- Build a CV from ready-made blocks: name and contact, profile, experience, education, skills, languages, and certificates. Blocks copy the style of the page they join.
+- Make bulleted and numbered lists with hanging indents, and set line and letter spacing. Select words inside a text box to change only their weight, style, size, font, or color. Select several layers to restyle all of their text at once.
+- On A4 and Letter pages, layers below a text box move as it grows or shrinks. Turn this off with **Keep spacing** in the artboard properties.
+- Browse 52 editable Lucide vector icons, search by name or keyword, filter by category, and insert by clicking or dragging. Resize, rotate, and recolor inserted icons.
 - Select, move, resize, and rotate objects using Fabric's interactive controls. Double-click text to edit it.
 - Set dimensions, position, rotation, fill, opacity, font family, font size, weight, style, underline, and text alignment.
 - Manage layers: reorder by dragging, toggle visibility, lock transformations, duplicate, group, ungroup, and delete.
@@ -58,6 +61,7 @@ npm run preview     # Serve the production build
 | Copy / paste                  | Ctrl/⌘ C / Ctrl/⌘ V             |
 | Select all layers             | Ctrl/⌘ A                        |
 | Save to browser               | Ctrl/⌘ S                        |
+| Bold / italic / underline while typing | Ctrl/⌘ B / I / U       |
 | Delete                        | Delete or Backspace             |
 | Move / move by 10 px          | Arrow keys / Shift + arrow keys |
 | Zoom                          | Ctrl/⌘ + scroll                 |
@@ -72,7 +76,7 @@ These checks run the production build in a clean headless browser, so build firs
 npm run build
 npm test                  # Geometry, saved files, brand kits, and template checks
 npm run test:browser      # Editing, phones, touch, themes, and exports
-npm run test:acceptance   # Old projects, recovery, PDFs, photo editing, templates, brand kits, and resizing
+npm run test:acceptance   # Old projects, recovery, PDFs, CVs, photo editing, templates, brand kits, and resizing
 ```
 
 Run part of the acceptance suite by naming sections, for example `node scripts/acceptance.mjs brand resize`.
@@ -88,6 +92,7 @@ The smoke test launches an isolated headless Chromium profile and checks 16 resp
 - `src/bundle.ts`: writing portable project files and their size limit.
 - `src/history.ts`, `src/commands.ts`: undo history and actions that make one undo step.
 - `src/pdf.ts`, `src/paper.ts`: PDF files, and page sizes, reading order, and links.
+- `src/text.ts`, `src/flow.ts`, `src/blocks.ts`: lists and word styling, spacing on document pages, and CV blocks.
 - `src/render.ts`: offscreen drawing for exports and previews.
 - `src/photo.ts`, `src/photoRender.ts`: photo edits, cropping, and drawing them at preview or full size.
 - `src/templates.ts`, `src/brand.ts`, `src/resize.ts`, `src/layout.ts`: templates, brand kits, and resizing.

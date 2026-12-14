@@ -8,6 +8,7 @@ import { refreshIds } from "../../src/schema.ts";
 import { cards } from "./cards.ts";
 import { Studio } from "./dsl.ts";
 import type { Definition, Media } from "./dsl.ts";
+import { cvs } from "./cvs.ts";
 import { invitations } from "./invitations.ts";
 import { posters } from "./posters.ts";
 import { posts } from "./posts.ts";
@@ -16,7 +17,7 @@ import { stories } from "./stories.ts";
 
 const catalog: [string, Definition[]][] = [
   ["Posts", posts], ["Stories", stories], ["Posters", posters],
-  ["Invitations", invitations], ["Business cards", cards], ["Slides", slides],
+  ["Invitations", invitations], ["Business cards", cards], ["Slides", slides], ["CVs", cvs],
 ];
 type MediaFile = { name: string; file: string; credit: string };
 

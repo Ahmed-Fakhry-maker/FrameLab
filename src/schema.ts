@@ -34,6 +34,8 @@ export type PhotoAdjust = {
   /** From 0 to 100. */
   sharpness?: number;
 };
+/** How every line of a text layer is marked. */
+export type ListKind = "bullet" | "number";
 export type ReviewFlag = {
   objectId: string;
   kind: "overflow" | "clipped" | "small-text" | "overlap";
@@ -48,6 +50,8 @@ export type PageMeta = {
   background?: { color: PaletteRole; manual?: boolean };
   review?: ReviewFlag[];
   credits?: string[];
+  /** False when layers below should stay put as text above them grows. */
+  flow?: false;
 };
 export type Page = {
   id: string;
@@ -94,6 +98,7 @@ export type Layer = Record<string, unknown> & {
   layout?: LayoutHints;
   adjust?: PhotoAdjust;
   link?: string;
+  list?: ListKind;
 };
 export type CanvasJson = { objects: Layer[]; background?: unknown; version?: string };
 
@@ -169,6 +174,7 @@ export const parseLink = (value: unknown) => {
   const link = text(value, 2000);
   return link && linkAddress(link) ? link : undefined;
 };
+export const parseList = (value: unknown) => oneOf(value, ["bullet", "number"] as const);
 function parseMeta(value: unknown): PageMeta | undefined {
   if (!isObject(value)) return undefined;
   const background = isObject(value.background) ? value.background : {};
@@ -192,6 +198,7 @@ function parseMeta(value: unknown): PageMeta | undefined {
     background: color ? { color, ...(background.manual === true ? { manual: true } : {}) } : undefined,
     review: review.length ? review : undefined,
     credits: credits.length ? credits : undefined,
+    flow: value.flow === false ? false : undefined,
   });
 }
 
@@ -218,7 +225,7 @@ export function normalizeCanvas(json: string, newId: () => string = () => crypto
       changed = true;
     }
     seen.add(layer.id);
-    for (const [key, parse] of [["brand", parseBrandLink], ["layout", parseLayout], ["adjust", parseAdjust], ["link", parseLink]] as const) {
+    for (const [key, parse] of [["brand", parseBrandLink], ["layout", parseLayout], ["adjust", parseAdjust], ["link", parseLink], ["list", parseList]] as const) {
       if (layer[key] === undefined) continue;
       const clean = parse(layer[key]);
       if (JSON.stringify(clean) === JSON.stringify(layer[key])) continue;
