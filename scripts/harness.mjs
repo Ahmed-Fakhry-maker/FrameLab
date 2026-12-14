@@ -26,6 +26,23 @@ export function findChrome() {
   return chrome;
 }
 
+/** Read the port Chrome chose. Windows can lock the file, or show it empty, while Chrome is still writing it. */
+export async function readPort(file, limit = 60000) {
+  const deadline = Date.now() + limit;
+  let reason = "the file is incomplete";
+  while (Date.now() < deadline) {
+    try {
+      const [port, address] = fs.readFileSync(file, "utf8").split("\n");
+      if (Number(port) && address) return port;
+    } catch (error) {
+      if (!["ENOENT", "EBUSY", "EPERM", "EACCES"].includes(error.code)) throw error;
+      reason = error.code;
+    }
+    await sleep(100);
+  }
+  throw new Error(`Chrome did not start: ${reason}`);
+}
+
 export async function launch({ downloads, flags = [] } = {}) {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), "framelab-check-"));
   const child = spawn(
@@ -45,8 +62,7 @@ export async function launch({ downloads, flags = [] } = {}) {
     { stdio: "ignore", windowsHide: true },
   );
   const portFile = path.join(profile, "DevToolsActivePort");
-  for (let i = 0; i < 600 && !fs.existsSync(portFile); i++) await sleep(100);
-  const port = fs.readFileSync(portFile, "utf8").split("\n")[0];
+  const port = await readPort(portFile);
   const version = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json();
   const ws = new WebSocket(version.webSocketDebuggerUrl);
   await new Promise((resolve, reject) => {
