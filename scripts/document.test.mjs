@@ -11,6 +11,7 @@ import { packProject, PROJECT_FILE_LIMIT, ProjectFileError } from "../src/bundle
 import { adjustKeys, adjustPixels, isNeutral, moveCrop, photoPresets, resizeCrop, sharpenRadius, shapeCrop } from "../src/photo.ts";
 import { applyKit, contrast, markManual, replaceFonts } from "../src/brand.ts";
 import { fitAxis } from "../src/layout.ts";
+import { linkAddress, paperOf, paperSizes, POINTS, readingOrder } from "../src/paper.ts";
 import { checkTemplates } from "./check-templates.mjs";
 
 const fixtures = fs.readdirSync("fixtures/v1").filter((name) => name.endsWith(".framelab"));
@@ -302,4 +303,39 @@ test("crop frames stay inside the picture and keep their shape", () => {
       edge(box).forEach((value, axis) => assert.ok(Math.abs(value - edge(from)[axis]) < 0.001, "the opposite corner stays put"));
     }
   }
+});
+
+const at = (left, top, width, height = 16) => ({ left, top, width, height });
+const readNames = (boxes) => readingOrder(Object.values(boxes)).map((index) => Object.keys(boxes)[index]);
+
+test("text is read in the order a person would read it", () => {
+  // Layer order is deliberately mixed up in every case.
+  assert.deepEqual(readNames({ date2: at(600, 200, 90), job1: at(60, 100, 200), date1: at(600, 102, 90, 12), about1: at(60, 120, 500, 40), job2: at(60, 200, 200), name: at(60, 20, 300, 40) }),
+    ["name", "job1", "date1", "about1", "job2", "date2"], "dates stay beside their jobs");
+  assert.deepEqual(readNames({ main2: at(300, 260, 400, 60), side1: at(20, 130, 200), main1: at(300, 100, 400, 120), side2: at(20, 180, 200, 90), name: at(20, 20, 700, 40) }),
+    ["name", "side1", "side2", "main1", "main2"], "a sidebar below a full-width name is read whole");
+  assert.deepEqual(readNames({ c: at(440, 50, 100), a: at(20, 50, 100), b: at(230, 50, 100) }), ["a", "b", "c"], "a contact row reads across");
+  assert.deepEqual(readNames({ shadow: at(20, 50, 100, 40), title: at(22, 52, 100, 40), above: at(20, 10, 100) }), ["shadow", "title", "above"], "stacked text keeps its layer order");
+  assert.deepEqual(readingOrder([]), []);
+});
+
+test("links accept web, email, and phone addresses only", () => {
+  const expected = {
+    "example.com": "https://example.com/", " https://example.com/a?b=1 ": "https://example.com/a?b=1", "example.com:8080/x": "https://example.com:8080/x",
+    "me@example.com": "mailto:me@example.com", "mailto:me@example.com": "mailto:me@example.com",
+    "+20 (100) 123-4567": "tel:+201001234567", "tel:12345": "tel:12345",
+  };
+  for (const [typed, address] of Object.entries(expected)) assert.equal(linkAddress(typed), address, typed);
+  for (const typed of ["", "hello", "two words.com", "javascript:alert(1)", "data:text/html,x", "file:///c:/x", "ftp://example.com", "me@", "https://"])
+    assert.equal(linkAddress(typed), undefined, typed);
+  const { json } = normalizeCanvas(JSON.stringify({ objects: [rect({ id: "a", link: "javascript:alert(1)" }), rect({ id: "b", link: "example.com" }), rect({ id: "c", link: 5 })] }));
+  assert.deepEqual(JSON.parse(json).objects.map(({ link }) => link), [undefined, "example.com", undefined], "unsafe links are removed when a file opens");
+});
+
+test("paper sizes match real sheets in either orientation", () => {
+  const [a4] = paperSizes;
+  assert.ok(Math.abs(a4.width * POINTS - 595.28) < 0.5 && Math.abs(a4.height * POINTS - 841.89) < 0.5);
+  assert.equal(paperOf({ width: 1123, height: 794 })?.id, "a4");
+  assert.equal(paperOf({ width: 816, height: 1056 })?.id, "letter");
+  assert.equal(paperOf({ width: 540, height: 700 }), undefined);
 });

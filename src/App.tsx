@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Canvas, Textbox, FabricImage, ActiveSelection, Group } from "fabric";
+import { Canvas, Textbox, FabricImage, ActiveSelection, Group, Line } from "fabric";
 import type { FabricObject } from "fabric";
 import {
   ArrowLeft,
@@ -68,9 +68,11 @@ import {
 import { defaultFonts, loadDesignImage, makeElement, named, palette } from "./editor";
 import type { DesignObject } from "./editor";
 import { ProjectFileError } from "./bundle";
-import { bundleProject, legacyCopy, openOtherVersion, openProjectFile } from "./files";
-import { bundledFonts, loadFont, missingFonts, systemFonts } from "./fonts";
-import { canonical, exportPage, serialize, thumbnail, idle, withSurface } from "./render";
+import { bundleProject, legacyCopy, openOtherVersion, readProjectFile } from "./files";
+import { bundledFonts, loadFont, loadFonts, missingFonts, systemFonts } from "./fonts";
+import { paperOf, paperSizes } from "./paper";
+import type { Paper } from "./paper";
+import { canonical, exportPage, exportPdf, serialize, thumbnail, idle, withSurface } from "./render";
 import type { ExportFormat } from "./render";
 import type { Layer, Page } from "./schema";
 import { setThumbnail, useProject, useThumbnails } from "./store";
@@ -80,6 +82,7 @@ import { BrandDialog } from "./BrandDialog";
 import { BrandPanel } from "./BrandPanel";
 import type { BrandTarget } from "./BrandPanel";
 import { CropDialog } from "./CropDialog";
+import { NumberField } from "./Fields";
 import { FontDialog } from "./FontDialog";
 import { LayerSettings } from "./LayerSettings";
 import { cropPhoto, renderPhoto } from "./photoRender";
@@ -96,8 +99,9 @@ import "./App.css";
 import "./features.css";
 
 type Tool = "select" | "hand" | "text" | "shapes" | "images" | "templates" | "brand";
+type PdfPages = "one" | "same" | "all";
 type Placement = { x: number; y: number; canvas: Canvas; pageId: string };
-type Modal = "export" | "shortcuts" | "projects" | "preview" | "resize" | "brand" | "fonts" | "crop" | null;
+type Modal = "export" | "shortcuts" | "projects" | "preview" | "resize" | "brand" | "fonts" | "crop" | "replace" | null;
 /** Artboards beyond this many stay on screen as pictures until they are selected. */
 const LIVE_ARTBOARDS = 6;
 function useMediaQuery(query: string) {
@@ -233,6 +237,8 @@ function App() {
   const [format, setFormat] = useState<ExportFormat>("PNG");
   const [exportScale, setExportScale] = useState("2");
   const [exporting, setExporting] = useState(false);
+  const [pdfPages, setPdfPages] = useState<PdfPages | null>(null);
+  const [incoming, setIncoming] = useState<Awaited<ReturnType<typeof readProjectFile>> | null>(null);
   // A message from startup stays until it is dismissed.
   const [toast, setToast] = useState(() => useProject.getState().notice);
   const [inspectorTab, setInspectorTab] = useState("Design");
@@ -492,6 +498,8 @@ function App() {
       }
       if ("fontFamily" in values) target.brand = markManual(target.brand, "font");
       target.set(values);
+      // A line has no inside to fill, so its color is its stroke.
+      if (typeof values.fill === "string" && (target as FabricObject) instanceof Line) target.set({ stroke: values.fill });
       target.setCoords();
     }
     obj.set("dirty", true);
@@ -510,9 +518,18 @@ function App() {
     [commitCanvas],
   );
   const addText = useCallback(
-    (kind = "heading", placement?: Placement) => {
+    async (kind = "heading", placement?: Placement) => {
       const c = placement?.canvas || canvas.current;
+      const pageId = placement?.pageId || useProject.getState().activeId;
+      const page = useProject.getState().pages.find(({ id }) => id === pageId);
       if (!c) return;
+      const fonts = defaultFonts();
+      if (page && paperOf(page)) {
+        // Included fonts can go inside a PDF, which keeps document text sharp.
+        Object.assign(fonts, { heading: "Lora", body: "DM Sans" });
+        await loadFonts(Object.values(fonts));
+        if (canvases.current.get(pageId) !== c) return;
+      }
       const obj = named(
         new Textbox(
           kind === "heading"
@@ -525,7 +542,7 @@ function App() {
             top: 180,
             width: 410,
             fontSize: kind === "heading" ? 48 : kind === "subheading" ? 25 : 16,
-            fontFamily: defaultFonts()[kind === "heading" ? "heading" : "body"],
+            fontFamily: fonts[kind === "heading" ? "heading" : "body"],
             fill: "#294836",
             lineHeight: 1.1,
           },
@@ -539,7 +556,7 @@ function App() {
       insertObject(c, obj, placement);
       setTool("select");
       setLeftOpen(false);
-      commitCanvas(placement?.pageId || useProject.getState().activeId, c);
+      commitCanvas(pageId, c);
     },
     [commitCanvas],
   );
@@ -697,6 +714,12 @@ function App() {
     if (backup) saveFile(new Blob([backup], { type: "application/json" }), "framelab-backup.framelab");
     setMenu(false);
   };
+  const sameSize = project.pages.filter((page) => page.width === activePage.width && page.height === activePage.height);
+  // The pages of a printed document belong together, unless someone chooses otherwise.
+  const wanted: PdfPages = pdfPages ?? (paperOf(activePage) ? "same" : "one");
+  const pdfChoice: PdfPages = wanted !== "same" ? wanted
+    : sameSize.length < 2 ? "one" : sameSize.length === project.pages.length ? "all" : "same";
+  const chosenPages = pdfChoice === "all" ? project.pages : pdfChoice === "same" ? sameSize : [activePage];
   const exportDesign = async () => {
     commit();
     const s = useProject.getState();
@@ -705,8 +728,11 @@ function App() {
     setExporting(true);
     try {
       const slug = (text: string) => text.toLowerCase().replaceAll(" ", "-");
-      saveFile(await exportPage(page, format, Number(exportScale)),
-        `${slug(s.name)}-${slug(page.name)}.${format.toLowerCase()}`);
+      const pages = format === "PDF" ? chosenPages : [page];
+      const file = format === "PDF"
+        ? await exportPdf(pages.map(({ id }) => s.pages.find((item) => item.id === id) ?? page), Number(exportScale), s.name)
+        : await exportPage(page, format, Number(exportScale));
+      saveFile(file, `${slug(s.name)}${pages.length > 1 ? "" : `-${slug(page.name)}`}.${format.toLowerCase()}`);
       setModal(null);
       notify(`${format} exported successfully`);
     } catch {
@@ -727,7 +753,7 @@ function App() {
     try { await run(); }
     catch (error) { notify(error instanceof Error ? error.message : "That did not work. Please try again."); }
   };
-  const newPage = () => tryCommand(() => showPage(addBlankPage(), "New artboard created"));
+  const newPage = (size?: Paper) => tryCommand(async () => showPage(await addBlankPage(size), "New artboard created"));
   const copyPage = () => tryCommand(async () =>
     showPage(await duplicatePage(useProject.getState().activeId), "Artboard duplicated"));
   const deletePage = () => tryCommand(() => {
@@ -832,7 +858,7 @@ function App() {
       else if (e.key === "h" || e.code === "Space") {
         e.preventDefault();
         setTool("hand");
-      } else if (e.key === "t") addText();
+      } else if (e.key === "t") void addText();
       else if (e.key === "i") {
         setTool("images");
         setTab("assets");
@@ -909,15 +935,25 @@ function App() {
   };
   const inputProject = async (file: File) => {
     try {
-      await openProjectFile(file);
-      setModal(null);
-      notify(useProject.getState().notice || "Project opened");
+      setIncoming(await readProjectFile(file));
+      setModal("replace");
     } catch (error) {
       notify(error instanceof ProjectFileError ? error.message : "Choose a valid FrameLab project file");
     }
   };
+  const openIncoming = async () => {
+    if (!incoming) return;
+    try {
+      await incoming.open();
+      notify(useProject.getState().notice || "Project opened");
+    } catch { notify("This project could not be opened. Your current project has not changed."); }
+    setIncoming(null);
+    setModal(null);
+  };
   const isText = selection instanceof Textbox;
-  const fill = typeof selection?.fill === "string" ? selection.fill : "#294836";
+  const isBold = isText && (selection.fontWeight === "bold" || Number(selection.fontWeight) >= 600);
+  const paint = (selection as FabricObject | null) instanceof Line ? selection?.stroke : selection?.fill;
+  const fill = typeof paint === "string" ? paint : "#294836";
   const shapeItems = [
     ["rectangle", "Square"],
     ["circle", "Circle"],
@@ -1356,7 +1392,7 @@ function App() {
                     setModal("brand");
                   }} />
                 ) : tab === "templates" ? (
-                  <TemplatePanel query={query} onPick={pickTemplate} onBlank={() => void newPage()} />
+                  <TemplatePanel query={query} onPick={pickTemplate} onBlank={(size) => void newPage(size)} />
                 ) : (
                   <>
                     {(assetTab === "All" || assetTab === "Shapes") && (
@@ -1425,21 +1461,21 @@ function App() {
                         <button
                           className="text-asset heading-asset"
                           draggable onDragStart={(e) => e.dataTransfer.setData("text-kind", "heading")}
-                          onClick={() => addText()}
+                          onClick={() => void addText()}
                         >
                           Add a heading<span>H1</span>
                         </button>
                         <button
                           className="text-asset subheading-asset"
                           draggable onDragStart={(e) => e.dataTransfer.setData("text-kind", "subheading")}
-                          onClick={() => addText("subheading")}
+                          onClick={() => void addText("subheading")}
                         >
                           Add a subheading<span>H2</span>
                         </button>
                         <button
                           className="text-asset body-asset"
                           draggable onDragStart={(e) => e.dataTransfer.setData("text-kind", "body")}
-                          onClick={() => addText("body")}
+                          onClick={() => void addText("body")}
                         >
                           Add a little body text<span>Body</span>
                         </button>
@@ -1658,7 +1694,7 @@ function App() {
               const text = e.dataTransfer.getData("text-kind");
               if (kind) add(kind, placement);
               else if (icon) void addIcon(icon, placement);
-              else if (text) addText(text, placement);
+              else if (text) void addText(text, placement);
               else if (image) void addImage(image, placement);
               else {
                 for (const file of e.dataTransfer.files) {
@@ -2017,45 +2053,25 @@ function App() {
                   <div className="property-grid">
                     <label>
                       <span>W</span>
-                      <input
-                        aria-label="Width"
-                        type="number"
-                        value={Math.round(
-                          selection?.getScaledWidth() || activePage.width,
-                        )}
-                        onChange={(e) => {
-                          const n = Number(e.target.value);
-                          if (!Number.isFinite(n) || n < 1 || n > 8000) return;
-                          if (selection)
-                            patch({
-                              scaleX:
-                                (selection.scaleX * n) /
-                                selection.getScaledWidth(),
-                            });
+                      <NumberField key={selection?.id ?? activePage.id} label="Width"
+                        value={Math.round(selection?.getScaledWidth() || activePage.width)}
+                        onChange={(n) => {
+                          // Text rewraps to a new width. Stretching it would distort the letters.
+                          if (isText) patch({ width: n / selection.scaleX });
+                          else if (selection)
+                            patch({ scaleX: (selection.scaleX * n) / selection.getScaledWidth() });
                           else setPageSize(activePage.id, { width: n });
-                        }}
-                      />
+                        }} />
                     </label>
                     <label>
                       <span>H</span>
-                      <input
-                        aria-label="Height"
-                        type="number"
-                        value={Math.round(
-                          selection?.getScaledHeight() || activePage.height,
-                        )}
-                        onChange={(e) => {
-                          const n = Number(e.target.value);
-                          if (!Number.isFinite(n) || n < 1 || n > 8000) return;
-                          if (selection)
-                            patch({
-                              scaleY:
-                                (selection.scaleY * n) /
-                                selection.getScaledHeight(),
-                            });
+                      <NumberField key={selection?.id ?? activePage.id} label="Height"
+                        disabled={isText} title={isText ? "Text sets its own height" : undefined}
+                        value={Math.round(selection?.getScaledHeight() || activePage.height)}
+                        onChange={(n) => {
+                          if (selection) patch({ scaleY: (selection.scaleY * n) / selection.getScaledHeight() });
                           else setPageSize(activePage.id, { height: n });
-                        }}
-                      />
+                        }} />
                     </label>
                   </div>
                   {selection && (
@@ -2105,6 +2121,17 @@ function App() {
                   </div>
                   {!selection && (
                     <div className="page-actions">
+                      <label className="stacked-field">
+                        Page size
+                        <select aria-label="Page size" value={paperOf(activePage)?.id ?? ""}
+                          onChange={(e) => {
+                            const paper = paperSizes.find(({ id }) => id === e.target.value);
+                            if (paper) setPageSize(activePage.id, { width: paper.width, height: paper.height });
+                          }}>
+                          <option value="" disabled>Custom</option>
+                          {paperSizes.map((paper) => <option key={paper.id} value={paper.id}>{paper.name} ({paper.note})</option>)}
+                        </select>
+                      </label>
                       <button className="panel-export-button" onClick={() => { commit(); setModal("resize"); }}>
                         <Scaling size={14} />
                         Resize and copy
@@ -2149,13 +2176,11 @@ function App() {
                     <div className="property-grid">
                       <select
                         aria-label="Font weight"
-                        value={String(selection.fontWeight)}
+                        value={isBold ? "bold" : "normal"}
                         onChange={(e) => patch({ fontWeight: e.target.value })}
                       >
                         <option value="normal">Regular</option>
                         <option value="bold">Bold</option>
-                        <option value="400">Regular</option>
-                        <option value="700">Bold</option>
                       </select>
                       <label>
                         <Type size={13} />
@@ -2175,13 +2200,10 @@ function App() {
                       <IconButton
                         icon={Bold}
                         label="Bold text"
-                        active={selection.fontWeight === "bold"}
+                        active={isBold}
                         onClick={() =>
                           patch({
-                            fontWeight:
-                              selection.fontWeight === "bold"
-                                ? "normal"
-                                : "bold",
+                            fontWeight: isBold ? "normal" : "bold",
                           })
                         }
                       />
@@ -2416,6 +2438,8 @@ function App() {
                           ? "Missing fonts"
                           : modal === "crop"
                           ? "Crop picture"
+                          : modal === "replace"
+                          ? "Open another project"
                           : "Keyboard shortcuts"
             }
             onClick={(e) => e.stopPropagation()}
@@ -2460,6 +2484,20 @@ function App() {
                 setModal(null);
                 notify("Picture cropped");
               }} />
+            ) : modal === "replace" && incoming ? (
+              <>
+                <div className="modal-icon"><FolderOpen size={23} /></div>
+                <h2>Open “{incoming.name}”?</h2>
+                <p>It will replace “{project.name}”, the project saved in this browser. Download that first if you want to keep it.</p>
+                <button className="panel-export-button" onClick={() => void downloadProject()}>
+                  <Download size={14} />
+                  Download current project
+                </button>
+                <button className="primary-button modal-primary" data-replace-project onClick={() => void openIncoming()}>
+                  <FolderOpen size={16} />
+                  Open and replace
+                </button>
+              </>
             ) : modal === "preview" ? (
               <img
                 className="design-preview-image"
@@ -2496,11 +2534,24 @@ function App() {
                   >
                     <option value="PNG">PNG — High-quality image</option>
                     <option value="SVG">SVG — Scalable vector</option>
-                    <option value="PDF">PDF — Ready to print</option>
+                    <option value="PDF">PDF — Print, or send with selectable text</option>
                   </select>
                 </label>
+                {format === "PDF" && project.pages.length > 1 && (
+                  <label className="modal-field modal-field-pages">
+                    Pages
+                    <select aria-label="Pages" value={pdfChoice} onChange={(e) => setPdfPages(e.target.value as PdfPages)}>
+                      <option value="one">This artboard only</option>
+                      {sameSize.length > 1 && sameSize.length < project.pages.length &&
+                        <option value="same">
+                          {paperOf(activePage) ? `All ${paperOf(activePage)!.name} pages` : "All artboards this size"} ({sameSize.length})
+                        </option>}
+                      <option value="all">All artboards ({project.pages.length})</option>
+                    </select>
+                  </label>
+                )}
                 <label className="modal-field">
-                  Resolution
+                  {format === "PDF" ? "Picture detail" : "Resolution"}
                   <select
                     value={exportScale}
                     onChange={(e) => setExportScale(e.target.value)}

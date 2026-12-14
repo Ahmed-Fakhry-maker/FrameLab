@@ -318,6 +318,8 @@ try {
     nodeId,
     files: [path.join(downloads, savedFile)],
   });
+  await until(`!!document.querySelector('[data-replace-project]')`, "question before replacing");
+  await click("[data-replace-project]");
   await until(`(() => {
     const project = JSON.parse(localStorage.getItem('framelab-project-v2'));
     return JSON.parse(project.pages.find(({ id }) => id === project.activeId).json).objects.length === ${JSON.parse(saved.pages[0].json).objects.length};

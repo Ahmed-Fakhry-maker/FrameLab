@@ -1,5 +1,6 @@
 // Project file formats. This module has no browser dependencies so that Node
 // checks can exercise parsing and migration directly.
+import { linkAddress } from "./paper.ts";
 
 export type PageType = "artboard" | "slide";
 export type PaletteRole = "primary" | "secondary" | "accent" | "background" | "text";
@@ -92,6 +93,7 @@ export type Layer = Record<string, unknown> & {
   brand?: BrandLink;
   layout?: LayoutHints;
   adjust?: PhotoAdjust;
+  link?: string;
 };
 export type CanvasJson = { objects: Layer[]; background?: unknown; version?: string };
 
@@ -162,6 +164,11 @@ export function parseAdjust(value: unknown): PhotoAdjust | undefined {
     warmth: amount("warmth"), sharpness: amount("sharpness", 0),
   });
 }
+/** Keep only addresses that are safe to open: web, email, and phone. */
+export const parseLink = (value: unknown) => {
+  const link = text(value, 2000);
+  return link && linkAddress(link) ? link : undefined;
+};
 function parseMeta(value: unknown): PageMeta | undefined {
   if (!isObject(value)) return undefined;
   const background = isObject(value.background) ? value.background : {};
@@ -211,7 +218,7 @@ export function normalizeCanvas(json: string, newId: () => string = () => crypto
       changed = true;
     }
     seen.add(layer.id);
-    for (const [key, parse] of [["brand", parseBrandLink], ["layout", parseLayout], ["adjust", parseAdjust]] as const) {
+    for (const [key, parse] of [["brand", parseBrandLink], ["layout", parseLayout], ["adjust", parseAdjust], ["link", parseLink]] as const) {
       if (layer[key] === undefined) continue;
       const clean = parse(layer[key]);
       if (JSON.stringify(clean) === JSON.stringify(layer[key])) continue;

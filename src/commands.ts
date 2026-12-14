@@ -3,6 +3,7 @@ import { ActiveSelection, Group } from "fabric";
 import type { Canvas, FabricObject } from "fabric";
 import { freshIds, named } from "./editor.ts";
 import type { DesignObject } from "./editor.ts";
+import { paperOf } from "./paper.ts";
 import { canonical } from "./render.ts";
 import { refreshIds } from "./schema.ts";
 import type { Page } from "./schema.ts";
@@ -26,10 +27,17 @@ export function insertPages(added: Page[], afterId?: string) {
   return added[0].id;
 }
 
-export function addBlankPage(size: { width: number; height: number } = { width: 540, height: 700 }) {
+/** Add an empty artboard. Paper sizes are white, and follow the artboard they continue. */
+export async function addBlankPage(size?: { width: number; height: number }) {
+  const { pages, activeId } = state();
+  const current = pages.find((page) => page.id === activeId);
+  const follows = !size && !!current && !!paperOf(current);
+  const { width, height } = size ?? (follows ? current : { width: 540, height: 700 });
+  const json = paperOf({ width, height })
+    ? await canonical({ json: JSON.stringify({ objects: [], background: "#ffffff" }), width, height }) : null;
   return insertPages([{
-    id: crypto.randomUUID(), name: `Artboard ${state().pages.length + 1}`, type: "artboard", json: null, ...size,
-  }]);
+    id: crypto.randomUUID(), name: `Artboard ${pages.length + 1}`, type: "artboard", json, width, height,
+  }], follows ? activeId : undefined);
 }
 
 export async function duplicatePage(id: string) {
