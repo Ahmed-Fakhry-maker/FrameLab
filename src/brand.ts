@@ -58,6 +58,9 @@ function placeLogo(layer: Layer, kit: BrandKit, page?: { width: number; height: 
     top: top + dx * Math.sin(turn) + dy * Math.cos(turn),
     brand: { ...layer.brand, box },
   });
+  // Edits to the old picture do not fit the new one.
+  delete layer.cutout;
+  delete layer.retouch;
   return true;
 }
 

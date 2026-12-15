@@ -5,10 +5,13 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { HISTORY_LIMIT, MERGE_WINDOW, record, startHistory, step } from "../src/history.ts";
 import {
-  assetsIn, migrateV1, normalizeCanvas, paletteRoles, parseAdjust, parseBundle, parseKit, parseProject, projectAssets, refreshIds, walkLayers,
+  assetsIn, migrateV1, normalizeCanvas, paletteRoles, parseAdjust, parseBundle, parseCutout, parseKit, parseProject, parseRetouch, PATCH_LIMIT, projectAssets, refreshIds, walkLayers,
 } from "../src/schema.ts";
 import { packProject, PROJECT_FILE_LIMIT, ProjectFileError } from "../src/bundle.ts";
 import { adjustKeys, adjustPixels, isNeutral, moveCrop, photoPresets, resizeCrop, sharpenRadius, shapeCrop } from "../src/photo.ts";
+import { edgeColors, findSubject, KEEP, refineSubject, REMOVE, splitGrid } from "../src/cutout.ts";
+import { erase, fillHole } from "../src/erase.ts";
+import { cutouts, erasures, judge } from "./photo-fixtures.mjs";
 import { applyKit, contrast, markManual, replaceFonts } from "../src/brand.ts";
 import { fitAxis } from "../src/layout.ts";
 import { layersBelow, linkAddress, paperOf, paperSizes, POINTS, readingOrder } from "../src/paper.ts";
@@ -302,6 +305,112 @@ test("photo recipes are cleaned when a project opens", () => {
   assert.equal(adjustKeys.length, 5);
 });
 
+test("cutouts and repairs are checked when a project opens, and their files travel with it", () => {
+  const mask = `asset:${"a".repeat(64)}`, edge = `asset:${"b".repeat(64)}`, src = `asset:${"c".repeat(64)}`;
+  const patch = { src, x: -2, y: 4.5, width: 10, height: 20 };
+  assert.deepEqual(parseCutout({ mask, edge, extra: 1 }), { mask, edge });
+  assert.deepEqual(parseCutout({ mask, edge: "https://example.com/a.png" }), { mask });
+  assert.equal(parseCutout({ mask: "javascript:1", edge }), undefined);
+  assert.deepEqual(parseRetouch([patch, { ...patch, width: 0 }, { ...patch, x: "1" }, { ...patch, src: "x" }, null]), [patch]);
+  assert.equal(parseRetouch([]), undefined);
+  assert.equal(parseRetouch(Array(PATCH_LIMIT + 5).fill(patch)).length, PATCH_LIMIT);
+  const json = JSON.stringify({ objects: [{ type: "Image", id: "photo", src, cutout: { mask, edge }, retouch: [patch] }] });
+  assert.equal(normalizeCanvas(json).json, json, "valid edits are left alone");
+  assert.deepEqual(new Set(assetsIn(json)), new Set([mask, edge, src].map((id) => id.slice(6))));
+});
+test("a brand logo that replaces an edited picture drops the old picture's cutout", () => {
+  const kit = { id: "kit", name: "Kit", colors: Object.fromEntries(paletteRoles.map((role) => [role, "#123456"])), fonts: { heading: "Inter", body: "Inter" },
+    logos: [{ assetId: "d".repeat(64), name: "Logo", width: 100, height: 50 }] };
+  const json = JSON.stringify({ objects: [{ type: "Image", id: "logo", src: `asset:${"c".repeat(64)}`, width: 10, height: 10, left: 0, top: 0, brand: { logo: true },
+    cutout: { mask: `asset:${"a".repeat(64)}` }, retouch: [{ src: `asset:${"b".repeat(64)}`, x: 0, y: 0, width: 5, height: 5 }] }] });
+  const [layer] = JSON.parse(applyKit({ id: "1", name: "1", type: "artboard", width: 100, height: 100, json }, kit).page.json).objects;
+  assert.ok(layer.src.includes("d".repeat(64)) && !layer.cutout && !layer.retouch);
+});
+test("the outline takes the cheapest path between two sides", () => {
+  // Compare with every possible split of small random grids.
+  let state = 5;
+  const next = () => (state = (state * 16807) % 2147483647) / 2147483647;
+  for (let round = 0; round < 40; round++) {
+    const w = 4, h = 3, n = w * h, ways = [[1, 0], [0, 1], [1, 1], [-1, 1]];
+    const pull = Float32Array.from({ length: n }, () => Math.round((next() - 0.5) * 20)), links = ways.map(() => Float32Array.from({ length: n }, () => Math.round(next() * 8)));
+    const price = (side) => {
+      let sum = 0;
+      for (let i = 0; i < n; i++) {
+        sum += side(i) ? Math.max(0, -pull[i]) : Math.max(0, pull[i]);
+        ways.forEach(([dx, dy], d) => { const x = i % w + dx, y = (i / w | 0) + dy; if (x >= 0 && x < w && y < h && side(i) !== side(y * w + x)) sum += links[d][i]; });
+      }
+      return sum;
+    };
+    let least = Infinity;
+    for (let bits = 0; bits < 1 << n; bits++) least = Math.min(least, price((i) => bits >> i & 1));
+    const found = splitGrid(w, h, pull, links);
+    assert.equal(price((i) => found[i]), least, `grid ${round}`);
+  }
+});
+test("subjects are found with clean edges on hair, blur, and busy backgrounds", () => {
+  // Limits sit just above the results reviewed by eye with scripts/review-photos.mjs.
+  const limits = { hair: [0.97, 0.16], busy: [0.99, 0.05], soft: [0.95, 0.18] };
+  for (const { name, make } of cutouts.filter((fixture) => limits[fixture.name])) {
+    const { pixels, alpha } = make(), found = findSubject(pixels), { overlap, edge } = judge(found, alpha, pixels.width);
+    assert.ok(overlap >= limits[name][0] && edge <= limits[name][1], `${name}: overlap ${overlap}, edge error ${edge}`);
+    const tint = edgeColors(pixels, found);
+    for (let i = 0; i < found.length; i++) if (!found[i] || found[i] === 255) assert.equal(tint[i * 4 + 3], 0, "solid and hidden pixels keep their color");
+  }
+});
+test("an empty wall has no subject", () => {
+  const { clean } = erasures.find(({ name }) => name === "studio").make();
+  assert.ok(findSubject(clean).every((value) => value === 0));
+});
+test("painting corrects a cutout near the brush and leaves the rest alone", () => {
+  const { pixels, alpha } = cutouts.find(({ name }) => name === "veil").make(), { width, height } = pixels;
+  const line = (x0, y0, x1, y1) => {
+    const stroke = new Uint8Array(width * height);
+    for (let step = 0; step <= 300; step++) for (let dy = -12; dy <= 12; dy++) for (let dx = -12; dx <= 12; dx++) {
+      const x = Math.round((x0 + (x1 - x0) * step / 300) * width) + dx, y = Math.round((y0 + (y1 - y0) * step / 300) * height) + dy;
+      if (x >= 0 && y >= 0 && x < width && y < height) stroke[y * width + x] = 1;
+    }
+    return stroke;
+  };
+  let found = findSubject(pixels);
+  const start = judge(found, alpha, width).overlap, hints = new Uint8Array(width * height);
+  // Sheer fabric is missed at first, so it needs two strokes.
+  for (const [index, stroke] of [line(0.25, 0.9, 0.2, 0.97), line(0.75, 0.9, 0.8, 0.97)].entries()) {
+    stroke.forEach((value, i) => { if (value) hints[i] = KEEP; });
+    const next = refineSubject(pixels, found, hints, stroke);
+    if (!index) for (let y = 0; y < height; y++) for (let x = width * 0.75 | 0; x < width; x++)
+      assert.equal(next[y * width + x], found[y * width + x], "the other side is untouched");
+    found = next;
+  }
+  const end = judge(found, alpha, width).overlap;
+  assert.ok(start < 0.8 && end > 0.97, `${start} to ${end}`);
+  const cut = line(0.5, 0.5, 0.5, 0.6);
+  cut.forEach((value, i) => { if (value) hints[i] = REMOVE; });
+  const removed = refineSubject(pixels, found, hints, cut);
+  assert.ok(removed[Math.round(height * 0.55) * width + width / 2] < 10, "removed paint stays removed");
+});
+test("erased objects are filled with matching texture", () => {
+  const limits = { studio: 4, leaves: 32, bricks: 17 };
+  for (const { name, make } of erasures) {
+    const { pixels, clean, hole } = make(), { width } = pixels, before = pixels.data.slice(), filled = fillHole(pixels, hole);
+    let off = 0, count = 0, blue = 0;
+    for (let i = 0; i < hole.length; i++) {
+      if (!hole[i]) { assert.equal(filled[i * 4], before[i * 4], "pixels outside stay the same"); continue; }
+      count++;
+      for (let c = 0; c < 3; c++) off += Math.abs(filled[i * 4 + c] - clean.data[i * 4 + c]) / 3;
+      if (filled[i * 4 + 2] > filled[i * 4] + 80 && filled[i * 4 + 2] > filled[i * 4 + 1] + 60) blue++;
+    }
+    assert.ok(off / count < limits[name], `${name} differs by ${off / count}`);
+    assert.equal(blue, 0, `${name} shows nothing of the object`);
+    assert.deepEqual(fillHole(pixels, hole), filled, "the same selection gives the same result");
+    const patch = erase(pixels, hole);
+    assert.ok(patch.width < 120 && patch.x > 0 && patch.data[3] === 0, "only the changed part is kept");
+    const middle = ((patch.height >> 1) * patch.width + (patch.width >> 1)) * 4;
+    assert.equal(patch.data[middle + 3], 255);
+    assert.ok(patch.x + patch.width <= width);
+  }
+  const all = erasures[0].make();
+  assert.equal(erase(all.pixels, all.hole.fill(1)), null, "nothing is left to copy from");
+});
 test("crop frames stay inside the picture and keep their shape", () => {
   const picture = { width: 1200, height: 800 };
   const inside = (box) => box.x >= -0.001 && box.y >= -0.001 && box.x + box.width <= 1200.001 && box.y + box.height <= 800.001 && box.width > 0 && box.height > 0;

@@ -2,16 +2,19 @@
 // Fabric saves `_originalElement` and draws `_element`.
 import { FabricImage, Point } from "fabric";
 import type { FabricObject, StaticCanvas } from "fabric";
+import { assetPicture } from "./assets.ts";
 import type { DesignObject } from "./editor.ts";
 import { adjustPixels, isNeutral, sharpenRadius } from "./photo.ts";
 import type { CropBox } from "./photo.ts";
-import type { PhotoAdjust } from "./schema.ts";
+import type { PhotoAdjust, PhotoCutout, PhotoPatch } from "./schema.ts";
 
-type Drawable = HTMLImageElement | HTMLCanvasElement;
+export type Drawable = HTMLImageElement | HTMLCanvasElement;
+/** Every edit to a picture, in the order they are drawn: repairs, adjustments, then the cutout. */
+export type PhotoRecipe = { adjust?: PhotoAdjust; cutout?: PhotoCutout; retouch?: PhotoPatch[] };
 /** The parts of a Fabric picture that separate the original from what is drawn. */
 type Internals = { _element: Drawable; _originalElement: Drawable; _filterScalingX: number; _filterScalingY: number };
 const inside = (image: FabricImage) => image as unknown as Internals;
-const sizeOf = (source: Drawable) => ({
+export const sizeOf = (source: Drawable) => ({
   width: (source as HTMLImageElement).naturalWidth || source.width,
   height: (source as HTMLImageElement).naturalHeight || source.height,
 });
@@ -30,12 +33,15 @@ FabricImage.fromObject = async function (this: typeof FabricImage, ...args: Para
   return image;
 } as typeof load;
 
-const newCanvas = (width: number, height: number) =>
+export const originalOf = (image: FabricImage) => inside(image)._originalElement;
+
+export const newCanvas = (width: number, height: number) =>
   Object.assign(document.createElement("canvas"), { width, height });
 /** Pixels handled before the page gets a chance to respond. */
 const STRIP = 1_700_000;
 /** Apply a recipe to a whole picture, drawn at `width` pixels wide. */
-export async function drawPhoto(source: Drawable, width: number, adjust: PhotoAdjust, stale = () => false) {
+export async function drawPhoto(source: Drawable, width: number, recipe: PhotoRecipe, stale = () => false) {
+  const { adjust = {}, cutout, retouch = [] } = recipe;
   const natural = sizeOf(source);
   const height = Math.max(1, Math.round(natural.height * width / natural.width));
   const radius = sharpenRadius(Math.max(natural.width, natural.height), width / natural.width);
@@ -44,15 +50,37 @@ export async function drawPhoto(source: Drawable, width: number, adjust: PhotoAd
   const result = newCanvas(width, height), output = result.getContext("2d");
   const strip = newCanvas(width, Math.min(height, rows + margin * 2)), input = strip.getContext("2d", { willReadFrequently: true });
   if (!output || !input) throw new Error("The picture is too large for this browser");
-  input.imageSmoothingQuality = "high";
-  for (let y = 0; y < height; y += rows) {
+  output.imageSmoothingQuality = input.imageSmoothingQuality = "high";
+  // A file that cannot be found leaves that part of the photo as it was.
+  const mask = cutout && await assetPicture(cutout.mask);
+  const edge = mask && cutout.edge ? await assetPicture(cutout.edge) : null;
+  const patches: { picture: ImageBitmap; patch: PhotoPatch }[] = [];
+  for (const patch of retouch) {
+    const picture = await assetPicture(patch.src);
+    if (picture) patches.push({ picture, patch });
+  }
+  if (stale()) return null;
+  const scaleX = width / natural.width, scaleY = height / natural.height;
+  const draw = (context: CanvasRenderingContext2D, top: number) => {
+    context.drawImage(source, 0, -top, width, height);
+    for (const { picture, patch } of patches)
+      context.drawImage(picture, patch.x * scaleX, patch.y * scaleY - top, patch.width * scaleX, patch.height * scaleY);
+    if (edge) context.drawImage(edge, 0, -top, width, height);
+  };
+  const neutral = isNeutral(adjust);
+  if (neutral) draw(output, 0);
+  for (let y = neutral ? height : 0; y < height; y += rows) {
     if (y) await new Promise((resolve) => setTimeout(resolve));
     if (stale()) return null;
     const top = Math.max(0, y - margin), end = Math.min(height, y + rows), tall = Math.min(height, end + margin) - top;
     input.clearRect(0, 0, strip.width, strip.height);
-    input.drawImage(source, 0, -top, width, height);
+    draw(input, top);
     const { data } = input.getImageData(0, 0, width, tall);
     output.putImageData(new ImageData(adjustPixels(data, width, tall, adjust, radius, y - top, end - top), width, end - y), 0, y);
+  }
+  if (mask) {
+    output.globalCompositeOperation = "destination-in";
+    output.drawImage(mask, 0, 0, width, height);
   }
   return result;
 }
@@ -72,7 +100,7 @@ export async function renderPhoto(image: FabricImage, quality: "draft" | "previe
   const run = (runs.get(image) ?? 0) + 1;
   runs.set(image, run);
   const picture = inside(image), source = picture._originalElement;
-  const { adjust } = image as DesignObject;
+  const { adjust, cutout, retouch } = image as DesignObject, recipe = { adjust, cutout, retouch };
   const show = (element: Drawable) => {
     picture._element = element;
     const drawn = sizeOf(element), original = sizeOf(source);
@@ -83,7 +111,7 @@ export async function renderPhoto(image: FabricImage, quality: "draft" | "previe
     image.canvas?.requestRenderAll();
   };
   const natural = sizeOf(source);
-  if (!adjust || isNeutral(adjust) || !natural.width || !natural.height) {
+  if ((isNeutral(adjust) && !cutout && !retouch?.length) || !natural.width || !natural.height) {
     if (picture._element !== source) show(source);
     return;
   }
@@ -94,10 +122,10 @@ export async function renderPhoto(image: FabricImage, quality: "draft" | "previe
   const scale = quality === "full" ? 1
     : Math.min(1, side / shown, 4096 / Math.max(natural.width, natural.height));
   const width = Math.max(1, Math.round(natural.width * scale));
-  const key = `${(source as HTMLImageElement).src}|${width}|${JSON.stringify(adjust)}`;
+  const key = `${(source as HTMLImageElement).src}|${width}|${JSON.stringify(recipe)}`;
   const known = recent.get(key);
   const stale = () => runs.get(image) !== run;
-  const result = known ?? await drawPhoto(source, width, adjust, stale);
+  const result = known ?? await drawPhoto(source, width, recipe, stale);
   if (!result || stale()) return;
   if (quality === "preview") keep(key, result);
   show(result);

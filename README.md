@@ -26,6 +26,7 @@ npm run preview     # Serve the production build
 - Save brand kits with logos, five color roles, and heading and body fonts. Preview a kit on the selection, one artboard, or the whole project before applying it. Layers you styled by hand keep their look unless you include them.
 - Use **Resize and copy** to turn one design into several sizes at once. Text rewraps, pictures crop around their focal point, and anything that needs attention is listed for review.
 - Edit photos without changing the original: eight filters, sliders for exposure, contrast, saturation, warmth, and sharpness, and cropping with free or fixed shapes. Exports use the full-size picture.
+- Remove a photo's background and correct the outline with a brush, or paint over an object to erase it. Both run on your device, so photos are never uploaded.
 - Replace a picture while keeping its frame. Set its focal point, and choose how a layer is anchored when resized.
 - Add eight shapes, text, botanical photos, and uploaded images. Drag shapes, text, photos, icons, or image files to an exact position on any artboard, including after panning and zooming.
 - Build a CV from ready-made blocks: name and contact, profile, experience, education, skills, languages, and certificates. Blocks copy the style of the page they join.
@@ -95,6 +96,7 @@ The smoke test launches an isolated headless Chromium profile and checks 16 resp
 - `src/text.ts`, `src/flow.ts`, `src/blocks.ts`: lists and word styling, spacing on document pages, and CV blocks.
 - `src/render.ts`: offscreen drawing for exports and previews.
 - `src/photo.ts`, `src/photoRender.ts`: photo edits, cropping, and drawing them at preview or full size.
+- `src/cutout.ts`, `src/erase.ts`: finding a photo's subject, and filling erased areas. `src/photoTools.ts` runs them in `src/photoWorker.ts` and stores the results.
 - `src/templates.ts`, `src/brand.ts`, `src/resize.ts`, `src/layout.ts`: templates, brand kits, and resizing.
 - `scripts/templates/`: source of the template library. Run `npm run templates` to redraw `public/templates`.
 - `src/App.tsx`: editor layout, interaction handlers, properties panels, and dialogs.

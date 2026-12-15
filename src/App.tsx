@@ -82,6 +82,8 @@ import { BrandDialog } from "./BrandDialog";
 import { BrandPanel } from "./BrandPanel";
 import type { BrandTarget } from "./BrandPanel";
 import { CropDialog } from "./CropDialog";
+import { CutoutDialog } from "./CutoutDialog";
+import { EraseDialog } from "./EraseDialog";
 import { NumberField } from "./Fields";
 import { TextSettings } from "./TextSettings";
 import { BlockPanel } from "./BlockPanel";
@@ -106,7 +108,7 @@ import "./features.css";
 type Tool = "select" | "hand" | "text" | "shapes" | "images" | "templates" | "brand";
 type PdfPages = "one" | "same" | "all";
 type Placement = { x: number; y: number; canvas: Canvas; pageId: string };
-type Modal = "export" | "shortcuts" | "projects" | "preview" | "resize" | "brand" | "fonts" | "crop" | "replace" | null;
+type Modal = "export" | "shortcuts" | "projects" | "preview" | "resize" | "brand" | "fonts" | "crop" | "cutout" | "erase" | "replace" | null;
 /** Artboards beyond this many stay on screen as pictures until they are selected. */
 const LIVE_ARTBOARDS = 6;
 function useMediaQuery(query: string) {
@@ -641,6 +643,8 @@ function App() {
       image.setElement(next.getElement() as HTMLImageElement);
       const size = image.getOriginalSize();
       image.set({ cropX: 0, cropY: 0, width: size.width, height: size.height });
+      // The cutout and repairs were made for the old picture.
+      Object.assign(image, { cutout: undefined, retouch: undefined });
       if (logo) {
         const scale = Math.min(frame.width / size.width, frame.height / size.height);
         image.set({ scaleX: scale, scaleY: scale,
@@ -672,6 +676,14 @@ function App() {
     renderPhoto(image, key ? "draft" : "preview").catch(failed);
     if (key) settlePhoto.current = setTimeout(() => void renderPhoto(image).catch(failed), 180);
     commit(key && `adjust-${key}:${(image as DesignObject).id}`);
+  };
+  const editPhoto = (change: Pick<DesignObject, "cutout" | "retouch">, message: string) => {
+    const image = canvas.current?.getActiveObject();
+    if (!(image instanceof FabricImage)) return;
+    Object.assign(image, change);
+    renderPhoto(image).catch(() => notify("This picture is too large to edit in this browser."));
+    commit();
+    notify(message);
   };
   const addIcon = async (id: string, placement?: Placement) => {
     const c = placement?.canvas || canvas.current;
@@ -2406,6 +2418,8 @@ function App() {
                     onReplaceImage={(file) => void replaceImage(file)}
                     onAdjust={adjustPhoto}
                     onCrop={() => setModal("crop")}
+                    onTool={setModal}
+                    onRestore={() => editPhoto({ retouch: undefined }, "Erased objects are back")}
                     onChange={(change, key) => {
                       const items = (canvas.current?.getActiveObjects() ?? []) as DesignObject[];
                       items.forEach(change);
@@ -2516,6 +2530,10 @@ function App() {
                           ? "Missing fonts"
                           : modal === "crop"
                           ? "Crop picture"
+                          : modal === "cutout"
+                          ? "Remove background"
+                          : modal === "erase"
+                          ? "Erase an object"
                           : modal === "replace"
                           ? "Open another project"
                           : "Keyboard shortcuts"
@@ -2561,6 +2579,16 @@ function App() {
                 commit();
                 setModal(null);
                 notify("Picture cropped");
+              }} />
+            ) : modal === "cutout" && selection instanceof FabricImage ? (
+              <CutoutDialog image={selection} onApply={(cutout) => {
+                setModal(null);
+                editPhoto({ cutout }, cutout ? "Background removed" : "The background is back");
+              }} />
+            ) : modal === "erase" && selection instanceof FabricImage ? (
+              <EraseDialog image={selection} onApply={(retouch) => {
+                setModal(null);
+                editPhoto({ retouch }, "Object erased");
               }} />
             ) : modal === "replace" && incoming ? (
               <>

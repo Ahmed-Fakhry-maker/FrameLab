@@ -6,6 +6,7 @@ import path from "node:path";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { launch, listDownloads, sleep, waitForDownload } from "./harness.mjs";
+import { cutouts, erasures } from "./photo-fixtures.mjs";
 import { readPdf } from "./pdf.mjs";
 import { compare, decodePng } from "./pixels.mjs";
 import { serve } from "./serve.mjs";
@@ -626,6 +627,239 @@ const sections = {
       await s.key("Escape");
     }
     pass("Photo tools fit phones in both themes");
+    await s.end();
+  },
+
+  async cutout(url) {
+    const s = await session(url);
+    const PAPER = [246, 243, 233];
+    const picture = async () => layersOf(await s.active()).at(-1);
+    const png = async () => decodePng(await s.exportAs("PNG"));
+    const at = ({ data, width, channels }, x, y) => [...data.subarray((Math.round(y) * width + Math.round(x)) * channels, (Math.round(y) * width + Math.round(x)) * channels + 3)];
+    const apart = (a, b) => Math.max(...a.map((value, c) => Math.abs(value - b[c])));
+    const toast = (text) => s.until(`document.querySelector('.toast')?.textContent.includes(${JSON.stringify(text)})`, text);
+    const idle = (label) => s.until(`document.querySelector('.brush-stage')?.getAttribute('aria-busy') === 'false'`, label, 600);
+    const addPhoto = async (name, canvas, boards) => {
+      const file = path.join(s.downloads, `${name}.png`);
+      fs.writeFileSync(file, canvas.toBuffer("image/png"));
+      await s.click('[aria-label="Add artboard"]');
+      await s.waitPages(boards);
+      await s.ready();
+      await s.setFiles('input[accept="image/*"]', [file]);
+      await s.until(`(() => { const project = JSON.parse(localStorage.getItem('${V2}')); return !!project.pages.find(({ id }) => id === project.activeId).json?.includes('asset:'); })()`, "photo added");
+      await s.until(`!!document.querySelector('.photo-presets')`, "photo tools");
+      return picture();
+    };
+    /** Drag across the photo in the dialog. Points are fractions of its size. */
+    const drag = async (points) => {
+      const box = await s.evaluate(`(() => { const { left, top, width, height } = document.querySelector('.brush-stage').getBoundingClientRect(); return { left, top, width, height }; })()`);
+      const path = points.map(([x, y]) => ({ x: box.left + x * box.width, y: box.top + y * box.height }));
+      await s.S("Input.dispatchMouseEvent", { type: "mousePressed", ...path[0], button: "left", buttons: 1, clickCount: 1 });
+      for (const point of path) await s.S("Input.dispatchMouseEvent", { type: "mouseMoved", ...point, button: "left", buttons: 1 });
+      await s.S("Input.dispatchMouseEvent", { type: "mouseReleased", ...path.at(-1), button: "left", clickCount: 1 });
+      await sleep(150);
+    };
+    const everywhere = async (expected, label) => {
+      const { width, height } = await s.active();
+      await s.clickText("Preview");
+      await s.until(`document.querySelector('.preview-modal img')?.complete`, "preview");
+      const shown = await s.rasterize(await s.evaluate(`document.querySelector('.preview-modal img').src`), width, height);
+      await s.key("Escape");
+      sameLook(shown, expected, `${label} preview`, { mean: 1.5, clear: 0.01 });
+      sameLook(await s.rasterize(svgUrl((await s.exportAs("SVG")).toString()), width, height), expected, `${label} SVG`, { mean: 1.5, clear: 0.01 });
+      sameLook((await readPdf(await s.exportAs("PDF")))[0], expected, `${label} PDF`);
+    };
+
+    const hair = cutouts.find(({ name }) => name === "hair").make();
+    const original = await addPhoto("hair", hair.canvas, 2), scale = original.scaleX;
+    const spot = (image, x, y) => at(image, original.left + x * hair.pixels.width * scale, original.top + y * hair.pixels.height * scale);
+    const before = await png(), plain = await s.active();
+    await s.clickText("Remove background");
+    await idle("subject found");
+    await s.look("cutout");
+    await s.clickText("Apply cutout");
+    await toast("Background removed");
+    const layer = await picture();
+    assert.equal(layer.src, original.src, "the original file is kept");
+    assert.match(layer.cutout.mask, /^asset:/);
+    await sleep(400);
+    const cut = await png();
+    for (const [x, y] of [[0.04, 0.04], [0.95, 0.05], [0.05, 0.6], [0.95, 0.6]]) assert.ok(apart(spot(cut, x, y), PAPER) < 4, `background at ${x}, ${y}: ${spot(cut, x, y)}`);
+    for (const [x, y] of [[0.5, 0.45], [0.5, 0.9], [0.5, 0.2]]) assert.ok(apart(spot(cut, x, y), spot(before, x, y)) < 6, `subject at ${x}, ${y}`);
+    await everywhere(cut, "cutout");
+    pass("A background is removed, and the result matches in the editor, PNG, SVG, and PDF");
+
+    await s.undo();
+    assert.equal((await s.active()).json, plain.json, "undo is exact");
+    sameLook(await png(), before, "undone cutout");
+    await s.redo();
+    sameLook(await png(), cut, "redone cutout");
+    await s.reopen();
+    sameLook(await png(), cut, "reloaded cutout");
+    const file = await s.saveProject();
+    const clean = await session(url);
+    await clean.openProject(file);
+    sameLook(decodePng(await clean.exportAs("PNG")), cut, "cutout in a clean browser");
+    await clean.end();
+    pass("A cutout undoes exactly and survives a reload and a project file");
+
+    await s.selectLayer(original.id);
+    await s.clickText("Edit cutout");
+    await idle("saved cutout opens");
+    await s.clickText("Remove");
+    await s.evaluate(`[...document.querySelectorAll('.photo-tool input[type=checkbox]')][0].click()`);
+    await drag([[0.3, 0.95], [0.5, 0.95], [0.7, 0.95]]);
+    await s.clickText("Keep");
+    // Paint with the keyboard: move from the middle of the photo to its top, then dab.
+    await s.evaluate(`document.querySelector('.brush-stage').focus()`);
+    await drag([[0.5, 0.45]]);
+    await s.evaluate(`document.querySelector('.brush-stage').focus()`);
+    for (let i = 0; i < 4; i++) await s.key("ArrowUp", SHIFT);
+    await s.key(" ");
+    await s.look("cutout-brush");
+    await s.clickText("Apply cutout");
+    await toast("Background removed");
+    await sleep(400);
+    const painted = await png();
+    assert.ok(apart(spot(painted, 0.5, 0.95), PAPER) < 4, "painted with Remove");
+    assert.ok(apart(spot(painted, 0.5, 0.05), spot(before, 0.5, 0.05)) < 6, "painted with Keep from the keyboard");
+    assert.ok(apart(spot(painted, 0.5, 0.45), spot(before, 0.5, 0.45)) < 6, "the rest stays");
+    await s.undo();
+    sameLook(await png(), cut, "undone brush");
+    await s.selectLayer(original.id);
+    await s.clickText("Edit cutout");
+    await idle("cutout opens again");
+    await s.clickText("Remove");
+    await drag([[0.5, 0.45], [0.5, 0.5]]);
+    await s.until(`document.querySelector('.tool-status').textContent.includes('Finding') || ![...document.querySelectorAll('.photo-tool button')].find((button) => button.textContent.trim() === 'Undo stroke').disabled`, "edges follow");
+    await idle("edges found");
+    await s.key("z", CTRL);
+    assert.ok(await s.evaluate(`[...document.querySelectorAll('.photo-tool button')].find((button) => button.textContent.trim() === 'Undo stroke').disabled`), "a stroke undoes in the dialog");
+    await s.key("Escape");
+    sameLook(await png(), cut, "closing changes nothing");
+    await s.selectLayer(original.id);
+    await s.clickText("Edit cutout");
+    await idle("cutout opens a third time");
+    await s.clickText("Bring the background back");
+    await sleep(400);
+    assert.equal((await picture()).cutout, undefined);
+    sameLook(await png(), before, "restored background");
+    pass("The brush keeps and removes by mouse and keyboard, undoes strokes, and the background can come back");
+
+    const boards = { leaves: 3, studio: 4 };
+    for (const [name, count] of Object.entries(boards)) {
+      const fixture = erasures.find((item) => item.name === name).make(), { width, height } = fixture.pixels;
+      const photo = await addPhoto(name, fixture.canvas, count), untouched = await png();
+      await s.clickText("Erase an object");
+      await idle("eraser opens");
+      await s.fill('[aria-label="Brush size"]', 10);
+      const loop = Array.from({ length: 13 }, (_, i) => [0.45 + Math.cos(i * Math.PI / 6) * 22 / width, 0.5 + Math.sin(i * Math.PI / 6) * 22 / height]);
+      await drag([[0.45, 0.5], ...loop]);
+      await s.look(`erase-${name}`);
+      await s.click("[data-erase]");
+      await s.until(`document.querySelector('.tool-status').textContent.includes('Erased')`, "object erased", 900);
+      await s.look(`erased-${name}`);
+      await s.clickText("Apply");
+      await toast("Object erased");
+      await sleep(400);
+      const result = await png(), saved = await picture();
+      assert.equal(saved.src, photo.src);
+      assert.equal(saved.retouch.length, 1);
+      const x = photo.left + 0.45 * width * photo.scaleX, y = photo.top + 0.5 * height * photo.scaleY;
+      let blue = 0;
+      for (let dy = -30; dy <= 30; dy++) for (let dx = -30; dx <= 30; dx++) { const [r, g, b] = at(result, x + dx, y + dy); if (b > r + 80 && b > g + 60) blue++; }
+      assert.equal(blue, 0, `${name}: nothing of the object is left`);
+      if (name === "studio") assert.ok(apart(at(result, x, y), [...fixture.clean.data.subarray((225 * width + 270) * 4, (225 * width + 270) * 4 + 3)]) < 14, "the wall continues");
+      await everywhere(result, name);
+      await s.undo();
+      sameLook(await png(), untouched, `undone ${name}`);
+      await s.redo();
+      await s.reopen();
+      sameLook(await png(), result, `reloaded ${name}`);
+      await s.selectLayer(photo.id);
+    }
+    pass("Painted objects are erased over texture and plain walls, match in every export, undo, and survive a reload");
+
+    const edited = await picture();
+    await s.click('[aria-label="Mono filter"]');
+    await s.clickText("Remove background");
+    await s.until(`!!document.querySelector('.brush-stage')`, "dialog opens");
+    await idle("nothing stands out");
+    assert.match(await s.evaluate(`document.querySelector('.tool-status').textContent`), /No clear subject/, "an empty wall has no subject");
+    await s.evaluate(`[...document.querySelectorAll('.photo-tool input[type=checkbox]')][0].click()`);
+    await s.fill('[aria-label="Brush size"]', 30);
+    await drag([[0.5, 0.5]]);
+    await s.clickText("Apply cutout");
+    await toast("Background removed");
+    await sleep(400);
+    const all = await picture();
+    assert.ok(all.adjust && all.cutout && all.retouch.length === 1, "edits add up");
+    await everywhere(await png(), "combined");
+    await s.selectLayer(edited.id);
+    await s.clickText("Bring back erased objects");
+    await sleep(300);
+    assert.equal((await picture()).retouch, undefined);
+    await s.setFiles("[data-replace-image]", [path.resolve("public/templates/media/citrus.jpg")]);
+    await toast("Image replaced");
+    const swapped = await picture();
+    assert.ok(swapped.src !== edited.src && !swapped.cutout && !swapped.retouch, "a new picture starts without the old cutout");
+    pass("Filters, cutouts, and erased areas combine, and a replacement picture starts clean");
+
+    // A 12 megapixel photo, with the longest time the page could not respond.
+    const big = await s.evaluate(`(() => { const canvas = document.createElement('canvas'); canvas.width = 4000; canvas.height = 3000; const c = canvas.getContext('2d');
+      const sky = c.createLinearGradient(0, 0, 0, 3000); sky.addColorStop(0, '#9ec5dd'); sky.addColorStop(1, '#dfe9ec'); c.fillStyle = sky; c.fillRect(0, 0, 4000, 3000);
+      c.fillStyle = '#a03c28'; c.beginPath(); c.arc(2000, 1600, 800, 0, 7); c.fill(); c.fillStyle = '#222'; c.fillRect(400, 500, 260, 200); return canvas.toDataURL('image/jpeg', 0.92); })()`);
+    const bigFile = path.join(s.downloads, "big.jpg");
+    fs.writeFileSync(bigFile, Buffer.from(big.split(",")[1], "base64"));
+    await s.setFiles("[data-replace-image]", [bigFile]);
+    await s.until(`JSON.parse(localStorage.getItem('${V2}')).pages.some(({ json }) => json?.includes('"width":4000') || json?.includes('3000'))`, "large photo", 600);
+    await sleep(1500);
+    await s.evaluate(`window.freezes = []; new PerformanceObserver((list) => window.freezes.push(...list.getEntries().map(({ duration }) => duration))).observe({ type: 'longtask' }); true`);
+    let start = Date.now();
+    await s.clickText("Remove background");
+    await s.until(`!!document.querySelector('.brush-stage')`, "dialog opens");
+    await idle("large subject");
+    const found = Date.now() - start;
+    await s.clickText("Apply cutout");
+    await toast("Background removed");
+    await s.clickText("Erase an object");
+    await s.until(`!!document.querySelector('.brush-stage')`, "eraser opens");
+    await idle("large eraser");
+    await s.fill('[aria-label="Brush size"]', 12);
+    await drag([[0.11, 0.19], [0.13, 0.2], [0.15, 0.21]]);
+    start = Date.now();
+    await s.click("[data-erase]");
+    await s.until(`document.querySelector('.tool-status').textContent.includes('Erased')`, "large erase", 1200);
+    const erased = Date.now() - start;
+    await s.clickText("Apply");
+    await toast("Object erased");
+    await sleep(800);
+    const longest = await s.evaluate(`Math.max(0, ...window.freezes)`);
+    await everywhere(await png(), "large photo");
+    await s.selectLayer(edited.id);
+    console.log(`     12 megapixels: subject in ${found} ms, object erased in ${erased} ms, longest freeze ${Math.round(longest)} ms`);
+    assert.ok(longest < 1500, `freeze ${longest}`);
+    pass("A 12 megapixel photo can be cut out and repaired while the page keeps responding");
+
+    for (const [width, height, theme] of [[390, 844, "light"], [320, 568, "dark"]]) {
+      await s.viewport(width, height);
+      await s.evaluate(`document.documentElement.dataset.theme = '${theme}'`);
+      await sleep(300);
+      await s.click('[aria-label="Open properties"]');
+      await sleep(300);
+      for (const [button, name] of [["Edit cutout", "cutout"], ["Erase an object", "erase"]]) {
+        await s.clickText(button);
+        await s.until(`!!document.querySelector('.brush-stage')`, `${name} opens`);
+        await idle(name);
+        assert.ok(await s.evaluate(`[...document.querySelectorAll('.modal, .brush-stage, .photo-tool button, .photo-tool input')].every((el) => { const box = el.getBoundingClientRect(); return box.width > 0 && box.left >= 0 && box.right <= innerWidth; })`), `${name} fits at ${width}`);
+        const scrolls = await s.evaluate(`(() => { const modal = document.querySelector('.modal'); modal.scrollTop = 9999; const button = modal.querySelector('.modal-primary').getBoundingClientRect(); modal.scrollTop = 0; return button.bottom <= innerHeight && button.top >= 0; })()`);
+        assert.ok(scrolls, `${name} can be applied at ${width}`);
+        await s.look(`${name}-${width}`);
+        await s.key("Escape");
+      }
+      await s.key("Escape");
+    }
+    pass("Cutout and erase tools fit phones in both themes");
     await s.end();
   },
 

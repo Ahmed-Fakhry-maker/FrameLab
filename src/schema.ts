@@ -34,6 +34,16 @@ export type PhotoAdjust = {
   /** From 0 to 100. */
   sharpness?: number;
 };
+/** The part of a picture that stays visible. Both files cover the whole original. */
+export type PhotoCutout = {
+  /** How visible each pixel is, as `asset:<id>`. */
+  mask: string;
+  /** Colors drawn over soft edges, so the removed background does not tint them. */
+  edge?: string;
+};
+/** A repaired area, drawn over the original. Placed in pixels of the original. */
+export type PhotoPatch = { src: string; x: number; y: number; width: number; height: number };
+export const PATCH_LIMIT = 60;
 /** How every line of a text layer is marked. */
 export type ListKind = "bullet" | "number";
 export type ReviewFlag = {
@@ -97,6 +107,8 @@ export type Layer = Record<string, unknown> & {
   brand?: BrandLink;
   layout?: LayoutHints;
   adjust?: PhotoAdjust;
+  cutout?: PhotoCutout;
+  retouch?: PhotoPatch[];
   link?: string;
   list?: ListKind;
 };
@@ -169,6 +181,25 @@ export function parseAdjust(value: unknown): PhotoAdjust | undefined {
     warmth: amount("warmth"), sharpness: amount("sharpness", 0),
   });
 }
+const reference = (value: unknown) =>
+  typeof value === "string" && /^asset:[a-f0-9]{64}$/.test(value) ? value : undefined;
+export function parseCutout(value: unknown): PhotoCutout | undefined {
+  const mask = isObject(value) ? reference(value.mask) : undefined;
+  if (!mask) return undefined;
+  const edge = reference((value as PhotoCutout).edge);
+  return edge ? { mask, edge } : { mask };
+}
+export function parseRetouch(value: unknown): PhotoPatch[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const patches = value.slice(0, PATCH_LIMIT).flatMap((patch): PhotoPatch[] => {
+    if (!isObject(patch)) return [];
+    const src = reference(patch.src), width = positive(patch.width), height = positive(patch.height);
+    const { x, y } = patch;
+    return src && width && height && Number.isFinite(x) && Number.isFinite(y)
+      ? [{ src, x: x as number, y: y as number, width, height }] : [];
+  });
+  return patches.length ? patches : undefined;
+}
 /** Keep only addresses that are safe to open: web, email, and phone. */
 export const parseLink = (value: unknown) => {
   const link = text(value, 2000);
@@ -225,7 +256,7 @@ export function normalizeCanvas(json: string, newId: () => string = () => crypto
       changed = true;
     }
     seen.add(layer.id);
-    for (const [key, parse] of [["brand", parseBrandLink], ["layout", parseLayout], ["adjust", parseAdjust], ["link", parseLink], ["list", parseList]] as const) {
+    for (const [key, parse] of [["brand", parseBrandLink], ["layout", parseLayout], ["adjust", parseAdjust], ["cutout", parseCutout], ["retouch", parseRetouch], ["link", parseLink], ["list", parseList]] as const) {
       if (layer[key] === undefined) continue;
       const clean = parse(layer[key]);
       if (JSON.stringify(clean) === JSON.stringify(layer[key])) continue;

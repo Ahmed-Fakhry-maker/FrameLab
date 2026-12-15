@@ -113,6 +113,22 @@ export function assetUrl(id: string) {
   ids.set(url, id);
   return url;
 }
+const pictures = new Map<string, Promise<ImageBitmap>>();
+/** A stored picture ready to draw, or null when its file is missing. Takes `asset:<id>`. */
+export async function assetPicture(reference: string) {
+  const id = reference.slice(ASSET.length);
+  if (!blobs.has(id)) await loadAssets([id]);
+  const blob = blobs.get(id);
+  if (!blob) return null;
+  const known = pictures.get(id);
+  const picture = known ?? createImageBitmap(blob);
+  pictures.delete(id);
+  pictures.set(id, picture);
+  // Keep a few, since sliders redraw them constantly and each takes several megabytes.
+  while (pictures.size > 12) pictures.delete(pictures.keys().next().value!);
+  try { return await picture; }
+  catch { pictures.delete(id); return null; }
+}
 export async function assetDataUrl(id: string) {
   const blob = blobs.get(id);
   if (!blob) return null;

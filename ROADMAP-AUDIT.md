@@ -1,4 +1,19 @@
-# FrameLab roadmap audit · 13 December 2026
+# FrameLab roadmap audit · 13 December 2026, updated 15 December 2026
+
+## Where the work stands
+
+| Commit | What it finished |
+| --- | --- |
+| `0cf4fdb` | Phase 0 and categories 1 to 3. The audit below reviews this commit. |
+| `ccf0b24` | Fixes for findings 1, 2, and 4 to 8, and the first part of category 4: cropping, adjustments, and filters. |
+| `48f3a4a`, `fd8dec0` | Part of category 8, taken ahead of the order below: PDFs with real text, A4 and Letter pages, CV templates and blocks, lists, and spacing. |
+| `3ae54e4` | **The stopping point on 14 December.** A fix for the browser checks, with no new features. |
+| Branch `cv-phase-2`, 15 December | The rest of category 4: [background removal](src/cutout.ts) and [object removal](src/erase.ts). |
+
+Four of the twelve targeted categories now pass their acceptance checks. None is released, so the official count is still 0 of 16. **Next: category 6, presentations.**
+
+## Original audit
+
 
 **Incomplete.** At commit `0cf4fdb`, three of the twelve targeted categories have end-to-end implementations. That is 25% of the target, or 18.75% of the original sixteen categories. The [release rule](ROADMAP.md#status) requires a shipped version. The repository records zero released categories. This review covers the local checkout and its production build, with no independent deployment evidence.
 
@@ -22,11 +37,11 @@ The [acceptance suite](scripts/acceptance.mjs#L1) targets phases 0 and 1. It pro
 | 1. Templates | Implemented | [Catalog validation](scripts/check-templates.mjs) checks six categories, metadata, asset hashes and editable layers. All 60 passed the build check. |
 | 2. Brand kits | Implemented | [Brand application](src/brand.ts), kit storage, font substitution and preview dialogs exist. Unit tests passed for switching roles, manual exceptions and logo sizing. |
 | 3. Resizing | Implemented | [Resize logic](src/resize.ts) and the copy dialog support multiple output sizes and review flags. Edge alignment passed unit testing. |
-| 4. Photo editing | Missing at `0cf4fdb`, now started | Replacing and fitting a picture does not provide editable enhancement recipes, subject masks or object removal. |
+| 4. Photo editing | Missing at `0cf4fdb`, now implemented with limits | See [category 4](#category-4-photo-editing). |
 | 5. Stock media | Missing | Local images and icons exist. No provider search, favorites, audio or footage attachment and playback workflow. |
 | 6. Presentations | Missing | Slide templates and a [slide page type](src/schema.ts#L4) exist. No timed player, notes, media controls or multipage handouts. |
 | 7. Whiteboards | Missing | Workspace navigation exists. No sticky notes, bound connectors, freehand board or section export. |
-| 8. Documents and PDF | Missing | [PDF output](src/render.ts#L68) embeds a PNG of one page. No editable PDF import, flowing blocks or searchable multipage export. |
+| 8. Documents and PDF | Missing at `0cf4fdb`, now started | PDFs have searchable text, links, and several pages. Text that flows from page to page, page breaks, and PDF import are missing. |
 | 9. Spreadsheets | Missing | No grid, formula evaluation, CSV workflow or linked charts. |
 | 10. Websites and email | Missing | No responsive section editor, HTML exports, site publishing or withdrawal. |
 | 11. Integrations | Missing | No authenticated Drive or Dropbox connectors, token lifecycle or account isolation. |
@@ -75,20 +90,38 @@ The last full acceptance run passed 45 checks. The other four, in `fonts` and `r
 ## Remaining before release
 
 1. Measure photo-heavy projects on a real phone, and either finish or retire the design audit (finding 3).
-2. Choose a version number (`package.json` still says 0.0.0), ship the build, and record the version in the [roadmap status](ROADMAP.md#status). Categories 1 to 3 count only then.
+2. Choose a version number (`package.json` still says 0.0.0), ship the build, and record the version in the [roadmap status](ROADMAP.md#status). Categories 1 to 4 count only then.
+
+## Category 4, photo editing
+
+**Adjustments.** Pictures can be cropped, adjusted (exposure, contrast, saturation, warmth, sharpness), and given one of eight filters. The original file is kept, and every step can be undone. The first trial suggested WebGL and a worker. The code instead follows sliders with a 640-pixel preview and processes exports in strips, so preview and export share one calculation and work offline. Moving a slider on a 17.7 megapixel photo froze a laptop for at most 181 ms.
+
+**Background and object removal.** Both run on the person's device. Nothing is uploaded, and there is no model to download or license. [Trial 4](docs/trials.md#4-background-and-object-removal) has the method and the measurements.
+
+| Roadmap check | Evidence |
+| --- | --- |
+| Enhance, remove a background, erase an object, undo each step, reopen | `node scripts/acceptance.mjs photo cutout` |
+| Preview and exports match | The same sections compare the preview, PNG, SVG, and PDF. |
+| Hair, soft edges, and textured backgrounds | Measured against [drawn photos whose true edges are known](scripts/photo-fixtures.mjs). |
+| Transparency | **Limited.** Sheer fabric can be kept or removed, but it keeps the old background's color. |
+
+Other limits:
+
+- The subject is found by color, with no knowledge of what a person or product is. A cluttered photo needs a few brush strokes.
+- The fixtures are mostly drawings, plus two real photographs. Portraits of real people have not been tested.
+- A repeating pattern such as bricks can show a small break where an object was erased.
+- A saved outline is at most 1,280 pixels on its longest side, so very large exports have slightly softer edges.
+- A real phone has not been measured.
 
 ## Order for the missing categories
 
-Category 4 has started, and the others have not. Each is a project of its own, and some cannot be finished with code alone.
-
-**4. Photo editing, first part.** Pictures can be cropped, adjusted (exposure, contrast, saturation, warmth, sharpness), and given one of eight filters. The original file is kept, and every step can be undone. The first trial suggested WebGL and a worker. The code instead follows sliders with a 640-pixel preview and processes exports in strips, so preview and export share one calculation and work offline. Moving a slider on a 17.7 megapixel photo froze a laptop for at most 181 ms. A real phone has not been measured. The category does not count yet, because background removal and object removal are missing.
+Each is a project of its own, and some cannot be finished with code alone.
 
 | Next | Category | Needs first |
 | --- | --- | --- |
-| 1 | 4. Photo editing, remaining part | The background and object removal trial that [trials](docs/trials.md) left open. |
-| 2 | 6. Presentations, 7. Whiteboards | Nothing external. Both can move ahead of stock media if that is delayed. |
-| 3 | 8. Documents and PDF, 9. Spreadsheets | Nothing external. |
-| 4 | 5. Stock media | A provider agreement and a small server to keep its key private. |
-| 5 | 10. Websites, 11. Integrations, 12. Collaboration | Hosting, accounts, and approved Google and Dropbox apps. Request these early. |
+| 1 | 6. Presentations, 7. Whiteboards | Nothing external. Audio and video in slides can use uploaded files until category 5 exists. |
+| 2 | 8. Documents and PDF (remaining part), 9. Spreadsheets | Nothing external. |
+| 3 | 5. Stock media | A provider agreement and a small server to keep its key private. |
+| 4 | 10. Websites, 11. Integrations, 12. Collaboration | Hosting, accounts, and approved Google and Dropbox apps. Request these early. |
 
-Add acceptance sections with each category, as `acceptance.mjs` does for phases 0 and 1.
+Add acceptance sections with each category, as `acceptance.mjs` does for categories 1 to 4.

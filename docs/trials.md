@@ -49,6 +49,27 @@ A drag step costs about 43 bytes. The poster took 74 KB, and 91 KB after 1,000 d
 
 **Decision for phase 6.** Use `yjs` with one map per object. Store layer order as a sortable position on each object, not as a list, which avoids the duplicate. Media stays outside the shared document, as it does now. A server is required to relay changes and enforce roles.
 
+## 4. Background and object removal
+
+Ran on 15 December 2026 on the same laptop. The question was whether both can run in the browser, or need a hosted service that receives people's photos.
+
+**Background.** The subject is found by comparing colors with the rim of the photo, then separated along the cheapest outline. Soft edges are measured from the colors on each side. Four drawn photos have known true edges:
+
+| Photo | Overlap with the true subject | Average error along the edge |
+| --- | ---: | ---: |
+| Fine hair on a plain wall | 98.0% | 13.1% |
+| Person in front of leaves | 99.9% | 2.7% |
+| Blurred edge on bricks | 97.1% | 14.5% |
+| Sheer fabric on a plain wall | 65.9%, or over 97% after two brush strokes | 47.3% before the strokes |
+
+**Objects.** The painted area is filled with matching pieces of the surrounding photo, from a small copy up to full size. Plain walls, leaves, and the two real photographs looked right. Bricks showed a small break in the pattern.
+
+On a 12 megapixel photo, finding the subject took 2.9 seconds and erasing a small object 5.8 seconds. The page never froze for longer than 301 ms, because the work runs in a worker.
+
+**Decision.** No hosted processing and no downloaded model. People correct the outline with a brush. A trained model would recognize subjects in cluttered photos better, at the cost of a download of several megabytes and a license to check. Reconsider it if testing with real portraits shows the brush is needed too often.
+
+Run `node scripts/review-photos.mjs` to draw every result on one sheet.
+
 ## Effect on the forecast
 
-Nothing here rules out a later milestone, so the ranges are unchanged. The two open risks are background and object removal quality in phase 2, and PDF files with unusual fonts or layouts in phase 4.
+Nothing here rules out a later milestone, so the ranges are unchanged. The open risks are cutouts of cluttered photos and real portraits in phase 2, and PDF files with unusual fonts or layouts in phase 4.

@@ -719,6 +719,83 @@
   color: var(--accent);
 }
 
+/* Background and object removal */
+.brush-stage {
+  position: relative;
+  width: 100%;
+  margin: 18px auto 0;
+  overflow: hidden;
+  border-radius: 6px;
+  /* The pattern shows where a photo is see-through, so it stays the same in both themes. */
+  background: repeating-conic-gradient(#d7dbd5 0 25%, #f4f5f2 0 50%) 0 0 / 18px 18px;
+  cursor: crosshair;
+  touch-action: none;
+  user-select: none;
+}
+.brush-stage[aria-busy="true"] {
+  cursor: progress;
+}
+.brush-stage:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+.brush-stage canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.brush-stage canvas[hidden] {
+  display: none;
+}
+.cutout-ghost {
+  opacity: 0.3;
+}
+.erase-marks {
+  opacity: 0.6;
+}
+.brush-ring {
+  position: absolute;
+  border: 1.5px solid #fff;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1.5px #10201a;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  visibility: hidden;
+}
+.brush-stage:hover .brush-ring,
+.brush-stage:focus-visible .brush-ring,
+.brush-stage:active .brush-ring {
+  visibility: visible;
+}
+.photo-tool > p {
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--muted);
+  margin: 0;
+}
+.photo-tool > .tool-status {
+  min-height: 20px;
+  margin-top: 10px;
+  text-align: center;
+}
+.photo-tool .crop-shapes {
+  margin: 10px 0 14px;
+}
+.photo-tool .small-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.photo-tool > .text-button {
+  display: block;
+  margin: 14px auto 0;
+}
+.tool-choice {
+  display: flex;
+  gap: 6px;
+}
+
 /* Documents */
 .paper-options {
   display: grid;
