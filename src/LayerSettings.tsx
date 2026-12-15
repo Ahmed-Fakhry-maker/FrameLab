@@ -44,7 +44,7 @@ export function LayerSettings({ objects, onChange, onReplaceImage, onAdjust, onC
   const focal = layout.focal;
   return (
     <>
-      {isImage && !brand.logo && <PhotoSettings image={first} onAdjust={onAdjust} onCrop={onCrop} onTool={onTool} onRestore={onRestore} />}
+      {isImage && !brand.logo && !objects[0].video && <PhotoSettings image={first} onAdjust={onAdjust} onCrop={onCrop} onTool={onTool} onRestore={onRestore} />}
       {isImage && (
         <section className="properties-section" aria-label="Picture">
           <div className="section-heading"><h2>Picture</h2><Image size={14} /></div>

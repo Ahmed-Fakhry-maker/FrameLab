@@ -2,6 +2,8 @@ GATE: ERROR (separate website design audit timed out)
 
 ## Roadmap phases 0 and 1
 
+**Update, 15 December 2026, presentations.** 35 unit tests, 64 browser checks, and 75 acceptance checks pass, including the new `node scripts/acceptance.mjs present` section (7 checks). In the full run, the `large` section timed out opening a 200 MB project while the computer was also compiling. It passed twice on the same build when run alone. Not tested: a projector or second screen, a physical phone, Safari, or Firefox.
+
 **Update, 15 December 2026.** Background and object removal: 30 document tests, 64 browser checks, and 67 acceptance checks pass, including the new `node scripts/acceptance.mjs cutout` section (7 checks). `node scripts/review-photos.mjs` draws the fixtures for review by eye. Not tested: portraits of real people, a physical phone, Safari, or Firefox.
 
 **Update, 14 December 2026.** CV tools: 23 document tests, 64 browser checks, and the new `node scripts/acceptance.mjs cv` section pass. It exports all ten CV templates and compares PDF with PNG at twice the size, because browsers and PDF viewers smooth 12 px letters differently. It also covers lists in PDF, SVG, and PNG, word styling, spacing that follows text, and CV blocks. Not tested: a real applicant tracking system, Acrobat, Safari, Firefox, a physical phone, or lists in right-to-left text.

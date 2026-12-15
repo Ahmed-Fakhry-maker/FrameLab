@@ -7,6 +7,7 @@ import { paperOf } from "./paper.ts";
 import { canonical } from "./render.ts";
 import { refreshIds } from "./schema.ts";
 import type { Page } from "./schema.ts";
+import { moveItem } from "./slides.ts";
 import { useProject } from "./store.ts";
 
 export const PAGE_LIMIT = 50;
@@ -61,6 +62,12 @@ export function removePage(id: string) {
   const index = pages.findIndex((page) => page.id === id);
   const remaining = pages.filter((page) => page.id !== id);
   commit(remaining, activeId === id ? remaining[Math.max(0, index - 1)].id : activeId);
+}
+
+/** Put an artboard in another place in the order, which is also the slide order. */
+export function movePage(id: string, to: number) {
+  const { pages, activeId, commit } = state(), from = pages.findIndex((page) => page.id === id);
+  if (from >= 0 && from !== to) commit(moveItem(pages, from, to), activeId);
 }
 
 export function updatePage(id: string, values: Partial<Omit<Page, "id">>, mergeKey?: string) {

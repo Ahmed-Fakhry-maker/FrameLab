@@ -46,6 +46,37 @@ export type PhotoPatch = { src: string; x: number; y: number; width: number; hei
 export const PATCH_LIMIT = 60;
 /** How every line of a text layer is marked. */
 export type ListKind = "bullet" | "number";
+export type Transition = "none" | "fade" | "push" | "wipe" | "zoom";
+export const transitions: Transition[] = ["none", "fade", "push", "wipe", "zoom"];
+export type EntranceEffect = "appear" | "fade" | "rise" | "slide" | "grow" | "wipe";
+export const entranceEffects: EntranceEffect[] = ["appear", "fade", "rise", "slide", "grow", "wipe"];
+/** How a layer appears while presenting. Its saved position is where it ends up. */
+export type Entrance = {
+  effect: EntranceEffect;
+  start: "click" | "with" | "after";
+  /** Seconds to wait first. */
+  delay?: number;
+  seconds?: number;
+  order?: number;
+};
+/** A video drawn in place of a picture layer while presenting. The picture is its first frame. */
+export type LayerVideo = { src: string; name: string; loop?: boolean; muted?: boolean };
+export type SlideAudio = {
+  src: string; name: string; loop?: boolean;
+  /** Continue on later slides until one has its own sound. */
+  keep?: boolean;
+};
+export type SlideSettings = {
+  transition?: Transition;
+  /** Length of the transition in seconds. */
+  seconds?: number;
+  /** Move on by itself after this many seconds. */
+  advance?: number;
+  skip?: boolean;
+  notes?: string;
+  audio?: SlideAudio;
+};
+export const NOTES_LIMIT = 10_000;
 export type ReviewFlag = {
   objectId: string;
   kind: "overflow" | "clipped" | "small-text" | "overlap";
@@ -62,6 +93,8 @@ export type PageMeta = {
   credits?: string[];
   /** False when layers below should stay put as text above them grows. */
   flow?: false;
+  /** How this artboard behaves in a presentation. */
+  slide?: SlideSettings;
 };
 export type Page = {
   id: string;
@@ -109,6 +142,8 @@ export type Layer = Record<string, unknown> & {
   adjust?: PhotoAdjust;
   cutout?: PhotoCutout;
   retouch?: PhotoPatch[];
+  entrance?: Entrance;
+  video?: LayerVideo;
   link?: string;
   list?: ListKind;
 };
@@ -200,6 +235,33 @@ export function parseRetouch(value: unknown): PhotoPatch[] | undefined {
   });
   return patches.length ? patches : undefined;
 }
+const seconds = (value: unknown, least: number, most: number) =>
+  typeof value === "number" && Number.isFinite(value) ? Math.max(least, Math.min(most, value)) : undefined;
+const yes = (value: unknown) => value === true ? true : undefined;
+export function parseEntrance(value: unknown): Entrance | undefined {
+  if (!isObject(value)) return undefined;
+  const effect = oneOf(value.effect, entranceEffects);
+  return effect && defined({
+    effect, start: oneOf(value.start, ["click", "with", "after"] as const) ?? "click",
+    delay: seconds(value.delay, 0, 600), seconds: seconds(value.seconds, 0.1, 20),
+    order: typeof value.order === "number" && Number.isFinite(value.order) ? value.order : undefined,
+  }) as Entrance;
+}
+export function parseVideo(value: unknown): LayerVideo | undefined {
+  const src = isObject(value) ? reference(value.src) : undefined;
+  if (!src) return undefined;
+  const { name, loop, muted } = value as LayerVideo;
+  return defined({ src, name: text(name, 200) ?? "Video", loop: yes(loop), muted: yes(muted) });
+}
+export function parseSlide(value: unknown): SlideSettings | undefined {
+  if (!isObject(value)) return undefined;
+  const audio = isObject(value.audio) ? value.audio : {}, src = reference(audio.src);
+  return defined({
+    transition: oneOf(value.transition, transitions), seconds: seconds(value.seconds, 0.1, 5),
+    advance: seconds(value.advance, 0.5, 3600), skip: yes(value.skip), notes: text(value.notes, NOTES_LIMIT) || undefined,
+    audio: src ? defined({ src, name: text(audio.name, 200) ?? "Sound", loop: yes(audio.loop), keep: yes(audio.keep) }) : undefined,
+  });
+}
 /** Keep only addresses that are safe to open: web, email, and phone. */
 export const parseLink = (value: unknown) => {
   const link = text(value, 2000);
@@ -230,6 +292,7 @@ function parseMeta(value: unknown): PageMeta | undefined {
     review: review.length ? review : undefined,
     credits: credits.length ? credits : undefined,
     flow: value.flow === false ? false : undefined,
+    slide: parseSlide(value.slide),
   });
 }
 
@@ -256,7 +319,7 @@ export function normalizeCanvas(json: string, newId: () => string = () => crypto
       changed = true;
     }
     seen.add(layer.id);
-    for (const [key, parse] of [["brand", parseBrandLink], ["layout", parseLayout], ["adjust", parseAdjust], ["cutout", parseCutout], ["retouch", parseRetouch], ["link", parseLink], ["list", parseList]] as const) {
+    for (const [key, parse] of [["brand", parseBrandLink], ["layout", parseLayout], ["adjust", parseAdjust], ["cutout", parseCutout], ["retouch", parseRetouch], ["entrance", parseEntrance], ["video", parseVideo], ["link", parseLink], ["list", parseList]] as const) {
       if (layer[key] === undefined) continue;
       const clean = parse(layer[key]);
       if (JSON.stringify(clean) === JSON.stringify(layer[key])) continue;
@@ -349,7 +412,8 @@ export async function migrateV1(
 const assetPattern = /"asset:([a-f0-9]{64})"/g;
 export const assetsIn = (json: string | null) =>
   json ? [...json.matchAll(assetPattern)].map((match) => match[1]) : [];
-export const projectAssets = (pages: Page[]) => new Set(pages.flatMap((page) => assetsIn(page.json)));
+export const projectAssets = (pages: Page[]) => new Set(pages.flatMap((page) =>
+  [...assetsIn(page.json), ...page.meta?.slide?.audio ? [page.meta.slide.audio.src.slice(ASSET.length)] : []]));
 
 const color = /^#[0-9a-f]{6}$/i;
 export function parseKit(value: unknown): BrandKit {
@@ -372,7 +436,7 @@ export function parseKit(value: unknown): BrandKit {
   };
 }
 
-const imageData = /^data:image\/[a-z0-9.+-]+(;[^,]*)?,/i;
+const mediaData = /^data:(image|audio|video)\/[a-z0-9.+-]+(;[^,]*)?,/i;
 /** Read a version 2 download. Version 1 files go through `migrateV1` instead. */
 export function parseBundle(value: unknown): Bundle {
   const project = parseProject(value);
@@ -381,7 +445,7 @@ export function parseBundle(value: unknown): Bundle {
   if (assets !== undefined) {
     if (!isObject(assets)) fail("Invalid project media");
     for (const [id, data] of Object.entries(assets as object)) {
-      if (!/^[a-f0-9]{64}$/.test(id) || typeof data !== "string" || !imageData.test(data))
+      if (!/^[a-f0-9]{64}$/.test(id) || typeof data !== "string" || !mediaData.test(data))
         fail("Invalid project media");
       files[id] = data as string;
     }

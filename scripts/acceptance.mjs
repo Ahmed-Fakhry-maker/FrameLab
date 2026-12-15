@@ -1388,6 +1388,272 @@ const sections = {
     await s.end();
   },
 
+  async present(url) {
+    const s = await session(url), files = fs.mkdtempSync(path.join(downloadsRoot, "media-"));
+    /** Four seconds of a quiet tone, and a one-second recording of a moving red square. */
+    const tone = path.join(files, "tone.wav"), film = path.join(files, "film.webm");
+    const rate = 8000, samples = Buffer.alloc(rate * 4 * 2), head = Buffer.alloc(44);
+    for (let i = 0; i < rate * 4; i++) samples.writeInt16LE(Math.round(Math.sin(i / 6) * 4000), i * 2);
+    head.write("RIFF", 0); head.writeUInt32LE(36 + samples.length, 4); head.write("WAVEfmt ", 8);
+    head.writeUInt32LE(16, 16); head.writeUInt16LE(1, 20); head.writeUInt16LE(1, 22); head.writeUInt32LE(rate, 24);
+    head.writeUInt32LE(rate * 2, 28); head.writeUInt16LE(2, 32); head.writeUInt16LE(16, 34); head.write("data", 36); head.writeUInt32LE(samples.length, 40);
+    fs.writeFileSync(tone, Buffer.concat([head, samples]));
+    fs.writeFileSync(film, Buffer.from(await s.evaluate(`(async () => {
+      const canvas = Object.assign(document.createElement('canvas'), { width: 320, height: 180 }), context = canvas.getContext('2d');
+      const recorder = new MediaRecorder(canvas.captureStream(30), { mimeType: 'video/webm' }), parts = [];
+      recorder.ondataavailable = ({ data }) => parts.push(data);
+      let frame = 0;
+      const timer = setInterval(() => { context.fillStyle = '#d02020'; context.fillRect(0, 0, 320, 180); context.fillStyle = '#ffffff'; context.fillRect(frame++ * 4 % 300, 80, 20, 20); }, 33);
+      recorder.start(); await new Promise((resolve) => setTimeout(resolve, 1500)); recorder.stop();
+      await new Promise((resolve) => { recorder.onstop = resolve; }); clearInterval(timer);
+      const bytes = new Uint8Array(await new Blob(parts).arrayBuffer());
+      return btoa(Array.from(bytes, (byte) => String.fromCharCode(byte)).join(''));
+    })()`), "base64"));
+
+    const names = ["title", "agenda", "section", "big-number", "comparison", "photo-text", "quote", "three-points", "timeline", "thanks"];
+    for (const name of names) await s.addTemplate(`slide-${name}`);
+    const tab = (name) => s.clickText(name, "document.querySelector('.properties-tabs')");
+    const slide = async () => (await s.active()).meta?.slide;
+    await tab("Slide");
+    // The starter artboard stays in the project but is not part of the deck.
+    const [starter, ...deck] = (await s.saved()).pages;
+    const check = (text) => s.evaluate(`[...document.querySelectorAll('.slide-panel .check-field')].find((item) => item.textContent.startsWith(${JSON.stringify(text)})).querySelector('input').click()`);
+    await s.selectPage(starter.id);
+    await check("Skip when presenting");
+    assert.deepEqual(await slide(), { skip: true });
+
+    await s.selectPage(deck[0].id);
+    await s.fill('textarea[aria-label="Speaker notes"]', "Welcome everyone.\nThen introduce the team.");
+    await s.setFiles("[data-add-sound]", [tone]);
+    await s.until(`JSON.parse(localStorage.getItem('${V2}')).pages[1].meta?.slide?.audio?.name === 'tone.wav'`, "sound added");
+    await check("Repeat");
+    await check("Keep playing on the next slides");
+    assert.equal((await slide()).audio.keep, true);
+    const words = layersOf(await s.active()).filter(({ type }) => type === "Textbox").slice(0, 2);
+    for (const [index, { id }] of words.entries()) {
+      await s.selectLayer(id);
+      await s.fill('[aria-label="Entrance effect"]', index ? "wipe" : "rise");
+      if (index) await s.fill('[aria-label="Entrance start"]', "after");
+      await s.fill('[aria-label="Length (seconds)"]', 1.5);
+    }
+    const entrances = async () => layersOf(await s.active()).filter(({ entrance }) => entrance).map(({ id, entrance }) => [id, entrance]);
+    assert.deepEqual(await entrances(), [[words[0].id, { effect: "rise", start: "click", seconds: 1.5 }], [words[1].id, { effect: "wipe", start: "after", seconds: 1.5 }]]);
+    await s.look("slide-panel");
+    await s.click('.entrance-list li:nth-child(2) [aria-label$="earlier"]');
+    assert.deepEqual((await entrances()).map(([, { order }]) => order), [1, 0]);
+    await s.undo();
+    assert.deepEqual((await entrances()).map(([, { order }]) => order), [undefined, undefined], "reordering is one undo step");
+
+    await s.selectPage(deck[1].id);
+    await s.fill('[aria-label="Transition"]', "push");
+    await s.fill('[aria-label="Transition length (seconds)"]', 0.8);
+    await check("Move on by itself");
+    await s.fill('[aria-label="Show for (seconds)"]', 2);
+    assert.deepEqual(await slide(), { transition: "push", seconds: 0.8, advance: 2 });
+    await s.selectPage(deck[2].id);
+    await s.fill('[aria-label="Transition"]', "fade");
+    await s.setFiles("[data-add-video]", [film]);
+    await s.until(`JSON.parse(localStorage.getItem('${V2}')).pages[3].json.includes('film.webm')`, "video added");
+    for (const [index, kind] of [[3, "wipe"], [4, "zoom"]]) { await s.selectPage(deck[index].id); await s.fill('[aria-label="Transition"]', kind); }
+    pass("Notes, transitions, timing, entrances, sound, and video are set from the Slide tab");
+
+    await s.click('[aria-label="Sort slides"]');
+    await s.until(`document.querySelectorAll('.slide-grid li').length === 11 && document.querySelectorAll('.slide-grid img').length === 11`, "sorter");
+    await s.look("slide-sorter");
+    const order = async () => (await s.saved()).pages.map(({ id }) => id), first = await order();
+    await s.click('.slide-grid li:nth-child(11) [aria-label$="earlier"]');
+    assert.deepEqual((await order()).slice(-2), [first[10], first[9]]);
+    await s.evaluate(`(() => { const [from, to] = [11, 3].map((at) => document.querySelector('.slide-grid li:nth-child(' + at + ')')), dataTransfer = new DataTransfer();
+      window.dropOn = () => { for (const type of ['dragover', 'drop']) to.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer })); };
+      from.dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer })); })()`);
+    await sleep(80);
+    await s.evaluate(`window.dropOn()`);
+    await sleep(150);
+    assert.equal((await order())[2], first[9], "dragging puts a slide in the chosen place");
+    await s.key("Escape");
+    await s.undo();
+    await s.undo();
+    assert.deepEqual(await order(), first);
+    pass("Slides are sorted by dragging or buttons, one undo step each");
+
+    const before = await s.saved(), undoable = await s.evaluate(`document.querySelector('[aria-label="Undo (Ctrl Z)"]').disabled`);
+    const pictures = {};
+    for (const index of [0, 5]) { await s.selectPage(deck[index].id); const file = await s.exportAs("PNG"); fs.writeFileSync(path.join(shots, `present-export-${index}.png`), file); pictures[index] = decodePng(file); }
+    // Count what is heard, since the sound has no element on the page.
+    await s.evaluate(`(() => { window.heard = new Set(); const play = HTMLMediaElement.prototype.play;
+      HTMLMediaElement.prototype.play = function () { window.heard.add(this); return play.call(this); }; })()`);
+    const show = `document.querySelector('.presenter')`;
+    const at = (index) => s.until(`${show}?.dataset.slide === '${index}' && ${show}.dataset.ready === 'true' && document.querySelectorAll('.show-frame').length === 1`, `slide ${index + 1}`);
+    const press = async (selector) => {
+      const point = await s.evaluate(`(() => { const box = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: box.x + box.width / 2, y: box.y + box.height / 2 }; })()`);
+      for (const type of ["mousePressed", "mouseReleased"]) await s.S("Input.dispatchMouseEvent", { type, ...point, button: "left", clickCount: 1 });
+      await sleep(150);
+    };
+    const bar = (label) => press(`.presenter-bar [aria-label="${label}"]`);
+    const sound = `[...window.heard].find((item) => item instanceof HTMLAudioElement)`;
+    const motion = () => s.evaluate(`${show}.getAnimations({ subtree: true }).filter(({ effect, playState }) => effect.target.closest('.show-slide, .show-frame') && playState !== 'finished').map(({ currentTime, playState }) => [playState, currentTime])`);
+    const shown = (index) => s.evaluate(`[...document.querySelectorAll('.show-layer')].filter((layer) => getComputedStyle(layer).visibility === 'hidden').length`).then((hidden) => assert.equal(hidden, index));
+
+    await s.S("Emulation.setDeviceMetricsOverride", { width: 1920, height: 1080, screenWidth: 1920, screenHeight: 1080, deviceScaleFactor: 1, mobile: false });
+    await s.selectPage(deck[0].id);
+    await press('[aria-label="Present from the first slide"]');
+    await at(0);
+    assert.equal(await s.evaluate(`document.fullscreenElement === ${show}`), true, "it opens fullscreen");
+    await s.until(`${sound}?.currentTime > 0.2`, "sound plays");
+    await shown(2);
+    await s.key("ArrowRight");
+    await sleep(300);
+    const [[running]] = await motion();
+    assert.equal(running, "running");
+    await s.key("p");
+    const held = await motion(), heldSound = await s.evaluate(`${sound}.currentTime`);
+    await sleep(600);
+    assert.deepEqual(await motion(), held, "pausing holds the entrance where it is");
+    assert.ok(held.every(([state]) => state === "paused"));
+    assert.equal(await s.evaluate(`${sound}.currentTime`), heldSound, "pausing holds the sound");
+    await s.look("present-paused");
+    await s.key("p");
+    await s.until(`document.querySelectorAll('.show-layer').length && !${show}.getAnimations({ subtree: true }).some(({ effect }) => effect.target.closest('.show-slide'))`, "entrances finish");
+    await shown(0);
+    await s.S("Input.dispatchMouseEvent", { type: "mouseMoved", x: 5, y: 5 });
+    await s.until(`getComputedStyle(document.querySelector('.presenter-bar')).opacity === '0'`, "controls fade away");
+    const screenshot = async () => decodePng(Buffer.from((await s.S("Page.captureScreenshot", { format: "png" })).data, "base64"));
+    await s.look("present-finished");
+    sameLook(await screenshot(), pictures[0], "a slide after its entrances and its export", { mean: 1, clear: 0.005 });
+    pass("Entrances play in order, pause exactly, and end on the saved design");
+
+    await s.key("ArrowRight");
+    const pushed = await s.evaluate(`new Promise((resolve) => { const look = () => { const frames = document.querySelectorAll('.show-frame');
+      if (frames.length === 2) resolve([...frames].map((frame) => getComputedStyle(frame).transform)); else requestAnimationFrame(look); }; look(); })`);
+    assert.equal(pushed.length, 2, "both slides are on screen during a push");
+    await at(1);
+    await bar("Pause");
+    await sleep(2600);
+    assert.equal(await s.evaluate(`${show}.dataset.slide`), "1", "a paused timed slide does not move on");
+    await bar("Resume");
+    await at(2);
+    await s.until(`document.querySelector('.show-video video')?.currentTime > 0.2`, "video plays");
+    assert.ok(await s.evaluate(`!${sound}.paused`), "sound carries on across slides");
+    await s.look("present-video");
+    await s.key("ArrowLeft");
+    await at(1);
+    await s.key("ArrowLeft");
+    await at(0);
+    await shown(0);
+    await s.key("ArrowLeft");
+    await at(0);
+    await shown(2);
+    for (let index = 0; index < 2; index++) await s.key("ArrowRight");
+    await at(1);
+    await at(2);
+    for (let index = 3; index < 10; index++) { await s.key(" "); await at(index); }
+    await s.key("ArrowRight");
+    await s.until(`${show}.textContent.includes('End of the presentation')`, "the end");
+    assert.ok(await s.evaluate(`${sound}.paused`), "sound stops at the end");
+    await s.key("ArrowLeft");
+    await at(9);
+    // Editing keys must not reach the design behind the slides.
+    for (const key of ["Delete", "t", "v"]) await s.key(key);
+    await s.key("z", CTRL);
+    await s.key("n");
+    assert.equal(await s.evaluate(`document.querySelector('.presenter-notes').textContent`), "No notes for this slide.");
+    await s.key("Home");
+    await at(0);
+    assert.match(await s.evaluate(`document.querySelector('.presenter-notes').textContent`), /^Welcome everyone/);
+    await s.look("present-notes");
+    await s.evaluate(`(() => { const open = window.open; window.open = (...args) => (window.notesWindow = open.apply(window, args)); })()`);
+    await s.S("Input.dispatchMouseEvent", { type: "mouseMoved", x: 900, y: 500 });
+    await press(".presenter-wide");
+    const aside = `window.notesWindow?.document.body.textContent`;
+    await s.until(`${aside}?.includes('Welcome everyone') && ${aside}.includes('Next: ')`, "notes window");
+    assert.equal(await s.evaluate(`!!document.querySelector('.presenter-notes')`), false);
+    await s.evaluate(`[...window.notesWindow.document.querySelectorAll('button')].find((item) => item.textContent === 'Next').click()`);
+    await s.until(`!document.querySelector('.show-layer[style*="hidden"]')`, "the notes window moves the show on");
+    await s.evaluate(`window.notesWindow.dispatchEvent(new window.notesWindow.KeyboardEvent('keydown', { key: 'ArrowRight', cancelable: true }))`);
+    await at(1);
+    await s.until(`${aside}.includes('Slide 2 / 10')`, "notes follow the slides");
+    await s.key("Home");
+    await at(0);
+    await s.key("Escape");
+    if (await s.evaluate(`!!${show}`)) await s.key("Escape");
+    await s.until(`!${show} && !document.fullscreenElement`, "the show closes");
+    await s.until(`window.notesWindow.closed`, "the notes window closes too");
+    const after = await s.saved();
+    assert.deepEqual(after.pages, before.pages, "presenting does not change the design");
+    assert.equal(await s.evaluate(`document.querySelector('[aria-label="Undo (Ctrl Z)"]').disabled`), undoable);
+    assert.equal(await s.evaluate(`document.activeElement.getAttribute('aria-label')`), "Present from the first slide", "focus returns");
+    assert.ok(await s.evaluate(`[...window.heard].every((item) => item.paused)`), "nothing keeps playing");
+    pass("A ten-slide deck plays with transitions, timing, sound, and video, goes back, and exits without changing the design");
+
+    await s.S("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+    await press('[aria-label="Present from the first slide"]');
+    await at(0);
+    await s.key("ArrowRight");
+    const moves = await s.evaluate(`${show}.getAnimations({ subtree: true }).flatMap(({ effect }) => effect.getKeyframes()).filter(({ transform, clipPath }) => transform || clipPath).length`);
+    assert.equal(moves, 0);
+    await s.until(`![...document.querySelectorAll('.show-layer')].some((layer) => getComputedStyle(layer).visibility === 'hidden')`, "layers appear");
+    await sleep(1800);
+    await s.key("ArrowRight");
+    await at(1);
+    await s.key("Escape");
+    await s.S("Emulation.setEmulatedMedia", { features: [] });
+    pass("Reduced motion shows every slide and layer without movement");
+
+    const handout = async (layout) => {
+      await s.clickText("Export");
+      await s.fill(".modal-field:nth-of-type(1) select", "PDF");
+      await s.fill('.modal [aria-label="Pages"]', "all");
+      await s.fill('.modal [aria-label="Layout"]', layout);
+      const pdf = await readPdf(fs.readFileSync(await s.download(".pdf", () => s.clickText("Download PDF"))));
+      await s.until(`!document.querySelector('.modal')`, "export dialog closes");
+      return pdf;
+    };
+    const notes = await handout("notes"), three = await handout("three"), six = await handout("six");
+    assert.deepEqual([notes, three, six].map(({ length }) => length), [10, 4, 2], "skipped slides are left out");
+    assert.match(notes[0].text, /Welcome everyone[\s\S]*Then introduce the team/);
+    const title = words[0].text.split(/\s+/)[0];
+    for (const pdf of [notes, three, six]) assert.ok(pdf[0].text.includes(title), "slide words stay searchable");
+    fs.writeFileSync(path.join(shots, "handout-notes.png"), notes[0].png());
+    fs.writeFileSync(path.join(shots, "handout-three.png"), three[0].png());
+    fs.writeFileSync(path.join(shots, "handout-six.png"), six[0].png());
+    pass("Handouts print with notes, writing lines, or six to a page, and keep searchable text");
+
+    const file = await s.saveProject(), other = await session(url);
+    await other.openProject(file);
+    assert.deepEqual((await other.saved()).pages, before.pages);
+    const used = [...new Set(JSON.stringify(before.pages).match(/asset:[a-f0-9]{64}/g))].map((item) => item.slice(6)).sort();
+    assert.deepEqual((await other.evaluate(storedAssets)).filter((id) => used.includes(id)).sort(), used, "sound and video arrive with the file");
+    await other.reopen();
+
+    await other.viewport(390, 844, true);
+    await other.S("Emulation.setTouchEmulationEnabled", { enabled: true });
+    await other.menu("Present");
+    await other.until(`${show}?.dataset.slide === '0' && ${show}.dataset.ready === 'true'`, "plays on a phone");
+    const swipe = async (from, to) => {
+      await other.S("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: from, y: 300 }] });
+      for (let step = 1; step <= 5; step++) await other.S("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: from + (to - from) * step / 5, y: 302 }] });
+      await other.S("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      await sleep(250);
+    };
+    await swipe(320, 80);
+    await swipe(320, 80);
+    await other.until(`${show}.dataset.slide === '1'`, "swiping goes on");
+    await other.until(`${show}.dataset.slide === '2'`, "the timed slide moves on");
+    await swipe(80, 320);
+    await other.until(`${show}.dataset.slide === '1'`, "swiping goes back");
+    assert.ok(await other.evaluate(`(() => { const box = document.querySelector('.presenter-bar').getBoundingClientRect(); return box.left >= 0 && box.right <= innerWidth && box.bottom <= innerHeight; })()`), "controls fit");
+    await other.look("present-phone");
+    await other.evaluate(`document.querySelector('[aria-label="End presentation"]').click()`);
+    await other.menu("Sort slides");
+    await sleep(200);
+    await other.look("slide-sorter-phone");
+    assert.ok(await other.evaluate(`document.documentElement.scrollWidth <= innerWidth`));
+    assert.deepEqual((await other.saved()).pages, before.pages);
+    await other.end();
+    pass("A deck travels in a project file with its sound and video, and swipes on a phone");
+    await s.end();
+  },
+
   async cv(url) {
     const s = await session(url);
     const wait = (check, what) => s.until(`(() => { const board = JSON.parse(localStorage.getItem('${V2}')); const page = board.pages.find(({ id }) => id === board.activeId); const layers = JSON.parse(page.json).objects; return ${check}; })()`, what);

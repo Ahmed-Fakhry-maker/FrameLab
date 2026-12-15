@@ -27,6 +27,7 @@ npm run preview     # Serve the production build
 - Use **Resize and copy** to turn one design into several sizes at once. Text rewraps, pictures crop around their focal point, and anything that needs attention is listed for review.
 - Edit photos without changing the original: eight filters, sliders for exposure, contrast, saturation, warmth, and sharpness, and cropping with free or fixed shapes. Exports use the full-size picture.
 - Remove a photo's background and correct the outline with a brush, or paint over an object to erase it. Both run on your device, so photos are never uploaded.
+- Present artboards as slides, fullscreen, with transitions, entrance effects, timed slides, speaker notes, sound, and video. Move with the keyboard, a click, or a swipe. Sort slides by dragging, skip some, and print handouts.
 - Replace a picture while keeping its frame. Set its focal point, and choose how a layer is anchored when resized.
 - Add eight shapes, text, botanical photos, and uploaded images. Drag shapes, text, photos, icons, or image files to an exact position on any artboard, including after panning and zooming.
 - Build a CV from ready-made blocks: name and contact, profile, experience, education, skills, languages, and certificates. Blocks copy the style of the page they join.
@@ -66,6 +67,9 @@ npm run preview     # Serve the production build
 | Delete                        | Delete or Backspace             |
 | Move / move by 10 px          | Arrow keys / Shift + arrow keys |
 | Zoom                          | Ctrl/⌘ + scroll                 |
+| Present from this slide       | Ctrl/⌘ Enter                    |
+| While presenting: next / back | → or Space / ←                  |
+| While presenting: pause / notes | P / N                         |
 | Deselect / close dialog       | Escape                          |
 | View shortcuts                | ?                               |
 
@@ -97,6 +101,8 @@ The smoke test launches an isolated headless Chromium profile and checks 16 resp
 - `src/render.ts`: offscreen drawing for exports and previews.
 - `src/photo.ts`, `src/photoRender.ts`: photo edits, cropping, and drawing them at preview or full size.
 - `src/cutout.ts`, `src/erase.ts`: finding a photo's subject, and filling erased areas. `src/photoTools.ts` runs them in `src/photoWorker.ts` and stores the results.
+- `src/slides.ts`: what plays when. `src/slideView.ts` draws a separate copy of a slide, `src/slideShow.ts` runs the show, and `src/Presenter.tsx` is its screen.
+- `src/media.ts`, `src/handout.ts`: adding sound and video files, and printed handouts.
 - `src/templates.ts`, `src/brand.ts`, `src/resize.ts`, `src/layout.ts`: templates, brand kits, and resizing.
 - `scripts/templates/`: source of the template library. Run `npm run templates` to redraw `public/templates`.
 - `src/App.tsx`: editor layout, interaction handlers, properties panels, and dialogs.

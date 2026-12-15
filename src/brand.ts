@@ -61,6 +61,7 @@ function placeLogo(layer: Layer, kit: BrandKit, page?: { width: number; height: 
   // Edits to the old picture do not fit the new one.
   delete layer.cutout;
   delete layer.retouch;
+  delete layer.video;
   return true;
 }
 

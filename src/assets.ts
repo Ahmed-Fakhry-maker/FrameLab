@@ -103,6 +103,7 @@ export async function assetIsStored(id: string) {
   catch { return false; }
 }
 
+export const hasAsset = (reference: string) => blobs.has(reference.slice(ASSET.length));
 const missingPicture = `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300" viewBox="0 0 400 300"><rect width="400" height="300" fill="#e5e7eb"/><path d="M130 190l50-60 40 45 22-25 38 40z" fill="none" stroke="#6b7280" stroke-width="6" stroke-linejoin="round"/><text x="200" y="240" font-family="sans-serif" font-size="22" text-anchor="middle" fill="#4b5563">Image unavailable</text></svg>`;
 export function assetUrl(id: string) {
   const known = urls.get(id);
@@ -133,8 +134,8 @@ export async function assetDataUrl(id: string) {
   const blob = blobs.get(id);
   if (!blob) return null;
   // Some systems give picture files no type. Browsers recognize the bytes, but
-  // project files only accept media that is labelled as an image.
-  return (await toDataUrl(blob)).replace(/^data:(?!image\/)[^;,]*/, "data:image/png");
+  // project files only accept media with a label. Sound and video get theirs when added.
+  return (await toDataUrl(blob)).replace(/^data:(?!(?:image|audio|video)\/)[^;,]*/, "data:image/png");
 }
 /** Replace temporary image addresses with embedded data, for files that leave the app. */
 export async function embedMedia(markup: string) {

@@ -54,6 +54,7 @@ import {
   Scaling,
   RotateCw,
   Palette,
+  Play,
   Grid2X2,
   Moon,
   Sun,
@@ -62,7 +63,7 @@ import type { LucideIcon } from "lucide-react";
 import { latestBackup } from "./assets";
 import { markManual, paint, replaceFonts } from "./brand";
 import {
-  addBlankPage, duplicatePage, insertObject, insertPages, pasteObject, removePage, setPageSize,
+  addBlankPage, duplicatePage, insertObject, insertPages, movePage, pasteObject, removePage, setPageSize,
   toggleGroup, updatePage,
 } from "./commands";
 import { defaultFonts, loadDesignImage, makeElement, named, palette } from "./editor";
@@ -73,6 +74,7 @@ import { bundledFonts, loadFont, loadFonts, missingFonts, systemFonts } from "./
 import { paperOf, paperSizes } from "./paper";
 import type { Paper } from "./paper";
 import { canonical, exportPage, exportPdf, serialize, thumbnail, idle, withSurface } from "./render";
+import type { HandoutLayout } from "./handout";
 import type { ExportFormat } from "./render";
 import type { Layer, ListKind, Page } from "./schema";
 import { setThumbnail, useProject, useThumbnails } from "./store";
@@ -84,6 +86,11 @@ import type { BrandTarget } from "./BrandPanel";
 import { CropDialog } from "./CropDialog";
 import { CutoutDialog } from "./CutoutDialog";
 import { EraseDialog } from "./EraseDialog";
+import { addSound, addVideo, isVideo, MediaError } from "./media";
+import { Presenter } from "./Presenter";
+import { SlidePanel } from "./SlidePanel";
+import { SlideSorter } from "./SlideSorter";
+import { playable, slideOf, withSlide } from "./slides";
 import { NumberField } from "./Fields";
 import { TextSettings } from "./TextSettings";
 import { BlockPanel } from "./BlockPanel";
@@ -108,7 +115,7 @@ import "./features.css";
 type Tool = "select" | "hand" | "text" | "shapes" | "images" | "templates" | "brand";
 type PdfPages = "one" | "same" | "all";
 type Placement = { x: number; y: number; canvas: Canvas; pageId: string };
-type Modal = "export" | "shortcuts" | "projects" | "preview" | "resize" | "brand" | "fonts" | "crop" | "cutout" | "erase" | "replace" | null;
+type Modal = "export" | "shortcuts" | "projects" | "preview" | "resize" | "brand" | "fonts" | "crop" | "cutout" | "erase" | "sort" | "replace" | null;
 /** Artboards beyond this many stay on screen as pictures until they are selected. */
 const LIVE_ARTBOARDS = 6;
 function useMediaQuery(query: string) {
@@ -245,6 +252,8 @@ function App() {
   const [exportScale, setExportScale] = useState("2");
   const [exporting, setExporting] = useState(false);
   const [pdfPages, setPdfPages] = useState<PdfPages | null>(null);
+  const [pdfLayout, setPdfLayout] = useState<HandoutLayout | "full">("full");
+  const [presenting, setPresenting] = useState<{ slides: Page[]; from: number } | null>(null);
   const [incoming, setIncoming] = useState<Awaited<ReturnType<typeof readProjectFile>> | null>(null);
   // A message from startup stays until it is dismissed.
   const [toast, setToast] = useState(() => useProject.getState().notice);
@@ -644,7 +653,7 @@ function App() {
       const size = image.getOriginalSize();
       image.set({ cropX: 0, cropY: 0, width: size.width, height: size.height });
       // The cutout and repairs were made for the old picture.
-      Object.assign(image, { cutout: undefined, retouch: undefined });
+      Object.assign(image, { cutout: undefined, retouch: undefined, video: undefined });
       if (logo) {
         const scale = Math.min(frame.width / size.width, frame.height / size.height);
         image.set({ scaleX: scale, scaleY: scale,
@@ -783,6 +792,52 @@ function App() {
   const pdfChoice: PdfPages = wanted !== "same" ? wanted
     : sameSize.length < 2 ? "one" : sameSize.length === project.pages.length ? "all" : "same";
   const chosenPages = pdfChoice === "all" ? project.pages : pdfChoice === "same" ? sameSize : [activePage];
+  /** Play the artboards as slides, starting at `id` or at the next one that is not skipped. */
+  const present = (id?: string) => {
+    const c = canvas.current;
+    // Leaving a text box saves it, and the selection should not show on the way back.
+    c?.discardActiveObject();
+    c?.requestRenderAll();
+    commit();
+    const { pages } = useProject.getState(), slides = playable(pages);
+    if (!slides.length) { notify("Every slide is skipped. Turn off “Skip when presenting” on one of them."); return; }
+    const start = Math.max(0, pages.findIndex((page) => page.id === id));
+    const from = slides.findIndex((slide) => pages.indexOf(slide) >= start);
+    setMenu(false);
+    setModal(null);
+    setToast("");
+    setPresenting({ slides, from: Math.max(0, from) });
+  };
+  const closePresenter = useCallback(() => setPresenting(null), []);
+  const presentNow = useRef(present);
+  useEffect(() => { presentNow.current = present; });
+  const changeSlide = (page: Page, change: Parameters<typeof withSlide>[1], key?: string) =>
+    updatePage(page.id, { meta: withSlide(page, change) }, key && `slide-${key}`);
+  const mediaProblem = (error: unknown) => notify(error instanceof MediaError ? error.message : "This file could not be added. Try another one.");
+  const addVideoLayer = async (file: File, placement?: Placement) => {
+    const c = placement?.canvas ?? canvas.current, pageId = placement?.pageId ?? activePage.id;
+    const page = project.pages.find(({ id }) => id === pageId);
+    if (!c || !page) return;
+    notify("Opening the video…");
+    try {
+      const { still, video } = await addVideo(file), layer = await loadDesignImage(still);
+      if (canvases.current.get(pageId) !== c) return;
+      const scale = Math.min(page.width * 0.6 / layer.width, page.height * 0.6 / layer.height);
+      layer.set({ scaleX: scale, scaleY: scale });
+      Object.assign(layer, { video });
+      insertObject(c, named(layer, "Video"), placement ?? { x: (page.width - layer.width * scale) / 2, y: (page.height - layer.height * scale) / 2 });
+      commitCanvas(pageId, c);
+      notify("Video added. It plays while presenting.");
+    } catch (error) { mediaProblem(error); }
+  };
+  const addSlideSound = async (file: File) => {
+    const { id } = activePage;
+    try {
+      const sound = await addSound(file), page = useProject.getState().pages.find((item) => item.id === id);
+      if (page) changeSlide(page, { audio: { ...slideOf(page).audio, ...sound } });
+      notify("Sound added. It plays while presenting.");
+    } catch (error) { mediaProblem(error); }
+  };
   const exportDesign = async () => {
     commit();
     const s = useProject.getState();
@@ -793,7 +848,7 @@ function App() {
       const slug = (text: string) => text.toLowerCase().replaceAll(" ", "-");
       const pages = format === "PDF" ? chosenPages : [page];
       const file = format === "PDF"
-        ? await exportPdf(pages.map(({ id }) => s.pages.find((item) => item.id === id) ?? page), Number(exportScale), s.name)
+        ? await exportPdf(pages.map(({ id }) => s.pages.find((item) => item.id === id) ?? page), Number(exportScale), s.name, pdfLayout === "full" ? undefined : pdfLayout)
         : await exportPage(page, format, Number(exportScale));
       saveFile(file, `${slug(s.name)}${pages.length > 1 ? "" : `-${slug(page.name)}`}.${format.toLowerCase()}`);
       setModal(null);
@@ -893,6 +948,9 @@ function App() {
       } else if (mod && e.key.toLowerCase() === "y") {
         e.preventDefault();
         useProject.getState().travel(1);
+      } else if (mod && e.key === "Enter") {
+        e.preventDefault();
+        presentNow.current(useProject.getState().activeId);
       } else if (mod && e.key.toLowerCase() === "d") {
         e.preventDefault();
         void duplicate();
@@ -1162,6 +1220,10 @@ function App() {
             <Eye size={15} />
             <span>Preview</span>
           </button>
+          <button className="outline-button present-button" aria-label="Present from the first slide" onClick={() => present()}>
+            <Play size={15} />
+            <span>Present</span>
+          </button>
           <button className="primary-button" onClick={() => setModal("export")}>
             <ArrowUpFromLine size={15} />
             <span>Export</span>
@@ -1178,6 +1240,14 @@ function App() {
             >
               <FolderOpen size={15} />
               Your projects
+            </button>
+            <button onClick={() => present()}>
+              <Play size={15} />
+              Present
+            </button>
+            <button onClick={() => { setModal("sort"); setMenu(false); }}>
+              <Grid2X2 size={15} />
+              Sort slides
             </button>
             <button onClick={() => void downloadProject()}>
               <Download size={15} />
@@ -1787,6 +1857,7 @@ function App() {
               else if (image) void addImage(image, placement);
               else {
                 for (const file of e.dataTransfer.files) {
+                  if (isVideo(file)) { void addVideoLayer(file, placement); continue; }
                   if (!file.type.startsWith("image/")) continue;
                   void addImage(file, placement);
                 }
@@ -1980,6 +2051,7 @@ function App() {
                 <Plus size={17} />
               </TooltipButton>
             </div>
+            <IconButton className="tooltip-up" icon={Grid2X2} label="Sort slides" onClick={() => { commit(); setModal("sort"); }} />
             <IconButton
               className="tooltip-up"
               icon={MoreHorizontal}
@@ -2003,7 +2075,7 @@ function App() {
           inert={!propertiesDrawerOpen && (propertiesDrawer || !!activeDrawer)}
         >
           <div className="properties-tabs">
-            {["Design", "Arrange"].map((t) => (
+            {["Design", "Arrange", "Slide"].map((t) => (
               <button
                 key={t}
                 className={inspectorTab === t ? "selected" : ""}
@@ -2025,7 +2097,34 @@ function App() {
             />
           </div>
           <div className="properties-scroll">
-            {inspectorTab === "Arrange" ? (
+            {inspectorTab === "Slide" ? (
+              <SlidePanel page={activePage} pageCount={project.pages.length} layers={objects} selection={selection}
+                onSlide={(change, key) => changeSlide(activePage, change, key)}
+                onAll={() => {
+                  const { transition, seconds, advance } = slideOf(activePage);
+                  replacePages(project.pages.map((page) => ({ ...page, meta: withSlide(page, { transition, seconds, advance }) })));
+                  notify("Every slide now uses this transition and timing");
+                }}
+                onEntrance={(entrance, key) => {
+                  if (!selection) return;
+                  Object.assign(selection, { entrance });
+                  commit(key && `entrance-${key}:${selection.id}`);
+                }}
+                onOrder={(ids) => {
+                  for (const layer of (canvas.current?.getObjects() ?? []) as DesignObject[])
+                    if (layer.entrance) layer.entrance = { ...layer.entrance, order: ids.indexOf(layer.id!) };
+                  commit();
+                }}
+                onSelect={selectLayer}
+                onVideo={(file) => void addVideoLayer(file)}
+                onVideoChange={(change) => {
+                  if (!selection?.video) return;
+                  Object.assign(selection, { video: { ...selection.video, ...change } });
+                  commit();
+                }}
+                onSound={(file) => void addSlideSound(file)}
+                onPlay={() => present(activePage.id)} />
+            ) : inspectorTab === "Arrange" ? (
               <>
                 <div className="properties-section">
                   <div className="section-heading">
@@ -2512,7 +2611,7 @@ function App() {
       {modal && (
         <div className="modal-backdrop" onClick={() => setModal(null)}>
           <div
-            className={`modal ${modal === "shortcuts" ? "shortcuts-modal" : modal === "preview" ? "preview-modal" : modal === "brand" ? "brand-modal" : ""}`}
+            className={`modal ${modal === "shortcuts" ? "shortcuts-modal" : modal === "preview" ? "preview-modal" : modal === "brand" ? "brand-modal" : modal === "sort" ? "sort-modal" : ""}`}
             role="dialog"
             aria-modal="true"
             aria-label={
@@ -2530,6 +2629,8 @@ function App() {
                           ? "Missing fonts"
                           : modal === "crop"
                           ? "Crop picture"
+                          : modal === "sort"
+                          ? "Sort slides"
                           : modal === "cutout"
                           ? "Remove background"
                           : modal === "erase"
@@ -2580,6 +2681,10 @@ function App() {
                 setModal(null);
                 notify("Picture cropped");
               }} />
+            ) : modal === "sort" ? (
+              <SlideSorter pages={project.pages} activeId={project.activeId} onMove={movePage}
+                onSkip={(page) => changeSlide(page, { skip: slideOf(page).skip ? undefined : true })}
+                onOpen={(id) => { setModal(null); project.navigate(id); focusBoard(id, zoom); }} />
             ) : modal === "cutout" && selection instanceof FabricImage ? (
               <CutoutDialog image={selection} onApply={(cutout) => {
                 setModal(null);
@@ -2656,6 +2761,17 @@ function App() {
                     </select>
                   </label>
                 )}
+                {format === "PDF" && (
+                  <label className="modal-field modal-field-layout">
+                    Layout
+                    <select aria-label="Layout" value={pdfLayout} onChange={(e) => setPdfLayout(e.target.value as HandoutLayout | "full")}>
+                      <option value="full">One artboard per page</option>
+                      <option value="notes">Handout: one slide with speaker notes</option>
+                      <option value="three">Handout: three slides with lines for writing</option>
+                      <option value="six">Handout: six slides per page</option>
+                    </select>
+                  </label>
+                )}
                 <label className="modal-field">
                   {format === "PDF" ? "Picture detail" : "Resolution"}
                   <select
@@ -2698,6 +2814,9 @@ function App() {
                     ["Copy / paste", "Ctrl / ⌘ C / V"],
                     ["Select all layers", "Ctrl / ⌘ A"],
                     ["Bold, italic, underline while typing", "Ctrl / ⌘ B, I, U"],
+                    ["Present from this slide", "Ctrl / ⌘ Enter"],
+                    ["While presenting: next, back", "→ ←"],
+                    ["While presenting: pause, notes", "P, N"],
                     ["Save project", "Ctrl / ⌘ S"],
                     ["Delete selection", "Delete"],
                     ["Move selection", "↑ ↓ ← →"],
@@ -2763,6 +2882,7 @@ function App() {
           </div>
         </div>
       )}
+      {presenting && <Presenter pages={presenting.slides} from={presenting.from} onClose={closePresenter} />}
     </div>
   );
 }
