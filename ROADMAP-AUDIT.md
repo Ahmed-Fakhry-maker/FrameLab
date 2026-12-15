@@ -9,9 +9,10 @@
 | `48f3a4a`, `fd8dec0` | Part of category 8, taken ahead of the order below: PDFs with real text, A4 and Letter pages, CV templates and blocks, lists, and spacing. |
 | `3ae54e4` | **The stopping point on 14 December.** A fix for the browser checks, with no new features. |
 | `ba472c7` | The rest of category 4: [background removal](src/cutout.ts) and [object removal](src/erase.ts). |
-| Branch `cv-phase-2`, 15 December | Category 6: [presentations](#category-6-presentations). |
+| `cb30afc` | Category 6: [presentations](#category-6-presentations). |
+| Branch `cv-phase-2`, 15 December | Category 7: [whiteboards](#category-7-whiteboards). |
 
-Five of the twelve targeted categories now pass their acceptance checks. None is released, so the official count is still 0 of 16. **Next: category 7, whiteboards.**
+Six of the twelve targeted categories now pass their acceptance checks. None is released, so the official count is still 0 of 16. **Next: the rest of category 8, documents and PDF.**
 
 ## Original audit
 
@@ -41,7 +42,7 @@ The [acceptance suite](scripts/acceptance.mjs#L1) targets phases 0 and 1. It pro
 | 4. Photo editing | Missing at `0cf4fdb`, now implemented with limits | See [category 4](#category-4-photo-editing). |
 | 5. Stock media | Missing | Local images and icons exist. No provider search, favorites, audio or footage attachment and playback workflow. |
 | 6. Presentations | Missing at `0cf4fdb`, now implemented with limits | See [category 6](#category-6-presentations). At that commit, slide templates and a [slide page type](src/schema.ts#L4) exist. No timed player, notes, media controls or multipage handouts. |
-| 7. Whiteboards | Missing | Workspace navigation exists. No sticky notes, bound connectors, freehand board or section export. |
+| 7. Whiteboards | Missing at `0cf4fdb`, now implemented with limits | See [category 7](#category-7-whiteboards). |
 | 8. Documents and PDF | Missing at `0cf4fdb`, now started | PDFs have searchable text, links, and several pages. Text that flows from page to page, page breaks, and PDF import are missing. |
 | 9. Spreadsheets | Missing | No grid, formula evaluation, CSV workflow or linked charts. |
 | 10. Websites and email | Missing | No responsive section editor, HTML exports, site publishing or withdrawal. |
@@ -91,7 +92,7 @@ The last full acceptance run passed 45 checks. The other four, in `fonts` and `r
 ## Remaining before release
 
 1. Measure photo-heavy projects on a real phone, and either finish or retire the design audit (finding 3).
-2. Choose a version number (`package.json` still says 0.0.0), ship the build, and record the version in the [roadmap status](ROADMAP.md#status). Categories 1 to 4 and 6 count only then.
+2. Choose a version number (`package.json` still says 0.0.0), ship the build, and record the version in the [roadmap status](ROADMAP.md#status). Categories 1 to 4, 6, and 7 count only then.
 
 ## Category 4, photo editing
 
@@ -134,15 +135,34 @@ Limits:
 - The timer restarts if someone moves a timed slide on to its next entrance by hand.
 - Tested in Chrome only, with an emulated phone. iPhones have no fullscreen for web pages, so a deck fills the browser window there. A projector with a second screen has not been tried.
 
+## Category 7, whiteboards
+
+A whiteboard is a page with no edges, shown in a workspace of its own. Its canvas covers only the window and [looks at part of the board](src/BoardCanvas.tsx), so positions are not held to the 8,000-pixel artboard limit. Notes, sections, and drawings are ordinary layers. A connector stores the ids of the two layers it joins, and its line is [worked out again](src/boardLayers.ts) whenever either one moves, also inside a group.
+
+| Roadmap check | Evidence |
+| --- | --- |
+| Moving a note updates its connectors | `node scripts/acceptance.mjs whiteboard` drags a connected note with the mouse. One undo puts both back. |
+| Grouped notes survive a reload | The same section also opens them from a project file in a clean browser. |
+| 200 notes on desktop and touch | Wheel, pinch, and one finger. A typical frame took 17 ms, and the longest 50 ms, on a laptop and on an emulated phone without a CPU slowdown. |
+| Section exports leave out unrelated notes | PNG, SVG, and PDF, with a note that overlaps the section's edge and a connector that leads out of it. |
+
+Limits:
+
+- A layer belongs to a section when its middle is inside. A note across the edge is either exported, and cut off at the edge, or left out.
+- Exports are at most 8,000 pixels on their longest side before scaling, so a very wide board comes out small. Export its sections instead.
+- One board holds up to 2,000 layers. Drawings share the browser's roughly 5 MB of project storage, so many long ones can fill it.
+- Connectors take the shortest way and do not go around other layers.
+- Tested in Chrome only. A physical phone, a tablet, and a pen have not been tried.
+- People cannot work on one board together until category 12.
+
 ## Order for the missing categories
 
 Each is a project of its own, and some cannot be finished with code alone.
 
 | Next | Category | Needs first |
 | --- | --- | --- |
-| 1 | 7. Whiteboards | Nothing external. |
-| 2 | 8. Documents and PDF (remaining part), 9. Spreadsheets | Nothing external. |
-| 3 | 5. Stock media | A provider agreement and a small server to keep its key private. |
-| 4 | 10. Websites, 11. Integrations, 12. Collaboration | Hosting, accounts, and approved Google and Dropbox apps. Request these early. |
+| 1 | 8. Documents and PDF (remaining part), 9. Spreadsheets | Nothing external. |
+| 2 | 5. Stock media | A provider agreement and a small server to keep its key private. |
+| 3 | 10. Websites, 11. Integrations, 12. Collaboration | Hosting, accounts, and approved Google and Dropbox apps. Request these early. |
 
 Add acceptance sections with each category, as `acceptance.mjs` does for the finished ones.

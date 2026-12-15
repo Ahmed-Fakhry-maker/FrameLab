@@ -1,6 +1,8 @@
 // Document commands. Each one is a single undoable transaction.
 import { ActiveSelection, Group } from "fabric";
 import type { Canvas, FabricObject } from "fabric";
+import { BOARD_BACKGROUND } from "./board.ts";
+import { copyConnectors, shift, companions } from "./boardLayers.ts";
 import { freshIds, named } from "./editor.ts";
 import type { DesignObject } from "./editor.ts";
 import { paperOf } from "./paper.ts";
@@ -39,6 +41,15 @@ export async function addBlankPage(size?: { width: number; height: number }) {
   return insertPages([{
     id: crypto.randomUUID(), name: `Artboard ${pages.length + 1}`, type: "artboard", json, width, height,
   }], follows ? activeId : undefined);
+}
+
+/** Add a whiteboard, which has no edges and stays out of presentations. */
+export async function addBoard() {
+  const size = { width: 1920, height: 1080 }, count = state().pages.filter((page) => page.type === "board").length;
+  return insertPages([{
+    id: crypto.randomUUID(), name: `Whiteboard${count ? ` ${count + 1}` : ""}`, type: "board", ...size,
+    json: await canonical({ json: JSON.stringify({ objects: [], background: BOARD_BACKGROUND }), ...size }),
+  }]);
 }
 
 export async function duplicatePage(id: string) {
@@ -90,6 +101,9 @@ export function insertObject(canvas: Canvas, object: FabricObject, at?: { x: num
 /** Copy the selection, keeping multiple selected layers as separate layers. */
 export async function pasteObject(canvas: Canvas, source: FabricObject, offset: number, name: string) {
   const copy = await source.clone();
+  const identities = (object: FabricObject): string[] =>
+    [(object as DesignObject).id ?? "", ...(object instanceof Group ? object.getObjects().flatMap(identities) : [])];
+  const before = identities(source);
   copy.set({ left: copy.left + offset, top: copy.top + offset });
   if (copy instanceof ActiveSelection) {
     copy.canvas = canvas;
@@ -101,8 +115,19 @@ export async function pasteObject(canvas: Canvas, source: FabricObject, offset: 
   } else {
     canvas.add(freshIds(named(copy, name, (copy as DesignObject).brand)));
   }
+  const after = identities(copy);
+  await copyConnectors(canvas, new Map(before.map((id, index) => [id, after[index]])));
   canvas.setActiveObject(copy);
   canvas.requestRenderAll();
+}
+
+/** Move the selection. A whiteboard section takes along what is in it. */
+export function nudge(canvas: Canvas, x: number, y: number) {
+  const object = canvas.getActiveObject();
+  if (!object || (object as DesignObject).connector) return false;
+  shift([object, ...companions(canvas, [object, ...canvas.getActiveObjects()])], x, y);
+  canvas.requestRenderAll();
+  return true;
 }
 
 export function toggleGroup(canvas: Canvas) {

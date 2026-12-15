@@ -56,6 +56,7 @@ type Laid = FabricText & {
   offsets: Record<"underline" | "overline" | "linethrough", number>;
   getHeightOfLine(line: number): number; getLineWidth(line: number): number;
   _getLineLeftOffset(line: number): number;
+  _getTopOffset(): number;
   getCompleteStyleDeclaration(line: number, char: number): CharStyle;
 };
 type Face = { key: string; builtIn: boolean; font: PDFFont; has: Set<number>; slant: number };
@@ -89,7 +90,7 @@ function widen(font: PDFFont, spacing: number) {
 function layOut(object: Laid): Run[] {
   const runs: Run[] = [];
   const markers = object instanceof Textbox ? listMarkers(object) : [];
-  let top = -object.height / 2;
+  let top = object._getTopOffset();
   object._textLines.forEach((line, row) => {
     const height = object.getHeightOfLine(row), left = -object.width / 2 + object._getLineLeftOffset(row);
     const baseline = top + (height / object.lineHeight) * (1 - object._fontSizeFraction);
@@ -154,7 +155,7 @@ class Writer {
   }
   /** Whether the PDF can draw this layer's text exactly as the canvas does. */
   async canWrite(object: Laid, runs: Run[]) {
-    if (!plain(object) || object.path || object.direction !== "ltr" || object.textBackgroundColor) return false;
+    if (!plain(object) || object.path || object.direction !== "ltr" || object.textBackgroundColor || object.backgroundColor) return false;
     for (const { style, glyphs } of runs) {
       if ((style.stroke && style.strokeWidth) || style.textBackgroundColor || (style.fill && typeof style.fill !== "string")) return false;
       const face = await this.face(style, object.charSpacing);

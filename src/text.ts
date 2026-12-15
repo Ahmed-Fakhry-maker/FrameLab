@@ -1,17 +1,21 @@
-// Text features Fabric does not have: lists with hanging indents, and styling only the selected words.
+// Text features Fabric does not have: lists with hanging indents, notes and sections with a colored
+// area around their words, and styling only the selected words.
 // Lists keep their markers out of the text itself, so editing, resizing, and exporting all agree.
 import { FabricObject, Textbox } from "fabric";
-import type { ListKind } from "./schema.ts";
+import { PADDING } from "./board.ts";
+import { panelControls } from "./panelControls.ts";
+import type { ListKind, Panel } from "./schema.ts";
 
 type Style = Record<string, unknown> & { fontSize: number };
 /** Where one list marker is drawn, measured from the layer's center. */
 export type Marker = { row: number; y: number; glyphs: { text: string; x: number }[]; end: number; style: Style };
 /** Fabric internals that lay text out and draw it. */
 type Laid = Textbox & {
-  list?: ListKind;
+  list?: ListKind; panel?: Panel;
   __charBounds: unknown[][]; _styleMap: Record<number, { line: number; offset: number }>; _textLines: string[][];
   _fontSizeFraction: number; dynamicMinWidth: number; _forceClearCache: boolean;
   _getLineLeftOffset(row: number): number;
+  _getTopOffset(): number;
   _getGraphemeBox(text: string, row: number, column: number, previous?: string, skipLeft?: boolean): { kernedWidth: number };
   _setTextStyles(context: CanvasRenderingContext2D, style: object): void;
   _createTextCharSpan(text: string, style: object, left: number, top: number, box: object): string;
@@ -27,12 +31,15 @@ export function listIndent(text: Textbox) {
   if (!list) return 0;
   return text.fontSize * (list === "bullet" ? 1.15 : 0.65 + 0.65 * String(paragraphs(text).length).length);
 }
+const padding = (text: Laid) => text.panel ? PADDING[text.panel.kind] : 0;
+/** The width that words cannot use. */
+const reservedWidth = (text: Laid) => listIndent(text) + padding(text) * 2;
 /** The marker of every list item. Empty lines have none, except while someone is typing there. */
 export function listMarkers(source: Textbox): Marker[] {
   const text = laid(source), indent = listIndent(source);
   if (!indent) return [];
   const items = paragraphs(source), markers: Marker[] = [];
-  let top = -text.height / 2, number = 0;
+  let top = text._getTopOffset(), number = 0;
   text._textLines.forEach((_, row) => {
     const height = text.getHeightOfLine(row), { line, offset } = text._styleMap[row];
     if (!offset && text._styleMap[row - 1]?.line !== line && (items[line]?.trim() || text.isEditing)) {
@@ -56,28 +63,28 @@ const base = Textbox.prototype as unknown as Record<string, Method>;
 function extend<T extends Method>(name: string, wrap: (original: T) => T) {
   base[name] = wrap(base[name] as T);
 }
-/** Run Fabric's own layout as if the marker column were not part of the layer. */
+/** Run Fabric's own layout as if the marker column and padding were not part of the layer. */
 function inset<T>(text: Laid, run: () => T): T {
   const { width } = text;
-  text.width = width - listIndent(text);
+  text.width = width - reservedWidth(text);
   try { return run(); } finally { text.width = width; }
 }
 extend<(this: Laid, line: number, width: number, data: object, reserved?: number) => string[][]>("_wrapLine", (original) =>
   function (line, width, data, reserved = 0) {
-    if (!this.list) return original.call(this, line, width, data, reserved);
+    if (!reservedWidth(this)) return original.call(this, line, width, data, reserved);
     // Fabric would count the reserved space twice after the first line, letting long lines run over.
     const least = this.dynamicMinWidth;
     this.dynamicMinWidth = 0;
-    const lines = original.call(this, line, width, data, reserved + listIndent(this));
+    const lines = original.call(this, line, width, data, reserved + reservedWidth(this));
     this.dynamicMinWidth = Math.max(least, this.dynamicMinWidth);
     return lines;
   });
 extend<(this: Laid, row: number) => number>("_getLineLeftOffset", (original) => function (row) {
-  if (!this.list) return original.call(this, row);
-  return inset(this, () => original.call(this, row)) + listIndent(this) * (this.direction === "rtl" ? -1 : 1);
+  if (!reservedWidth(this)) return original.call(this, row);
+  return inset(this, () => original.call(this, row)) + (listIndent(this) + padding(this)) * (this.direction === "rtl" ? -1 : 1);
 });
 extend<(this: Laid) => void>("enlargeSpaces", (original) => function () {
-  if (!this.list) original.call(this);
+  if (!reservedWidth(this)) original.call(this);
   else inset(this, () => original.call(this));
 });
 extend<(this: Laid, context: CanvasRenderingContext2D) => void>("_renderText", (original) => function (context) {
@@ -104,9 +111,23 @@ extend<(this: Laid) => { textSpans: string[]; textBgRects: string[] }>("_getSVGT
     }
   return result;
 });
+extend<(this: Laid) => void>("initDimensions", (original) => function () {
+  original.call(this);
+  if (!this.panel || !this.initialized) return;
+  this.height = Math.max(this.panel.height, this.height + padding(this) * 2);
+  if (this.controls.br !== panelControls.br) this.controls = { ...this.controls, ...panelControls };
+});
+extend<(this: Laid) => number>("_getTopOffset", (original) => function () {
+  if (!this.panel) return original.call(this);
+  // A note's words sit in the middle. A section's name sits at the top.
+  return this.panel.kind === "note" ? -this.calcTextHeight() / 2 : -this.height / 2 + padding(this);
+});
+extend<(this: Laid) => { textTop: number }>("_getSVGLeftTopOffsets", (original) => function () {
+  return { ...original.call(this), textTop: this._getTopOffset() };
+});
 const lists = Textbox as unknown as { textLayoutProperties: string[]; cacheProperties: string[] };
-lists.textLayoutProperties = [...lists.textLayoutProperties, "list"];
-lists.cacheProperties = [...lists.cacheProperties, "list"];
+lists.textLayoutProperties = [...lists.textLayoutProperties, "list", "panel"];
+lists.cacheProperties = [...lists.cacheProperties, "list", "panel"];
 
 /** Turn a list on or off, replacing markers that were typed by hand. */
 export function setList(text: Textbox, list: ListKind | undefined) {

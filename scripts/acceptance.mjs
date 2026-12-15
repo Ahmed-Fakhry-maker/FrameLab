@@ -1654,6 +1654,285 @@ const sections = {
     await s.end();
   },
 
+  async whiteboard(url) {
+    const s = await session(url);
+    const board = async () => (await s.saved()).pages.find(({ type }) => type === "board");
+    const all = async () => layersOf(await board());
+    const kinds = async (kind) => (await all()).filter((layer) => kind === "connector" ? layer.connector : layer.panel?.kind === kind);
+    const by = async (text) => { const found = []; const look = (list) => list.forEach((layer) => { if (layer.text === text) found.push(layer); if (layer.objects) look(layer.objects); }); look(await all()); return found[0]; };
+    const box = () => s.evaluate(`(() => { const { left, top, width, height } = document.querySelector('.board .upper-canvas').getBoundingClientRect(); return { left, top, width, height }; })()`);
+    const mouse = (type, x, y, more = {}) => s.S("Input.dispatchMouseEvent", { type, x, y, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1, ...more });
+    const drag = async (from, to, more) => {
+      await s.S("Input.dispatchMouseEvent", { type: "mouseMoved", ...from });
+      await mouse("mousePressed", from.x, from.y, more);
+      for (let i = 1; i <= 8; i++) await mouse("mouseMoved", from.x + (to.x - from.x) * i / 8, from.y + (to.y - from.y) * i / 8, more);
+      await mouse("mouseReleased", to.x, to.y, more);
+      await sleep(250);
+    };
+    const tap = async (at, more) => { await s.S("Input.dispatchMouseEvent", { type: "mouseMoved", ...at }); await mouse("mousePressed", at.x, at.y, more); await mouse("mouseReleased", at.x, at.y, more); await sleep(200); };
+    /** Work out where a board point is on screen by finding a layer in its picture of the board. */
+    const view = async () => { const { left, top, width, height } = await box(); const zoom = Number((await s.evaluate(`document.querySelector('.zoom-value').textContent`)).replace("%", "")) / 100; return { left, top, width, height, zoom }; };
+
+    await s.click('[aria-label="Add whiteboard"]');
+    await s.until(`!!document.querySelector('.board .upper-canvas') && !document.querySelector('.canvas-loading')`, "board opens");
+    // A new board shows its origin in the middle at 100%.
+    const at = async (x, y) => { const { left, top, width, height } = await box(); return { x: left + width / 2 + x, y: top + height / 2 + y }; };
+    const note = async (text) => {
+      await s.evaluate(`document.activeElement?.blur()`);
+      await s.key("n");
+      await s.until(`document.activeElement?.tagName === 'TEXTAREA'`, "note is ready for typing");
+      await s.S("Input.insertText", { text });
+      await s.key("Escape");
+      await sleep(150);
+    };
+    await note("Alpha");
+    await note("Beta");
+    await note("Gamma");
+    assert.deepEqual((await kinds("note")).map(({ text }) => text), ["Alpha", "Beta", "Gamma"]);
+    const [alpha, beta, gamma] = await kinds("note");
+    assert.ok(beta.left >= alpha.left + alpha.width && gamma.left >= beta.left + beta.width, "notes are placed beside each other");
+    const centerOf = async (text) => { const layer = await by(text); return at(layer.left + layer.width / 2, layer.top + layer.height / 2); };
+    await s.key("Escape");
+    await s.click('.board-bar [aria-label="Connect"]');
+    await tap(await centerOf("Alpha"));
+    await s.look("board-connecting");
+    await tap(await centerOf("Beta"));
+    let [line] = await kinds("connector");
+    assert.deepEqual(line.connector, { from: alpha.id, to: beta.id });
+    const from = await centerOf("Beta");
+    await drag(from, { x: from.x + 60, y: from.y + 210 });
+    const moved = await by("Beta"), [rerouted] = await kinds("connector");
+    assert.ok(moved.top > beta.top + 150, "the note moved");
+    assert.notDeepEqual(rerouted.path, line.path, "its connector followed");
+    const ending = rerouted.path.find(([command]) => command === "C").slice(-2), target = { left: moved.left, right: moved.left + moved.width, top: moved.top, bottom: moved.top + moved.height };
+    assert.ok(ending[0] >= target.left - 8 && ending[0] <= target.right + 8 && ending[1] >= target.top - 8 && ending[1] <= target.bottom + 8, "the arrow ends at the note");
+    await s.undo();
+    assert.deepEqual((await kinds("connector"))[0].path, line.path, "one undo puts both back");
+    await s.redo();
+    await s.reopen();
+    assert.deepEqual((await kinds("connector"))[0].path, rerouted.path);
+    pass("Notes are added by keyboard, connected by clicking, and connectors follow in one undo step");
+
+    // Reopening fits the board, so points need its zoom and middle.
+    const onScreen = async (x, y) => {
+      const { left, top, width, height, zoom } = await view(), layers = (await all()).filter((layer) => layer.visible !== false);
+      const l = Math.min(...layers.map((layer) => layer.left)), r = Math.max(...layers.map((layer) => layer.left + layer.width * layer.scaleX));
+      const t = Math.min(...layers.map((layer) => layer.top)), b = Math.max(...layers.map((layer) => layer.top + layer.height * layer.scaleY));
+      return { x: left + width / 2 + (x - (l + r) / 2) * zoom, y: top + height / 2 + 32 + (y - (t + b) / 2) * zoom };
+    };
+    const spot = async (text) => { const layer = await by(text); return onScreen(layer.left + layer.width / 2, layer.top + layer.height / 2); };
+    await s.click('[aria-label="Show the whole whiteboard"]');
+    await tap(await spot("Alpha"));
+    await tap(await spot("Gamma"), { modifiers: SHIFT });
+    await s.click('[aria-label="Group or ungroup"]').catch(async () => { await s.clickText("Arrange", "document.querySelector('.properties-tabs')"); await s.clickText("Group / ungroup"); await s.clickText("Design", "document.querySelector('.properties-tabs')"); });
+    const grouped = (await all()).find(({ type }) => type === "Group");
+    assert.deepEqual(grouped?.objects.map(({ text, panel }) => [text, panel.kind]), [["Alpha", "note"], ["Gamma", "note"]]);
+    const beforeMove = (await kinds("connector"))[0];
+    assert.deepEqual(beforeMove.connector, { from: alpha.id, to: beta.id }, "grouping keeps the connector");
+    for (let i = 0; i < 3; i++) await s.key("ArrowUp", SHIFT);
+    assert.notDeepEqual((await kinds("connector"))[0].path, beforeMove.path, "connectors follow a note inside a group");
+    const kept = await all();
+    await s.reopen();
+    await s.until(`!!document.querySelector('.board .upper-canvas')`, "board reopens");
+    assert.deepEqual(await all(), kept, "grouped notes survive a reload");
+    const file = await s.saveProject(), other = await session(url);
+    await other.openProject(file);
+    assert.deepEqual(layersOf((await other.saved()).pages.find(({ type }) => type === "board")), kept, "and a project file");
+    await other.end();
+    await tap(await spot("Beta"));
+    await s.key("Delete");
+    assert.equal((await kinds("connector")).length, 0, "a connector goes with its note");
+    await s.undo();
+    assert.equal((await kinds("connector")).length, 1);
+    pass("Grouped notes keep their connectors, and survive a reload and a project file");
+
+    await s.key("Escape");
+    await s.key("a", CTRL);
+    await s.key("d", CTRL);
+    await sleep(300);
+    const copies = await kinds("connector"), ids = (list) => list.flatMap((layer) => [layer.id, ...ids(layer.objects ?? [])]);
+    assert.equal(copies.length, 2, "copying connected notes copies their connector");
+    const everyId = ids(await all());
+    assert.equal(new Set(everyId).size, everyId.length, "copies get their own ids");
+    for (const end of ["from", "to"]) {
+      assert.ok(everyId.includes(copies[1].connector[end]));
+      assert.notEqual(copies[1].connector[end], copies[0].connector[end], "the copy connects the copies");
+    }
+    await s.undo();
+    assert.equal((await kinds("connector")).length, 1, "one undo removes the copies");
+
+    await s.key("Escape");
+    await s.click('[aria-label="Show the whole whiteboard"]');
+    await tap(await spot("Beta"));
+    await s.click('.board-bar [role="group"] .board-swatch:nth-of-type(3)');
+    const tinted = await by("Beta");
+    assert.notEqual(tinted.backgroundColor, beta.backgroundColor);
+    await drag(await onScreen(tinted.left + tinted.width, tinted.top + tinted.height), await onScreen(tinted.left + tinted.width + 90, tinted.top + tinted.height + 60));
+    const grown = await by("Beta");
+    assert.ok(grown.width > tinted.width + 40 && grown.panel.height > tinted.panel.height + 25, `a corner resizes the note: ${grown.width} × ${grown.panel.height}`);
+    assert.deepEqual([grown.scaleX, grown.scaleY, grown.fontSize], [1, 1, beta.fontSize], "without stretching its text");
+    const [bent] = await kinds("connector");
+    await s.selectLayer(bent.id);
+    await s.fill('[aria-label="Connector shape"]', "straight");
+    await s.fill('[aria-label="Arrowheads"]', "both");
+    const [straight] = await kinds("connector");
+    assert.deepEqual(straight.connector, { ...bent.connector, shape: "straight", ends: "both" });
+    assert.ok(!straight.path.some(([command]) => command === "C"), "a straight connector has no curve");
+    await s.look("board-styled");
+    await s.clickText("Preview");
+    await s.until(`document.querySelector('.modal img')?.naturalWidth > 100`, "preview shows the board");
+    await s.look("board-preview");
+    await s.key("Escape");
+    pass("Copies, colors, corner resizing, connector styles, and the preview work");
+
+    await s.key("Escape");
+    await s.key("d");
+    const { left, top, width, height } = await box();
+    await drag({ x: left + width / 2 - 200, y: top + height - 140 }, { x: left + width / 2 + 200, y: top + height - 120 });
+    await s.key("Escape");
+    const drawing = (await all()).find(({ layerName }) => layerName === "Drawing");
+    assert.ok(drawing && drawing.width > 100 && !drawing.fill, "drawing is saved as a line");
+    await s.undo();
+    assert.ok(!(await all()).some(({ layerName }) => layerName === "Drawing"));
+    pass("Freehand drawing saves one stroke per undo step");
+
+    // A second board, opened from a file, with a section, 200 notes, and things outside the section.
+    const textbox = (id, text, left, top, values = {}) => ({ type: "Textbox", version: "7.4.0", id, text, left, top, width: 200, height: 200, fontFamily: "DM Sans", fontSize: 20, lineHeight: 1.2,
+      fill: "#26302b", textAlign: "center", backgroundColor: "#bfe3c5", strokeWidth: 1, scaleX: 1, scaleY: 1, panel: { kind: "note", height: 200 }, layerName: "Note", ...values });
+    const section = textbox("plan", "Launch plan", -12_000, 9_000, { width: 900, height: 560, fontSize: 24, textAlign: "left", backgroundColor: "#e1e8e2", panel: { kind: "section", height: 560 }, layerName: "Section" });
+    const link = (id, from, to) => ({ type: "Path", version: "7.4.0", id, path: [["M", 0, 0], ["L", 1, 1]], fill: null, stroke: "#4d5b53", strokeWidth: 3, left: 0, top: 0, connector: { from, to }, layerName: "Connector" });
+    const many = Array.from({ length: 200 }, (_, index) => textbox(`note-${index}`, `Idea ${index + 1}`, (index % 20) * 240, Math.floor(index / 20) * 240));
+    const large = { version: 2, name: "Big board", activeId: "big", pages: [
+      { id: "big", name: "Planning", type: "board", width: 1920, height: 1080, json: JSON.stringify({ version: "7.4.0", background: "#f4f5f1", objects: [
+        section, ...many, textbox("in-1", "Inside one", -11_900, 9_200), textbox("in-2", "Inside two", -11_500, 9_200),
+        textbox("edge", "Stranger", -11_180, 9_200, { backgroundColor: "#ff0000" }), link("l-in", "in-1", "in-2"), link("l-out", "in-2", "note-0"), ...Array.from({ length: 40 }, (_, i) => link(`l-${i}`, `note-${i}`, `note-${i + 20}`)),
+      ] }) }, { id: "poster", name: "Poster", type: "artboard", width: 540, height: 700, json: null }] };
+    const bigFile = path.join(s.downloads, "big.framelab");
+    fs.writeFileSync(bigFile, JSON.stringify({ ...large, assets: {}, brandKits: [] }));
+    await s.openProject(bigFile);
+    await s.until(`!!document.querySelector('.board .upper-canvas') && !document.querySelector('.canvas-loading')`, "big board", 300);
+    await s.until(`document.querySelectorAll('.page-thumbnail img').length === 2`, "thumbnail of a board far from its origin");
+    await s.look("board-200");
+
+    /** Longest wait between frames while something moves. */
+    const frames = async (page, move) => {
+      await page.evaluate(`(() => { window.gaps = []; let last = performance.now(); window.counting = true; const tick = (now) => { window.gaps.push(now - last); last = now; if (window.counting) requestAnimationFrame(tick); }; requestAnimationFrame(tick); })()`);
+      await move();
+      const gaps = await page.evaluate(`(() => { window.counting = false; return window.gaps.slice(1); })()`);
+      return { middle: Math.round([...gaps].sort((a, b) => a - b)[Math.floor(gaps.length / 2)]), longest: Math.round(Math.max(...gaps)) };
+    };
+    const before = (await s.saved()).pages, middle = { x: left + width / 2, y: top + height / 2 };
+    const zoomAt = async () => Number((await s.evaluate(`document.querySelector('.zoom-value').textContent`)).replace("%", ""));
+    const whole = await zoomAt();
+    const wheel = (deltaX, deltaY, modifiers = 0) => s.S("Input.dispatchMouseEvent", { type: "mouseWheel", ...middle, deltaX, deltaY, modifiers });
+    const desktop = await frames(s, async () => {
+      for (let i = 0; i < 12; i++) await wheel(0, -20, CTRL);
+      for (let i = 0; i < 30; i++) await wheel(40, 25);
+    });
+    assert.ok(await zoomAt() > whole, "the wheel zooms");
+    await s.click('[aria-label="Show the whole whiteboard"]');
+    assert.equal(await zoomAt(), whole);
+    assert.deepEqual((await s.saved()).pages, before, "looking around changes nothing");
+    assert.ok(desktop.longest < 500, `moving around stays responsive: ${JSON.stringify(desktop)}`);
+
+    await s.evaluate(`document.activeElement?.blur()`);
+    const exportArea = async (format, area) => {
+      await s.clickText("Export");
+      await s.fill('.modal [aria-label="Area"]', area);
+      await s.fill(".modal-field:nth-of-type(1) select", format);
+      await s.evaluate(`(() => { const select = [...document.querySelectorAll('.modal-field select')].at(-1); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(select, '1'); select.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+      const data = fs.readFileSync(await s.download(`.${format.toLowerCase()}`, () => s.clickText(`Download ${format}`)));
+      await s.until(`!document.querySelector('.modal')`, "export dialog closes");
+      return data;
+    };
+    const png = decodePng(await exportArea("PNG", "plan")), svg = (await exportArea("SVG", "plan")).toString(), [pdf] = await readPdf(await exportArea("PDF", "plan"));
+    fs.writeFileSync(path.join(shots, "board-section.png"), pdf.png());
+    assert.deepEqual([png.width, png.height], [900, 560], "the export is the size of its section");
+    sameLook(await s.rasterize(svgUrl(svg), 900, 560), png, "section SVG");
+    sameLook(pdf, png, "section PDF", { mean: 1.5, clear: 0.01 });
+    let red = 0;
+    for (let i = 0; i < png.data.length; i += png.channels) if (png.data[i] > 200 && png.data[i + 1] < 60 && png.data[i + 2] < 60) red++;
+    assert.equal(red, 0, "a note that only touches the section is left out");
+    assert.match(pdf.text, /Launch plan/);
+    assert.match(pdf.text, /Inside one[\s\S]*Inside two/);
+    assert.doesNotMatch(pdf.text, /Stranger|Idea/);
+    assert.equal((svg.match(/<path/g) ?? []).length, 1, "only the connector between its notes comes along");
+    const everything = decodePng(await exportArea("PNG", ""));
+    assert.ok(Math.max(everything.width, everything.height) <= 8000, "a huge board still exports");
+    pass("A section exports alone in PNG, SVG, and PDF, without its neighbors");
+
+    await s.click('[aria-label="Present from the first slide"]');
+    await s.until(`document.querySelector('.presenter')?.textContent.includes('1 / 1')`, "only the artboard is a slide");
+    await s.key("Escape");
+    await s.until(`!document.querySelector('.presenter')`, "closed");
+
+    const notes = async () => (await s.saved()).pages[0];
+    const planned = layersOf(await notes()).filter(({ id }) => ["plan", "in-1", "in-2", "edge"].includes(id));
+    await s.selectLayer("plan");
+    for (let i = 0; i < 2; i++) await s.key("ArrowRight", SHIFT);
+    const shifted = layersOf(await notes()).filter(({ id }) => ["plan", "in-1", "in-2", "edge"].includes(id));
+    assert.deepEqual(shifted.map(({ left }, index) => left - planned[index].left), [20, 20, 20, 0], "a section takes its notes along");
+    pass("Sections carry their notes, and whiteboards stay out of presentations");
+
+    const phone = await session(url);
+    await phone.viewport(390, 844, true);
+    await phone.S("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
+    await phone.openProject(bigFile);
+    await phone.until(`!!document.querySelector('.board .upper-canvas') && !document.querySelector('.canvas-loading')`, "board on a phone", 300);
+    const saved = (await phone.saved()).pages, size = await phone.evaluate(`(() => { const box = document.querySelector('.board').getBoundingClientRect(); return { x: box.left + box.width / 2, y: box.top + box.height / 2 }; })()`);
+    const touch = (type, ...points) => phone.S("Input.dispatchTouchEvent", { type, touchPoints: points.map(([x, y], id) => ({ x: size.x + x, y: size.y + y, id })) });
+    const percent = () => phone.evaluate(`document.querySelector('.zoom-value').textContent`).then((text) => Number(text.replace("%", "")));
+    const start = await percent(), picture = () => phone.evaluate(`(() => { const canvas = document.querySelector('.board .lower-canvas'), { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height); let hash = 0, marks = 0; for (let i = 0; i < data.length; i += 4) { hash = (hash * 31 + data[i] + data[i + 1] * 3 + data[i + 2] * 7) | 0; if (data[i] !== data[0] || data[i + 2] !== data[2]) marks++; } return { hash, marks }; })()`);
+    const small = await frames(phone, async () => {
+      await touch("touchStart", [-20, 0]);
+      await touch("touchStart", [-20, 0], [20, 0]);
+      for (let i = 1; i <= 20; i++) await touch("touchMove", [-20 - i * 6, 0], [20 + i * 6, 0]);
+      await touch("touchEnd");
+    });
+    assert.ok(await percent() > start * 3, "pinching zooms in");
+    await phone.click('[aria-label="Show the whole whiteboard"]');
+    await sleep(200);
+    const looked = await picture();
+    assert.ok(looked.marks > 100, "notes are in view");
+    await phone.evaluate(`document.querySelector('[aria-label="Hand"]').click()`);
+    await touch("touchStart", [60, 60]);
+    for (let i = 1; i <= 10; i++) await touch("touchMove", [60 - i * 10, 60 - i * 10]);
+    await touch("touchEnd");
+    await sleep(200);
+    assert.notEqual((await picture()).hash, looked.hash, "one finger moves the board with the hand");
+    await phone.evaluate(`document.querySelector('[aria-label="Select"]').click()`);
+    await phone.click('[aria-label="Show the whole whiteboard"]');
+    await sleep(200);
+    const rested = await picture();
+    await touch("touchStart", [0, 200]);
+    for (let i = 1; i <= 10; i++) await touch("touchMove", [0, 200 - i * 10]);
+    await touch("touchEnd");
+    await sleep(200);
+    assert.notEqual((await picture()).hash, rested.hash, "one finger on an empty place moves the board");
+    assert.deepEqual((await phone.saved()).pages, saved, "touch navigation changes nothing");
+    for (const selector of ['.board-bar [aria-label="Add a note"]', '.board-bar [aria-label="Draw"]'])
+      assert.ok(await phone.evaluate(`(() => { const el = document.querySelector(${JSON.stringify(selector)}), box = el.getBoundingClientRect(); return box.left >= 0 && box.right <= innerWidth && box.height >= 44 && el.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)); })()`), `${selector} is reachable`);
+    await phone.click('.board-bar [aria-label="Draw"]');
+    await phone.look("board-phone");
+    const strokes = async () => layersOf((await phone.saved()).pages[0]).filter(({ layerName }) => layerName === "Drawing").length;
+    await touch("touchStart", [-60, 100]);
+    for (let i = 1; i <= 8; i++) await touch("touchMove", [-60 + i * 12, 100 + i * 4]);
+    await touch("touchEnd");
+    await sleep(300);
+    assert.equal(await strokes(), 1, "a finger draws");
+    await touch("touchStart", [-60, 0]);
+    await touch("touchMove", [-50, 0]);
+    await touch("touchStart", [-50, 0], [40, 0]);
+    for (let i = 1; i <= 5; i++) await touch("touchMove", [-50 - i * 5, 0], [40 + i * 5, 0]);
+    await touch("touchEnd");
+    await sleep(300);
+    assert.equal(await strokes(), 1, "pinching while drawing leaves no mark");
+    console.log(`     200 notes: typical frame ${desktop.middle} ms and longest ${desktop.longest} ms on desktop, ${small.middle} and ${small.longest} ms pinching on an emulated phone`);
+    pass("200 notes can be explored with a wheel, a pinch, and one finger");
+    await phone.end();
+    await s.end();
+  },
+
   async cv(url) {
     const s = await session(url);
     const wait = (check, what) => s.until(`(() => { const board = JSON.parse(localStorage.getItem('${V2}')); const page = board.pages.find(({ id }) => id === board.activeId); const layers = JSON.parse(page.json).objects; return ${check}; })()`, what);

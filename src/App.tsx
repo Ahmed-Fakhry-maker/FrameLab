@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Canvas, Textbox, FabricImage, ActiveSelection, Group, Line } from "fabric";
+import { Canvas, Textbox, FabricImage, ActiveSelection, Group, Line, Path } from "fabric";
 import type { FabricObject } from "fabric";
 import {
   ArrowLeft,
@@ -43,6 +43,7 @@ import {
   Settings2,
   Shapes,
   Square,
+  StickyNote,
   Type,
   Undo2,
   UnlockKeyhole,
@@ -63,7 +64,7 @@ import type { LucideIcon } from "lucide-react";
 import { latestBackup } from "./assets";
 import { markManual, paint, replaceFonts } from "./brand";
 import {
-  addBlankPage, duplicatePage, insertObject, insertPages, movePage, pasteObject, removePage, setPageSize,
+  addBlankPage, addBoard, duplicatePage, insertObject, insertPages, movePage, nudge, pasteObject, removePage, setPageSize,
   toggleGroup, updatePage,
 } from "./commands";
 import { defaultFonts, loadDesignImage, makeElement, named, palette } from "./editor";
@@ -80,6 +81,11 @@ import type { Layer, ListKind, Page } from "./schema";
 import { setThumbnail, useProject, useThumbnails } from "./store";
 import { useTheme } from "./useTheme";
 import { ArtboardCanvas, ArtboardPreview } from "./ArtboardCanvas";
+import { BoardBar } from "./BoardBar";
+import { BoardCanvas } from "./BoardCanvas";
+import type { BoardMode, Pen } from "./BoardCanvas";
+import { boardBounds, boardPage, printable, sectionsIn } from "./board";
+import { addPanel, BOARD_FONT, connect, routeConnectors, withoutConnectors } from "./boardLayers";
 import { BrandDialog } from "./BrandDialog";
 import { BrandPanel } from "./BrandPanel";
 import type { BrandTarget } from "./BrandPanel";
@@ -87,6 +93,7 @@ import { CropDialog } from "./CropDialog";
 import { CutoutDialog } from "./CutoutDialog";
 import { EraseDialog } from "./EraseDialog";
 import { addSound, addVideo, isVideo, MediaError } from "./media";
+import { Pencil } from "./pencil";
 import { Presenter } from "./Presenter";
 import { SlidePanel } from "./SlidePanel";
 import { SlideSorter } from "./SlideSorter";
@@ -100,7 +107,7 @@ import { isBold as heavy, setList, styleLayer, styleOf } from "./text";
 import { FontDialog } from "./FontDialog";
 import { LayerSettings } from "./LayerSettings";
 import { cropPhoto, renderPhoto } from "./photoRender";
-import { parseAdjust } from "./schema";
+import { LAYER_LIMIT, parseAdjust } from "./schema";
 import type { PhotoAdjust } from "./schema";
 import { coverImage } from "./resize";
 import { ResizeDialog } from "./ResizeDialog";
@@ -131,11 +138,14 @@ function useMediaQuery(query: string) {
   }, [query]);
   return matches;
 }
+/** Room for the whiteboard toolbar above a fitted board, in screen pixels. */
+const BOARD_BAR = 64;
 function fittedZoom(
   element: HTMLElement,
   width: number,
   height: number,
   max: number,
+  reserved = 0,
 ) {
   const style = getComputedStyle(element);
   return Math.max(
@@ -148,7 +158,8 @@ function fittedZoom(
         width,
       (element.clientHeight -
         parseFloat(style.paddingTop) -
-        parseFloat(style.paddingBottom)) /
+        parseFloat(style.paddingBottom) -
+        reserved) /
         height,
     ),
   );
@@ -186,6 +197,13 @@ function IconButton({
       <Icon size={17} />
     </TooltipButton>
   );
+}
+const panelOf = (object: FabricObject) => (object as DesignObject).panel;
+/** Whether a layer is only a line: a straight one, a drawing, or a connector. */
+const isOutline = (object: FabricObject) => object instanceof Line || (object instanceof Path && !object.fill);
+/** Forget the stroke a finger started when a second finger joins to move the view. */
+function dropStroke(canvas: Canvas) {
+  if (canvas.freeDrawingBrush instanceof Pencil) canvas.freeDrawingBrush.drop();
 }
 /** Recolor a vector icon or group through the same rules a brand kit uses. */
 function recolorGroup(group: Group, color: string) {
@@ -245,6 +263,9 @@ function App() {
   const [, redraw] = useState(0);
   const [zoom, setZoom] = useState(0.78);
   const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [boardTool, setBoardTool] = useState<{ page: string; mode: BoardMode; from: string | null }>({ page: "", mode: "select", from: null });
+  const [pen, setPen] = useState<Pen>({ color: "#26302b", width: 6 });
+  const [exportSection, setExportSection] = useState<{ page: string; id: string } | null>(null);
   const [snap, setSnap] = useState(true);
   const [iconCategory, setIconCategory] = useState("All icons");
   const [menu, setMenu] = useState(false);
@@ -274,12 +295,17 @@ function App() {
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const activePage =
     project.pages.find((p) => p.id === project.activeId) || project.pages[0];
-  const boardLayout = project.pages.map((page, index) => ({
-    page, x: project.pages.slice(0, index).reduce((x, p) => x + p.width + 80, 0), y: 0,
+  const board = activePage.type === "board";
+  const boardMode = board && boardTool.page === activePage.id ? boardTool.mode : "select";
+  const connectFrom = boardMode === "connect" ? boardTool.from : null;
+  // Artboards share one workspace. A whiteboard has one to itself.
+  const artboards = project.pages.filter((page) => page.type !== "board");
+  const boardLayout = artboards.map((page, index) => ({
+    page, x: artboards.slice(0, index).reduce((x, p) => x + p.width + 80, 0), y: 0,
   }));
   const live = new Set(
     [project.activeId, ...recent, ...project.pages.map((page) => page.id)]
-      .filter((id, index, ids) => ids.indexOf(id) === index && project.pages.some((page) => page.id === id))
+      .filter((id, index, ids) => ids.indexOf(id) === index && artboards.some((page) => page.id === id))
       .slice(0, LIVE_ARTBOARDS),
   );
   const [keptFonts, setKeptFonts] = useState<string[]>([]);
@@ -297,9 +323,14 @@ function App() {
     setOpenModal(next);
   }, [fontsKey]);
   const keepFonts = (fonts: string[]) => setKeptFonts((kept) => [...kept, ...fonts]);
-  const boardWidth = project.pages.reduce((width, p) => width + p.width + 80, -80);
+  const boardWidth = artboards.reduce((width, p) => width + p.width + 80, -80);
   const focusBoard = useCallback((id: string, scale: number) => {
-    const pages = useProject.getState().pages;
+    const all = useProject.getState().pages, page = all.find((item) => item.id === id), pages = all.filter(({ type }) => type !== "board");
+    if (page?.type === "board") {
+      const box = boardBounds(page);
+      setPan(box ? { x: -(box.left + box.width / 2) * scale, y: -(box.top + box.height / 2) * scale + BOARD_BAR / 2 } : { x: 0, y: 0 });
+      return;
+    }
     let x = 0;
     for (const page of pages) {
       if (page.id === id) {
@@ -310,6 +341,14 @@ function App() {
       x += page.width + 80;
     }
   }, []);
+  const fitBoard = useCallback((id: string) => {
+    const el = workspace.current, page = useProject.getState().pages.find((item) => item.id === id);
+    if (!el || !page) return;
+    const box = boardBounds(page), scale = box ? fittedZoom(el, box.width, box.height, 1, BOARD_BAR) : 1;
+    setZoom(scale);
+    focusBoard(id, scale);
+  }, [focusBoard]);
+  const boardId = board ? activePage.id : "";
   useEffect(() => {
     if (!modal && !activeDrawer) return;
     const previous = document.activeElement as HTMLElement | null;
@@ -395,7 +434,14 @@ function App() {
   useEffect(() => {
     const el = workspace.current;
     if (!el || !ready) return;
+    let opened = false;
     const resize = new ResizeObserver(() => {
+      if (boardId) {
+        // A board opens showing everything on it. After that it stays where it was left.
+        if (!opened) fitBoard(boardId);
+        opened = true;
+        return;
+      }
       const scale = fittedZoom(el, activePage.width, activePage.height, 0.9);
       setZoom(scale);
       focusBoard(useProject.getState().activeId, scale);
@@ -409,7 +455,7 @@ function App() {
       resize.disconnect();
       el.removeEventListener("wheel", wheel);
     };
-  }, [ready, activePage.width, activePage.height, focusBoard]);
+  }, [ready, boardId, activePage.width, activePage.height, focusBoard, fitBoard]);
   const notify = useCallback((text: string) => {
     setToast(text);
     if (toastTimer.current) clearTimeout(toastTimer.current);
@@ -433,12 +479,20 @@ function App() {
     const page = s.pages.find((p) => p.id === id);
     // A canvas that is still loading holds an older state, never an edit.
     if (!page || canvases.current.get(id) !== c || busyCanvases.current.has(c)) return;
+    if (page.type === "board") routeConnectors(c, true);
+    const extra = c.getObjects().slice(LAYER_LIMIT);
+    if (extra.length) {
+      // A file with more layers than this would not open again.
+      c.discardActiveObject();
+      c.remove(...extra);
+      notify(`One artboard can hold ${LAYER_LIMIT.toLocaleString("en")} layers. Continue on another one.`);
+    }
     const json = serialize(c);
     const untouchedBlank = page.json === null && !c.getObjects().length && c.backgroundColor === "#f6f3e9";
     if ((json !== page.json && !untouchedBlank) || changes)
       s.commit(s.pages.map((p) => p.id === id ? { ...p, ...changes, json } : p), undefined, mergeKey);
     if (canvas.current === c) sync();
-  }, [sync]);
+  }, [sync, notify]);
   const commit = useCallback((mergeKey?: string, changes?: Partial<Page>) => {
     const s = useProject.getState();
     const c = canvases.current.get(s.activeId);
@@ -489,7 +543,7 @@ function App() {
       for (const page of stale) {
         await idle();
         if (cancelled) return;
-        try { setThumbnail(page, await withSurface(page, thumbnail)); }
+        try { setThumbnail(page, await withSurface(printable(page), thumbnail)); }
         catch { /* The artboard itself reports anything it cannot open. */ }
       }
     }, 120);
@@ -533,9 +587,9 @@ function App() {
         target.brand = markManual(target.brand, "color");
       }
       if ("fontFamily" in values) target.brand = markManual(target.brand, "font");
-      styleLayer(target, values);
-      // A line has no inside to fill, so its color is its stroke.
-      if (typeof values.fill === "string" && (target as FabricObject) instanceof Line) target.set({ stroke: values.fill });
+      // Lines and drawings have no inside to fill, so their color is their stroke.
+      const outline = typeof values.fill === "string" && isOutline(target);
+      styleLayer(target, outline ? { ...values, fill: target.fill, stroke: values.fill } : values);
     };
     if (geometry) targets.forEach((target) => { change(target as DesignObject); target.setCoords(); });
     else makeRoom(c, targets, change);
@@ -568,16 +622,23 @@ function App() {
       commitCanvas(pageId, c);
     } catch { notify("This block could not be added. Please try again."); }
   };
+  /** New things on a whiteboard appear in the part that is on screen. */
+  const spot = useCallback(() => {
+    const c = canvas.current, { pages, activeId } = useProject.getState();
+    if (!c || pages.find((page) => page.id === activeId)?.type !== "board") return undefined;
+    const { x, y } = c.getVpCenter();
+    return { x: x - 120, y: y - 60 };
+  }, []);
   const add = useCallback(
     (kind: string, placement?: Placement) => {
       const c = placement?.canvas || canvas.current;
       if (!c) return;
-      insertObject(c, makeElement(kind), placement);
+      insertObject(c, makeElement(kind), placement ?? spot());
       setTool("select");
       setLeftOpen(false);
       commitCanvas(placement?.pageId || useProject.getState().activeId, c);
     },
-    [commitCanvas],
+    [commitCanvas, spot],
   );
   const addText = useCallback(
     async (kind = "heading", placement?: Placement) => {
@@ -615,12 +676,12 @@ function App() {
             ? "Subheading"
             : "Body text",
       );
-      insertObject(c, obj, placement);
+      insertObject(c, obj, placement ?? spot());
       setTool("select");
       setLeftOpen(false);
       commitCanvas(pageId, c);
     },
-    [commitCanvas],
+    [commitCanvas, spot],
   );
   const addImage = async (source: Blob | string, placement?: Placement) => {
     try {
@@ -630,7 +691,7 @@ function App() {
       const img = await loadDesignImage(source);
       if (canvases.current.get(pageId) !== c) return;
       img.scaleToWidth(330);
-      insertObject(c, named(img, "Image"), placement ?? { x: 100, y: 230 });
+      insertObject(c, named(img, "Image"), placement ?? spot() ?? { x: 100, y: 230 });
       setTool("select");
       setLeftOpen(false);
       commitCanvas(pageId, c);
@@ -701,7 +762,7 @@ function App() {
     try {
       const obj = await makeIcon(id);
       if (canvases.current.get(pageId) !== c) return;
-      insertObject(c, obj, placement);
+      insertObject(c, obj, placement ?? spot());
       setTool("select");
       setLeftOpen(false);
       commitCanvas(pageId, c);
@@ -730,27 +791,28 @@ function App() {
   const fit = useCallback(() => {
     const el = workspace.current;
     if (!el) return;
+    if (boardId) { fitBoard(boardId); return; }
     const scale = fittedZoom(el, activePage.width, activePage.height, 1);
     setZoom(scale);
     focusBoard(activePage.id, scale);
-  }, [activePage.id, activePage.width, activePage.height, focusBoard]);
+  }, [activePage.id, activePage.width, activePage.height, focusBoard, boardId, fitBoard]);
   const fitAll = () => {
     const el = workspace.current;
     if (!el) return;
     const width = boardWidth;
-    const height = Math.max(...project.pages.map((p) => p.height));
+    const height = Math.max(...artboards.map((p) => p.height));
     const scale = fittedZoom(el, width, height, 1);
     setZoom(scale);
-    setPan({ x: -(width / 2 - project.pages[0].width / 2) * scale,
-      y: -(height / 2 - project.pages[0].height / 2) * scale });
+    setPan({ x: -(width / 2 - artboards[0].width / 2) * scale,
+      y: -(height / 2 - artboards[0].height / 2) * scale });
   };
   const changeZoom = (next: number, origin?: { x: number; y: number }) => {
     const scale = Math.max(0.01, Math.min(2.5, next));
     const ratio = scale / zoom;
-    const scene = workspace.current?.querySelector(".canvas-scene")?.getBoundingClientRect();
+    const scene = workspace.current?.querySelector(board ? ".board" : ".canvas-scene")?.getBoundingClientRect();
     setPan((p) => origin && scene
-      ? { x: p.x + (origin.x - scene.left - scene.width / 2) * (1 - ratio),
-          y: p.y + (origin.y - scene.top - scene.height / 2) * (1 - ratio) }
+      ? { x: p.x + (origin.x - scene.left - scene.width / 2 - (board ? p.x : 0)) * (1 - ratio),
+          y: p.y + (origin.y - scene.top - scene.height / 2 - (board ? p.y : 0)) * (1 - ratio) }
       : { x: p.x * ratio, y: p.y * ratio });
     setZoom(scale);
   };
@@ -786,7 +848,53 @@ function App() {
     if (backup) saveFile(new Blob([backup], { type: "application/json" }), "framelab-backup.framelab");
     setMenu(false);
   };
-  const sameSize = project.pages.filter((page) => page.width === activePage.width && page.height === activePage.height);
+  /** Add a note or a section where the person is looking. A mouse user can start typing at once. */
+  const addToBoard = async (kind: "note" | "section") => {
+    const c = canvas.current;
+    if (!c) return;
+    await loadFont(BOARD_FONT);
+    if (canvas.current !== c) return;
+    const panel = addPanel(c, kind);
+    setTool("select");
+    setBoardTool({ page: activePage.id, mode: "select", from: null });
+    commit();
+    if (matchMedia("(pointer: coarse)").matches) return;
+    panel.enterEditing();
+    panel.selectAll();
+    c.requestRenderAll();
+  };
+  const setBoardMode = (mode: BoardMode, from: string | null = null) => {
+    if (mode !== "select") { canvas.current?.discardActiveObject(); canvas.current?.requestRenderAll(); sync(); setTool("select"); }
+    setBoardTool({ page: activePage.id, mode, from });
+  };
+  /** Connect two selected layers, or ask for the ones that are missing. */
+  const startConnecting = () => {
+    const c = canvas.current;
+    if (!c) return;
+    if (boardMode === "connect") { setBoardMode("select"); return; }
+    const chosen = withoutConnectors(c.getActiveObjects()) as DesignObject[];
+    if (chosen.length !== 2) { setBoardMode("connect", chosen.length === 1 ? chosen[0].id : null); return; }
+    connect(c, chosen[0].id!, chosen[1].id!);
+    c.requestRenderAll();
+    commit();
+  };
+  const boardKeys = useRef<Record<string, () => void>>({});
+  useEffect(() => {
+    boardKeys.current = board ? {
+      n: () => void addToBoard("note"), s: () => void addToBoard("section"), c: startConnecting,
+      d: () => setBoardMode(boardMode === "draw" ? "select" : "draw"),
+      ...(boardMode !== "select" ? { Escape: () => setBoardMode("select") } : {}),
+    } : {};
+  });
+  const changeLayers = (layers: DesignObject[], change: (layer: DesignObject) => void) => {
+    layers.forEach((layer) => { change(layer); layer.set("dirty", true); });
+    canvas.current?.requestRenderAll();
+    commit();
+  };
+  const boardSections = board && modal === "export" ? sectionsIn(activePage) : [];
+  const sectionToExport = boardSections.find(({ id }) =>
+    id === (exportSection?.page === activePage.id ? exportSection.id : selection?.id))?.id;
+  const sameSize = artboards.filter((page) => page.width === activePage.width && page.height === activePage.height);
   // The pages of a printed document belong together, unless someone chooses otherwise.
   const wanted: PdfPages = pdfPages ?? (paperOf(activePage) ? "same" : "one");
   const pdfChoice: PdfPages = wanted !== "same" ? wanted
@@ -800,6 +908,7 @@ function App() {
     c?.requestRenderAll();
     commit();
     const { pages } = useProject.getState(), slides = playable(pages);
+    if (!pages.some((page) => page.type !== "board")) { notify("Whiteboards are not slides. Add an artboard to present."); return; }
     if (!slides.length) { notify("Every slide is skipped. Turn off “Skip when presenting” on one of them."); return; }
     const start = Math.max(0, pages.findIndex((page) => page.id === id));
     const from = slides.findIndex((slide) => pages.indexOf(slide) >= start);
@@ -825,7 +934,7 @@ function App() {
       const scale = Math.min(page.width * 0.6 / layer.width, page.height * 0.6 / layer.height);
       layer.set({ scaleX: scale, scaleY: scale });
       Object.assign(layer, { video });
-      insertObject(c, named(layer, "Video"), placement ?? { x: (page.width - layer.width * scale) / 2, y: (page.height - layer.height * scale) / 2 });
+      insertObject(c, named(layer, "Video"), placement ?? spot() ?? { x: (page.width - layer.width * scale) / 2, y: (page.height - layer.height * scale) / 2 });
       commitCanvas(pageId, c);
       notify("Video added. It plays while presenting.");
     } catch (error) { mediaProblem(error); }
@@ -844,13 +953,15 @@ function App() {
     const page = s.pages.find((p) => p.id === s.activeId);
     if (!page) return;
     setExporting(true);
+    const drawn = (item: Page) => board && item.id === page.id ? boardPage(item, sectionToExport) : printable(item);
     try {
-      const slug = (text: string) => text.toLowerCase().replaceAll(" ", "-");
+      const slug = (text: string) => text.toLowerCase().replace(/[\s/\\]+/g, "-");
       const pages = format === "PDF" ? chosenPages : [page];
       const file = format === "PDF"
-        ? await exportPdf(pages.map(({ id }) => s.pages.find((item) => item.id === id) ?? page), Number(exportScale), s.name, pdfLayout === "full" ? undefined : pdfLayout)
-        : await exportPage(page, format, Number(exportScale));
-      saveFile(file, `${slug(s.name)}${pages.length > 1 ? "" : `-${slug(page.name)}`}.${format.toLowerCase()}`);
+        ? await exportPdf(pages.map(({ id }) => drawn(s.pages.find((item) => item.id === id) ?? page)), Number(exportScale), s.name, pdfLayout === "full" ? undefined : pdfLayout)
+        // Browsers cannot draw pictures much over 16,000 pixels, which a large whiteboard reaches.
+        : await exportPage(drawn(page), format, board ? Math.min(Number(exportScale), 16_000 / Math.max(drawn(page).width, drawn(page).height)) : Number(exportScale));
+      saveFile(file, `${slug(s.name)}${pages.length > 1 ? "" : `-${slug(drawn(page).name)}`}.${format.toLowerCase()}`);
       setModal(null);
       notify(`${format} exported successfully`);
     } catch {
@@ -872,12 +983,18 @@ function App() {
     catch (error) { notify(error instanceof Error ? error.message : "That did not work. Please try again."); }
   };
   const newPage = (size?: Paper) => tryCommand(async () => showPage(await addBlankPage(size), "New artboard created"));
+  const newBoard = () => tryCommand(async () => {
+    await addBoard();
+    setTool("select");
+    setLeftOpen(false);
+    notify("New whiteboard. Add a note with N.");
+  });
   const copyPage = () => tryCommand(async () =>
-    showPage(await duplicatePage(useProject.getState().activeId), "Artboard duplicated"));
+    showPage(await duplicatePage(useProject.getState().activeId), board ? "Whiteboard duplicated" : "Artboard duplicated"));
   const deletePage = () => tryCommand(() => {
     removePage(useProject.getState().activeId);
     focusBoard(useProject.getState().activeId, zoom);
-    notify("Artboard deleted. Undo brings it back.");
+    notify(`${board ? "Whiteboard" : "Artboard"} deleted. Undo brings it back.`);
   });
   const pickTemplate = (build: () => Promise<Page>) => tryCommand(async () =>
     showPage(insertPages([await build()]), "Template added. Make it yours."));
@@ -962,7 +1079,7 @@ function App() {
         e.preventDefault();
         const c = canvas.current;
         if (c) {
-          c.setActiveObject(new ActiveSelection(c.getObjects(), { canvas: c }));
+          c.setActiveObject(new ActiveSelection(withoutConnectors(c.getObjects()), { canvas: c }));
           sync();
         }
       } else if (mod && e.key.toLowerCase() === "c") {
@@ -974,17 +1091,21 @@ function App() {
           await pasteObject(c, clipboard.current, 20, "Pasted element");
           commit();
         }
+      } else if (!mod && boardKeys.current[e.key]) {
+        e.preventDefault();
+        boardKeys.current[e.key]();
       } else if (e.key === "Delete" || e.key === "Backspace") {
         e.preventDefault();
         remove();
       } else if (e.key === "Escape") {
         canvas.current?.discardActiveObject();
+        canvas.current?.requestRenderAll();
         setModal(null);
         setMenu(false);
         setLeftOpen(false);
         setRightOpen(false);
         sync();
-      } else if (e.key === "v") setTool("select");
+      } else if (e.key === "v") { setTool("select"); boardKeys.current.Escape?.(); }
       else if (e.key === "h" || e.code === "Space") {
         e.preventDefault();
         setTool("hand");
@@ -1005,21 +1126,9 @@ function App() {
         if (obj) {
           e.preventDefault();
           const step = e.shiftKey ? 10 : 1;
-          obj.set({
-            left:
-              obj.left +
-              (e.key === "ArrowLeft"
-                ? -step
-                : e.key === "ArrowRight"
-                  ? step
-                  : 0),
-            top:
-              obj.top +
-              (e.key === "ArrowUp" ? -step : e.key === "ArrowDown" ? step : 0),
-          });
-          obj.setCoords();
-          canvas.current?.requestRenderAll();
-          commit(`nudge:${(obj as DesignObject).id}`);
+          const [x, y] = ({ ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] } as Record<string, number[]>)[e.key];
+          if (nudge(canvas.current!, x, y))
+            commit(`nudge:${(obj as DesignObject).id}`);
         }
       }
     };
@@ -1045,6 +1154,7 @@ function App() {
   };
   const changeTool = (value: Tool) => {
     setTool(value);
+    setBoardTool({ page: activePage.id, mode: "select", from: null });
     setLeftOpen(
       value !== "select" && value !== "hand" && !(tool === value && leftOpen),
     );
@@ -1080,6 +1190,8 @@ function App() {
     setIncoming(null);
     setModal(null);
   };
+  // Whiteboards have no slide settings.
+  const shownTab = board && inspectorTab === "Slide" ? "Design" : inspectorTab;
   const isText = selection instanceof Textbox;
   /** The text whose settings are shown. With several layers selected, changes reach all of their text. */
   const textLayer = isText ? selection : (selection as FabricObject | null) instanceof ActiveSelection
@@ -1091,7 +1203,7 @@ function App() {
     key === "fontWeight" ? { fontWeight: isBold ? "normal" : "bold" }
       : key === "fontStyle" ? { fontStyle: isItalic ? "normal" : "italic" } : { underline: !isUnderlined });
   useEffect(() => { toggleStyle.current = switchStyle; });
-  const paint = (selection as FabricObject | null) instanceof Line ? selection?.stroke
+  const paint = (selection as FabricObject | null) && isOutline(selection!) ? selection?.stroke
     : isText ? styleOf(selection, "fill") : selection?.fill;
   const fill = typeof paint === "string" ? paint : "#294836";
   const shapeItems = [
@@ -1115,7 +1227,7 @@ function App() {
   );
   const dragStart = useRef({ x: 0, y: 0, px: 0, py: 0, active: false });
   const touchPoints = useRef(new Map<number, { x: number; y: number }>());
-  const pinch = useRef<{ distance: number; zoom: number } | null>(null);
+  const pinch = useRef<{ distance: number; zoom: number; x: number; y: number } | null>(null);
   return (
     <div className="app-shell">
       <a className="skip-link" href="#editor">
@@ -1210,6 +1322,14 @@ function App() {
               if (!c) return;
               c.discardActiveObject();
               c.renderAll();
+              if (board) {
+                commit();
+                const page = boardPage(useProject.getState().pages.find(({ id }) => id === activePage.id)!);
+                void withSurface(page, (surface) => surface.toDataURL({ format: "png", multiplier: Math.min(1, 2400 / Math.max(page.width, page.height)) }))
+                  .then((url) => { setPreviewUrl(url); setModal("preview"); }, () => notify("This whiteboard could not be previewed."));
+                sync();
+                return;
+              }
               setPreviewUrl(
                 c.toDataURL({ format: "png", multiplier: 1 / c.getZoom() }),
               );
@@ -1244,6 +1364,10 @@ function App() {
             <button onClick={() => present()}>
               <Play size={15} />
               Present
+            </button>
+            <button onClick={() => { setMenu(false); void newBoard(); }}>
+              <StickyNote size={15} />
+              New whiteboard
             </button>
             <button onClick={() => { setModal("sort"); setMenu(false); }}>
               <Grid2X2 size={15} />
@@ -1844,7 +1968,10 @@ function App() {
               const c = canvases.current.get(pageId);
               const surface = target?.querySelector(".upper-canvas") || c?.upperCanvasEl;
               if (!c || !page || !surface) return;
-              const point = dropPoint({ x: e.clientX, y: e.clientY }, surface.getBoundingClientRect(), page);
+              const box = surface.getBoundingClientRect();
+              const point = page.type === "board"
+                ? { x: (e.clientX - box.left - c.viewportTransform[4]) / c.getZoom(), y: (e.clientY - box.top - c.viewportTransform[5]) / c.getZoom() }
+                : dropPoint({ x: e.clientX, y: e.clientY }, box, page);
               const placement = { ...point, canvas: c, pageId };
               activateCanvas(pageId, c);
               const kind = e.dataTransfer.getData("shape");
@@ -1878,8 +2005,11 @@ function App() {
                 pinch.current = {
                   distance: Math.hypot(a.x - b.x, a.y - b.y),
                   zoom,
+                  x: (a.x + b.x) / 2,
+                  y: (a.y + b.y) / 2,
                 };
                 dragStart.current.active = false;
+                if (canvas.current && boardMode === "draw") dropStroke(canvas.current);
                 canvas.current?.discardActiveObject();
                 canvas.current?.requestRenderAll();
                 e.currentTarget.setPointerCapture(e.pointerId);
@@ -1907,6 +2037,10 @@ function App() {
                   ),
                   { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 },
                 );
+                // Two fingers also move the view.
+                const { x, y } = pinch.current, next = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+                setPan((p) => ({ x: p.x + next.x - x, y: p.y + next.y - y }));
+                Object.assign(pinch.current, next);
                 e.preventDefault();
                 e.stopPropagation();
               }
@@ -1914,7 +2048,9 @@ function App() {
             onPointerDown={(e) => {
               if ((e.target as HTMLElement).closest("button") || pinch.current)
                 return;
-              if (tool === "hand" || e.button === 1) {
+              const c = canvas.current;
+              const emptyBoard = board && e.pointerType === "touch" && boardMode === "select" && !!c && !c.findTarget(e.nativeEvent).target;
+              if (tool === "hand" || e.button === 1 || emptyBoard) {
                 dragStart.current = {
                   x: e.clientX,
                   y: e.clientY,
@@ -1948,6 +2084,18 @@ function App() {
               dragStart.current.active = false;
             }}
           >
+            {board ? <>
+              <BoardCanvas key={activePage.id} page={activePage} active zoom={zoom} pan={pan} hand={tool === "hand"} snap={snap}
+                mode={boardMode} pen={pen} from={connectFrom} onFrom={(id) => setBoardTool({ page: activePage.id, mode: id || !connectFrom ? "connect" : "select", from: id })}
+                register={registerCanvas} activate={activateCanvas} busy={markBusy} change={commitCanvas} refresh={sync} error={notify} />
+              <BoardBar mode={boardMode} pen={pen} from={connectFrom} onPen={setPen} onAdd={(kind) => void addToBoard(kind)}
+                selected={(selection instanceof ActiveSelection ? selection.getObjects() : selection ? [selection] : []) as DesignObject[]}
+                onMode={setBoardMode} onConnect={startConnecting}
+                onColor={(color) => changeLayers((canvas.current?.getActiveObjects() ?? []) as DesignObject[], (layer) => { if (layer.panel) layer.set({ backgroundColor: color }); })}
+                onConnector={(change) => changeLayers((canvas.current?.getActiveObjects() ?? []) as DesignObject[], (layer) => {
+                  if (layer.connector) layer.connector = { ...layer.connector, ...change };
+                })} />
+            </> : <>
             <div className="ruler-corner" />
             <div className="ruler-horizontal">
               {Array.from({ length: 24 }, (_, i) => (
@@ -1960,8 +2108,8 @@ function App() {
               ))}
             </div>
             <div className="canvas-scene" style={{
-              width: project.pages[0].width * zoom,
-              height: project.pages[0].height * zoom,
+              width: artboards[0].width * zoom,
+              height: artboards[0].height * zoom,
               transform: `translate(${pan.x}px,${pan.y}px)`,
             }}>
               {boardLayout.map(({ page, x, y }, index) => live.has(page.id) ? <ArtboardCanvas
@@ -1971,6 +2119,7 @@ function App() {
                 change={commitCanvas} refresh={sync} error={notify}
               /> : <ArtboardPreview key={page.id} page={page} index={index} x={x} y={y} zoom={zoom} />)}
             </div>
+            </>}
             <div className="workspace-hint">
               <MousePointer2 size={12} />
               <span>
@@ -2003,10 +2152,10 @@ function App() {
               <IconButton
                 className="tooltip-up"
                 icon={Maximize}
-                label="Fit artboard to screen"
+                label={board ? "Show the whole whiteboard" : "Fit artboard to screen"}
                 onClick={fit}
               />
-              <IconButton icon={Grid2X2} label="Fit all artboards" onClick={fitAll} />
+              {!board && <IconButton icon={Grid2X2} label="Fit all artboards" onClick={fitAll} />}
             </div>
           </div>
           <div className="artboard-bar">
@@ -2050,6 +2199,9 @@ function App() {
               >
                 <Plus size={17} />
               </TooltipButton>
+              <TooltipButton className="add-artboard" onClick={() => void newBoard()} title="Add whiteboard" aria-label="Add whiteboard">
+                <StickyNote size={16} />
+              </TooltipButton>
             </div>
             <IconButton className="tooltip-up" icon={Grid2X2} label="Sort slides" onClick={() => { commit(); setModal("sort"); }} />
             <IconButton
@@ -2075,10 +2227,10 @@ function App() {
           inert={!propertiesDrawerOpen && (propertiesDrawer || !!activeDrawer)}
         >
           <div className="properties-tabs">
-            {["Design", "Arrange", "Slide"].map((t) => (
+            {(board ? ["Design", "Arrange"] : ["Design", "Arrange", "Slide"]).map((t) => (
               <button
                 key={t}
-                className={inspectorTab === t ? "selected" : ""}
+                className={shownTab === t ? "selected" : ""}
                 onClick={() => setInspectorTab(t)}
               >
                 {t}
@@ -2097,7 +2249,7 @@ function App() {
             />
           </div>
           <div className="properties-scroll">
-            {inspectorTab === "Slide" ? (
+            {shownTab === "Slide" ? (
               <SlidePanel page={activePage} pageCount={project.pages.length} layers={objects} selection={selection}
                 onSlide={(change, key) => changeSlide(activePage, change, key)}
                 onAll={() => {
@@ -2124,7 +2276,7 @@ function App() {
                 }}
                 onSound={(file) => void addSlideSound(file)}
                 onPlay={() => present(activePage.id)} />
-            ) : inspectorTab === "Arrange" ? (
+            ) : shownTab === "Arrange" ? (
               <>
                 <div className="properties-section">
                   <div className="section-heading">
@@ -2168,7 +2320,7 @@ function App() {
                     </button>
                   </div>
                 </div>
-                <div className="properties-section">
+                {!board && <div className="properties-section">
                   <h2>Align to artboard</h2>
                   <div className="alignment-options">
                     <IconButton
@@ -2199,7 +2351,7 @@ function App() {
                       }}
                     />
                   </div>
-                </div>
+                </div>}
               </>
             ) : (
               <>
@@ -2213,8 +2365,8 @@ function App() {
                             ? "Image"
                             : selection instanceof Group
                               ? "Group"
-                              : "Shape"
-                        : "Artboard"}
+                              : selection.connector ? "Connector" : "Shape"
+                        : board ? "Whiteboard" : "Artboard"}
                     </h2>
                     {selection ? (
                       <IconButton
@@ -2229,7 +2381,7 @@ function App() {
                   <input
                     className="name-input"
                     maxLength={100}
-                    aria-label={selection ? "Layer name" : "Artboard name"}
+                    aria-label={selection ? "Layer name" : board ? "Whiteboard name" : "Artboard name"}
                     value={selection?.layerName || activePage.name}
                     onChange={(e) => {
                       if (selection) {
@@ -2238,7 +2390,7 @@ function App() {
                       } else updatePage(activePage.id, { name: e.target.value }, "name");
                     }}
                   />
-                  <div className="property-grid">
+                  {(selection ? !selection.connector : !board) && <div className="property-grid">
                     <label>
                       <span>W</span>
                       <NumberField key={selection?.id ?? activePage.id} label="Width"
@@ -2254,15 +2406,16 @@ function App() {
                     <label>
                       <span>H</span>
                       <NumberField key={selection?.id ?? activePage.id} label="Height"
-                        disabled={isText} title={isText ? "Text sets its own height" : undefined}
+                        disabled={isText && !panelOf(selection)} title={isText && !panelOf(selection) ? "Text sets its own height" : undefined}
                         value={Math.round(selection?.getScaledHeight() || activePage.height)}
                         onChange={(n) => {
-                          if (selection) patch({ scaleY: (selection.scaleY * n) / selection.getScaledHeight() });
+                          if (selection?.panel) patch({ panel: { ...selection.panel, height: n / selection.scaleY } });
+                          else if (selection) patch({ scaleY: (selection.scaleY * n) / selection.getScaledHeight() });
                           else setPageSize(activePage.id, { height: n });
                         }} />
                     </label>
-                  </div>
-                  {selection && (
+                  </div>}
+                  {selection && !selection.connector && (
                     <div className="property-grid">
                       <label>
                         <span>X</span>
@@ -2288,7 +2441,7 @@ function App() {
                       </label>
                     </div>
                   )}
-                  <div className="property-grid">
+                  {(selection ? !selection.connector : !board) && <div className="property-grid">
                     <label>
                       <RotateCw size={13} />
                       <input
@@ -2306,10 +2459,10 @@ function App() {
                       <span>{selection ? "Transform" : "Custom size"}</span>
                       <LockKeyhole size={11} />
                     </label>
-                  </div>
+                  </div>}
                   {!selection && (
                     <div className="page-actions">
-                      <label className="stacked-field">
+                      {!board && <label className="stacked-field">
                         Page size
                         <select aria-label="Page size" value={paperOf(activePage)?.id ?? ""}
                           onChange={(e) => {
@@ -2319,7 +2472,7 @@ function App() {
                           <option value="" disabled>Custom</option>
                           {paperSizes.map((paper) => <option key={paper.id} value={paper.id}>{paper.name} ({paper.note})</option>)}
                         </select>
-                      </label>
+                      </label>}
                       {paperOf(activePage) && (
                         <label className="check-field">
                           <input type="checkbox" checked={activePage.meta?.flow !== false}
@@ -2327,10 +2480,10 @@ function App() {
                           <span>Keep spacing<small>Layers below move when text grows</small></span>
                         </label>
                       )}
-                      <button className="panel-export-button" onClick={() => { commit(); setModal("resize"); }}>
+                      {!board && <button className="panel-export-button" onClick={() => { commit(); setModal("resize"); }}>
                         <Scaling size={14} />
                         Resize and copy
-                      </button>
+                      </button>}
                       <div>
                         <button className="small-button" onClick={() => void copyPage()}><Copy size={14} />Duplicate</button>
                         <button className="small-button" disabled={project.pages.length < 2}
@@ -2561,7 +2714,7 @@ function App() {
                     onClick={() => setModal("export")}
                   >
                     <Download size={14} />
-                    Export {selection ? "design" : "artboard"}
+                    Export {selection ? "design" : board ? "whiteboard" : "artboard"}
                   </button>
                 </div>
               </>
@@ -2732,7 +2885,7 @@ function App() {
                   <div>
                     <strong>{activePage.name}</strong>
                     <span>
-                      {activePage.width} × {activePage.height} px
+                      {board ? boardSections.length ? "Whiteboard, or one of its sections" : "Whiteboard" : `${activePage.width} × ${activePage.height} px`}
                     </span>
                   </div>
                   <Check size={17} />
@@ -2748,6 +2901,15 @@ function App() {
                     <option value="PDF">PDF — Print, or send with selectable text</option>
                   </select>
                 </label>
+                {!!boardSections.length && (
+                  <label className="modal-field modal-field-section">
+                    Area
+                    <select aria-label="Area" value={sectionToExport ?? ""} onChange={(e) => setExportSection({ page: activePage.id, id: e.target.value })}>
+                      <option value="">Whole whiteboard</option>
+                      {boardSections.map(({ id, name }) => <option key={id} value={id}>Section: {name}</option>)}
+                    </select>
+                  </label>
+                )}
                 {format === "PDF" && project.pages.length > 1 && (
                   <label className="modal-field modal-field-pages">
                     Pages
@@ -2817,6 +2979,8 @@ function App() {
                     ["Present from this slide", "Ctrl / ⌘ Enter"],
                     ["While presenting: next, back", "→ ←"],
                     ["While presenting: pause, notes", "P, N"],
+                    ["On a whiteboard: note, section", "N, S"],
+                    ["On a whiteboard: connect, draw", "C, D"],
                     ["Save project", "Ctrl / ⌘ S"],
                     ["Delete selection", "Delete"],
                     ["Move selection", "↑ ↓ ← →"],

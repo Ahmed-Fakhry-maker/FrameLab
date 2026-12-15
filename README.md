@@ -28,6 +28,7 @@ npm run preview     # Serve the production build
 - Edit photos without changing the original: eight filters, sliders for exposure, contrast, saturation, warmth, and sharpness, and cropping with free or fixed shapes. Exports use the full-size picture.
 - Remove a photo's background and correct the outline with a brush, or paint over an object to erase it. Both run on your device, so photos are never uploaded.
 - Present artboards as slides, fullscreen, with transitions, entrance effects, timed slides, speaker notes, sound, and video. Move with the keyboard, a click, or a swipe. Sort slides by dragging, skip some, and print handouts.
+- Brainstorm on whiteboards with no edges: sticky notes, sections, freehand drawing, and connectors that follow what they join. Export the whole board or one section.
 - Replace a picture while keeping its frame. Set its focal point, and choose how a layer is anchored when resized.
 - Add eight shapes, text, botanical photos, and uploaded images. Drag shapes, text, photos, icons, or image files to an exact position on any artboard, including after panning and zooming.
 - Build a CV from ready-made blocks: name and contact, profile, experience, education, skills, languages, and certificates. Blocks copy the style of the page they join.
@@ -70,6 +71,8 @@ npm run preview     # Serve the production build
 | Present from this slide       | Ctrl/⌘ Enter                    |
 | While presenting: next / back | → or Space / ←                  |
 | While presenting: pause / notes | P / N                         |
+| On a whiteboard: note / section | N / S                         |
+| On a whiteboard: connect / draw | C / D                         |
 | Deselect / close dialog       | Escape                          |
 | View shortcuts                | ?                               |
 
@@ -102,12 +105,13 @@ The smoke test launches an isolated headless Chromium profile and checks 16 resp
 - `src/photo.ts`, `src/photoRender.ts`: photo edits, cropping, and drawing them at preview or full size.
 - `src/cutout.ts`, `src/erase.ts`: finding a photo's subject, and filling erased areas. `src/photoTools.ts` runs them in `src/photoWorker.ts` and stores the results.
 - `src/slides.ts`: what plays when. `src/slideView.ts` draws a separate copy of a slide, `src/slideShow.ts` runs the show, and `src/Presenter.tsx` is its screen.
+- `src/board.ts`: whiteboard rules, such as what is in a section and how a connector runs. `src/boardLayers.ts` applies them to the canvas, `src/BoardCanvas.tsx` shows the board, and `src/BoardBar.tsx` is its toolbar.
 - `src/media.ts`, `src/handout.ts`: adding sound and video files, and printed handouts.
 - `src/templates.ts`, `src/brand.ts`, `src/resize.ts`, `src/layout.ts`: templates, brand kits, and resizing.
 - `scripts/templates/`: source of the template library. Run `npm run templates` to redraw `public/templates`.
 - `src/App.tsx`: editor layout, interaction handlers, properties panels, and dialogs.
 - `src/editor.ts`: Fabric object defaults, starter design, shape factory, embedded images, and SVG export.
-- `src/ArtboardCanvas.tsx`: persistent editable artboard surfaces within the shared workspace.
+- `src/ArtboardCanvas.tsx`: persistent editable artboard surfaces within the shared workspace. `src/useLiveCanvas.ts` loads, saves, and restores both artboards and whiteboards.
 - `src/geometry.ts`: document-coordinate snapping, equal spacing, and drop placement.
 - `src/icons.ts`: searchable Lucide catalogue and editable vector icon construction.
 - `src/store.ts`: project state and browser persistence.

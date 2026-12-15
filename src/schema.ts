@@ -2,7 +2,8 @@
 // checks can exercise parsing and migration directly.
 import { linkAddress } from "./paper.ts";
 
-export type PageType = "artboard" | "slide";
+/** A board has no edges. Its width and height are only there for older versions. */
+export type PageType = "artboard" | "slide" | "board";
 export type PaletteRole = "primary" | "secondary" | "accent" | "background" | "text";
 export type FontRole = "heading" | "body";
 export const paletteRoles: PaletteRole[] = ["primary", "secondary", "accent", "background", "text"];
@@ -76,6 +77,12 @@ export type SlideSettings = {
   notes?: string;
   audio?: SlideAudio;
 };
+/** Text with a colored area behind it: a sticky note, or a section that holds other layers. */
+export type Panel = { kind: "note" | "section"; /** The least height, for when the words need less. */ height: number };
+/** A line that follows two other layers, wherever they go. */
+export type ConnectorLink = { from: string; to: string; shape?: "straight"; ends?: "none" | "both" };
+/** Files with more layers than this on one artboard are refused. */
+export const LAYER_LIMIT = 2000;
 export const NOTES_LIMIT = 10_000;
 export type ReviewFlag = {
   objectId: string;
@@ -144,6 +151,8 @@ export type Layer = Record<string, unknown> & {
   retouch?: PhotoPatch[];
   entrance?: Entrance;
   video?: LayerVideo;
+  panel?: Panel;
+  connector?: ConnectorLink;
   link?: string;
   list?: ListKind;
 };
@@ -262,6 +271,16 @@ export function parseSlide(value: unknown): SlideSettings | undefined {
     audio: src ? defined({ src, name: text(audio.name, 200) ?? "Sound", loop: yes(audio.loop), keep: yes(audio.keep) }) : undefined,
   });
 }
+export function parsePanel(value: unknown): Panel | undefined {
+  const kind = isObject(value) ? oneOf(value.kind, ["note", "section"] as const) : undefined;
+  const height = kind && positive((value as Panel).height);
+  return kind && height ? { kind, height } : undefined;
+}
+export function parseConnector(value: unknown): ConnectorLink | undefined {
+  if (!isObject(value)) return undefined;
+  const from = text(value.from, 100), to = text(value.to, 100);
+  return from && to ? defined({ from, to, shape: oneOf(value.shape, ["straight"] as const), ends: oneOf(value.ends, ["none", "both"] as const) }) : undefined;
+}
 /** Keep only addresses that are safe to open: web, email, and phone. */
 export const parseLink = (value: unknown) => {
   const link = text(value, 2000);
@@ -297,7 +316,7 @@ function parseMeta(value: unknown): PageMeta | undefined {
 }
 
 function checkLayers(layers: unknown, depth = 0): asserts layers is Layer[] {
-  if (!Array.isArray(layers) || layers.length > 2000 || depth > 12) fail("Invalid layers");
+  if (!Array.isArray(layers) || layers.length > LAYER_LIMIT || depth > 12) fail("Invalid layers");
   for (const layer of layers as unknown[]) {
     if (!isObject(layer) || typeof layer.type !== "string" || !supported.has(layer.type.toLowerCase()))
       fail("Unsupported layer");
@@ -319,7 +338,7 @@ export function normalizeCanvas(json: string, newId: () => string = () => crypto
       changed = true;
     }
     seen.add(layer.id);
-    for (const [key, parse] of [["brand", parseBrandLink], ["layout", parseLayout], ["adjust", parseAdjust], ["cutout", parseCutout], ["retouch", parseRetouch], ["entrance", parseEntrance], ["video", parseVideo], ["link", parseLink], ["list", parseList]] as const) {
+    for (const [key, parse] of [["brand", parseBrandLink], ["layout", parseLayout], ["adjust", parseAdjust], ["cutout", parseCutout], ["retouch", parseRetouch], ["entrance", parseEntrance], ["video", parseVideo], ["panel", parsePanel], ["connector", parseConnector], ["link", parseLink], ["list", parseList]] as const) {
       if (layer[key] === undefined) continue;
       const clean = parse(layer[key]);
       if (JSON.stringify(clean) === JSON.stringify(layer[key])) continue;
@@ -339,6 +358,9 @@ export function refreshIds(json: string, newId: () => string = () => crypto.rand
     const id = newId();
     if (layer.id) ids.set(layer.id, id);
     layer.id = id;
+  });
+  walkLayers(canvas.objects, ({ connector }) => {
+    if (connector) Object.assign(connector, { from: ids.get(connector.from) ?? connector.from, to: ids.get(connector.to) ?? connector.to });
   });
   return { json: JSON.stringify(canvas), ids };
 }
@@ -370,7 +392,7 @@ export function parseProject(value: unknown): Project {
     pages: pages.map((page) => {
       const meta = parseMeta(page.meta);
       return {
-        id: page.id, name: page.name, type: page.type === "slide" ? "slide" : "artboard",
+        id: page.id, name: page.name, type: oneOf(page.type, ["slide", "board"] as const) ?? "artboard",
         width: page.width, height: page.height,
         json: page.json === null ? null : normalizeCanvas(page.json).json,
         ...(meta ? { meta } : {}),
