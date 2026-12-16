@@ -80,6 +80,7 @@ import type { ExportFormat } from "./render";
 import type { Layer, ListKind, Page } from "./schema";
 import { setThumbnail, useProject, useThumbnails } from "./store";
 import { useTheme } from "./useTheme";
+import { About } from "./About";
 import { ArtboardCanvas, ArtboardPreview } from "./ArtboardCanvas";
 import { BoardBar } from "./BoardBar";
 import { BoardCanvas } from "./BoardCanvas";
@@ -122,7 +123,7 @@ import "./features.css";
 type Tool = "select" | "hand" | "text" | "shapes" | "images" | "templates" | "brand";
 type PdfPages = "one" | "same" | "all";
 type Placement = { x: number; y: number; canvas: Canvas; pageId: string };
-type Modal = "export" | "shortcuts" | "projects" | "preview" | "resize" | "brand" | "fonts" | "crop" | "cutout" | "erase" | "sort" | "replace" | null;
+type Modal = "export" | "about" | "shortcuts" | "projects" | "preview" | "resize" | "brand" | "fonts" | "crop" | "cutout" | "erase" | "sort" | "replace" | null;
 /** Artboards beyond this many stay on screen as pictures until they are selected. */
 const LIVE_ARTBOARDS = 6;
 function useMediaQuery(query: string) {
@@ -1276,7 +1277,6 @@ function App() {
             <ChevronDown size={14} />
           </button>
         </div>
-        <span className="project-tag">Personal project</span>
         <div className="header-utilities">
           <div
             className={`header-save ${project.savedLocally ? "" : "storage-warning"}`}
@@ -1303,17 +1303,6 @@ function App() {
           />
         </div>
         <div className="header-actions">
-          <TooltipButton
-            className="avatar"
-            onClick={() =>
-              notify(
-                "Your personal workspace. Projects are saved in this browser.",
-              )
-            }
-            title="Your workspace"
-          >
-            JD
-          </TooltipButton>
           <button
             className="outline-button preview-button"
             aria-label="Preview design"
@@ -1401,6 +1390,10 @@ function App() {
               <Keyboard size={15} />
               Keyboard shortcuts
             </button>
+            <button onClick={() => { setModal("about"); setMenu(false); }}>
+              <CircleHelp size={15} />
+              About FrameLab
+            </button>
             <button onClick={toggleTheme}>
               {theme === "dark" ? <Sun size={15} /> : <Moon size={15} />}
               Switch to {theme === "dark" ? "light" : "dark"} theme
@@ -1487,16 +1480,9 @@ function App() {
             />
             <IconButton
               icon={CircleHelp}
-              label="Editor help"
-              onClick={() => setModal("shortcuts")}
+              label="About FrameLab"
+              onClick={() => setModal("about")}
             />
-            <button
-              className="rail-avatar"
-              aria-label="Your projects"
-              onClick={() => setModal("projects")}
-            >
-              JD
-            </button>
           </div>
         </nav>
         {activeDrawer && (
@@ -2770,6 +2756,8 @@ function App() {
             aria-label={
               modal === "export"
                 ? "Export your design"
+                : modal === "about"
+                  ? "About FrameLab"
                 : modal === "projects"
                   ? "Your projects"
                   : modal === "preview"
@@ -2957,6 +2945,8 @@ function App() {
                   A little idea, ready for something bigger.
                 </span>
               </>
+            ) : modal === "about" ? (
+              <About onDownload={() => void downloadProject()} onShortcuts={() => setModal("shortcuts")} />
             ) : modal === "shortcuts" ? (
               <>
                 <div className="modal-icon">

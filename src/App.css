@@ -66,14 +66,6 @@
   color: var(--muted);
   padding: 2px;
 }
-.project-tag {
-  font-size: 10px;
-  border: 1px solid var(--border);
-  border-radius: 5px;
-  padding: 4px 7px;
-  white-space: nowrap;
-  color: var(--muted);
-}
 .header-save {
   display: flex;
   gap: 7px;
@@ -90,20 +82,6 @@
   align-items: center;
   gap: 12px;
   margin-left: 14px;
-}
-.avatar,
-.rail-avatar {
-  background: var(--accent-soft);
-  border: 2px solid var(--surface);
-  outline: 1px solid var(--border);
-  border-radius: 50%;
-  width: 32px;
-  height: 32px;
-  display: grid;
-  place-items: center;
-  color: var(--ink);
-  font-size: 10px;
-  font-weight: 650;
 }
 .outline-button,
 .primary-button {
@@ -221,10 +199,6 @@
 }
 .rail-bottom {
   gap: 13px;
-}
-.rail-avatar {
-  width: 29px;
-  height: 29px;
 }
 .icon-button {
   width: 29px;
@@ -2238,12 +2212,6 @@
   font-size: 13px;
   font-weight: 550;
 }
-.project-tag {
-  border-radius: 6px;
-  font-size: 10px;
-  padding: 5px 8px;
-  background: var(--surface-soft);
-}
 .primary-button {
   color: var(--on-accent);
   font-weight: 600;
@@ -2258,13 +2226,6 @@
 .project-title button:hover,
 .modal-close:hover {
   background: var(--surface-hover);
-}
-.avatar,
-.rail-avatar {
-  background: var(--accent-soft);
-  color: var(--accent);
-  border: 0;
-  outline: 1px solid var(--accent-border);
 }
 .tool-rail {
   background: var(--rail);
@@ -2297,11 +2258,6 @@
 .rail-item.selected::before {
   background: var(--rail-accent);
   left: -10px;
-}
-.rail-bottom .rail-avatar {
-  background: var(--rail-hover);
-  color: var(--rail-accent);
-  outline-color: #ffffff20;
 }
 .panel-tabs > button.selected,
 .properties-tabs > button.selected {
@@ -2559,10 +2515,6 @@
   }
 }
 @media (max-width: 1279px) {
-  .project-tag,
-  .header-actions .avatar {
-    display: none;
-  }
   .header-divider {
     margin-left: 4px;
   }
@@ -2870,9 +2822,7 @@
   .zoom-controls .icon-button,
   .zoom-value,
   .back-button,
-  .project-title button,
-  .header-actions .avatar,
-  .rail-avatar {
+  .project-title button {
     min-width: 44px;
     min-height: 44px;
   }

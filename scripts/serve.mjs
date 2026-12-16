@@ -6,10 +6,15 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 
 const types = {
-  ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css",
+  ".html": "text/html; charset=utf-8", ".txt": "text/plain; charset=utf-8", ".webmanifest": "application/manifest+json", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css",
   ".json": "application/json", ".svg": "image/svg+xml", ".jpg": "image/jpeg", ".png": "image/png",
   ".webp": "image/webp", ".woff2": "font/woff2", ".ttf": "font/ttf", ".pdf": "application/pdf",
 };
+
+// Use the headers the live site sends, so a security rule that breaks a feature fails the checks here first.
+// Caching is left out, because every check needs the newest build.
+const rules = JSON.parse(fs.readFileSync(new URL("../vercel.json", import.meta.url), "utf8")).headers
+  .map(({ source, headers }) => ({ matches: new RegExp(`^${source}$`), headers: headers.filter(({ key }) => key !== "Cache-Control") }));
 
 export function serve(directory = "dist", port = 0) {
   const root = path.resolve(directory);
@@ -18,8 +23,11 @@ export function serve(directory = "dist", port = 0) {
     let file = path.join(root, path.normalize(decodeURIComponent(pathname)));
     if (!file.startsWith(root)) { response.writeHead(403).end(); return; }
     if (fs.existsSync(file) && fs.statSync(file).isDirectory()) file = path.join(file, "index.html");
+    const found = fs.existsSync(file);
+    if (!found) file = path.join(root, "404.html");
     if (!fs.existsSync(file)) { response.writeHead(404).end(); return; }
-    response.writeHead(200, {
+    for (const { matches, headers } of rules) if (matches.test(pathname)) for (const { key, value } of headers) response.setHeader(key, value);
+    response.writeHead(found ? 200 : 404, {
       "Content-Type": types[path.extname(file)] || "application/octet-stream",
       "Cache-Control": "no-store",
     });

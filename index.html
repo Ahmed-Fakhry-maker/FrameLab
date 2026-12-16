@@ -2,36 +2,34 @@
 <html lang="en" data-type="software">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/framelab-icon.svg" />
+    <title>FrameLab — Design editor in your browser</title>
     <meta
       name="viewport"
       content="width=device-width, initial-scale=1.0, viewport-fit=cover"
     />
     <meta
       name="description"
-      content="Create, edit, and export designs in FrameLab, your browser-based canvas editor."
+      content="Make posters, social posts, CVs, slides, and whiteboards in your browser. No account, and your work stays on your device."
     />
     <meta name="theme-color" content="#ffffff" />
     <meta name="page-type" content="software" />
     <meta name="site-kind" content="software" />
-    <title>FrameLab — Design workspace</title>
-    <script>
-      try {
-        const saved = localStorage.getItem("framelab-theme");
-        document.documentElement.dataset.theme =
-          saved === "light" || saved === "dark" ? saved :
-          matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-      } catch {
-        document.documentElement.dataset.theme =
-          matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-      }
-      document.querySelector('meta[name="theme-color"]').setAttribute(
-        "content", document.documentElement.dataset.theme === "dark" ? "#161d26" : "#ffffff"
-      );
-    </script>
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="FrameLab" />
+    <meta property="og:title" content="FrameLab — Design editor in your browser" />
+    <meta
+      property="og:description"
+      content="Make posters, social posts, CVs, slides, and whiteboards. No account, and your work stays on your device."
+    />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" type="image/svg+xml" href="/framelab-icon.svg" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/site.webmanifest" />
+    <script src="/theme.js"></script>
   </head>
   <body>
     <div id="root"></div>
+    <noscript>FrameLab needs JavaScript to run. Turn it on in your browser, then reload this page.</noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

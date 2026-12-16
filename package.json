@@ -1,7 +1,7 @@
 {
   "name": "framelab",
   "private": true,
-  "version": "0.0.0",
+  "version": "1.0.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -12,7 +12,8 @@
     "test:geometry": "node scripts/geometry.test.mjs",
     "test:browser": "node scripts/smoke.mjs",
     "test:acceptance": "node scripts/acceptance.mjs",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "images": "node scripts/build-images.mjs"
   },
   "dependencies": {
     "@fontsource-variable/dm-sans": "^5.3.1",
@@ -53,5 +54,8 @@
     "tailwindcss": "^4.3.5",
     "typescript": "~7.0.2",
     "vite": "^8.4.0"
+  },
+  "engines": {
+    "node": ">=24"
   }
 }

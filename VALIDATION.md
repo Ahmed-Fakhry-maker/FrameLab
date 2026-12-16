@@ -2,6 +2,8 @@ GATE: ERROR (separate website design audit timed out)
 
 ## Roadmap phases 0 and 1
 
+**Update, 16 December 2026, version 1.0.** 42 unit tests, 64 browser checks, and 83 acceptance checks pass in one run, including the new `node scripts/acceptance.mjs release` section (2 checks). The checks now send the security headers from `vercel.json` and fail if those block anything. Not tested: the live site, a physical phone or tablet, Safari, or Firefox.
+
 **Update, 15 December 2026, whiteboards.** 42 unit tests, 64 browser checks, and 81 acceptance checks pass in one run, including the new `node scripts/acceptance.mjs whiteboard` section (7 checks). It moves around 200 notes with a wheel, a pinch, and one finger: a typical frame took 17 ms and the longest 50 ms, on a laptop and an emulated phone without a CPU slowdown. Not tested: a physical phone or tablet, a pen, Safari, or Firefox.
 
 **Update, 15 December 2026, presentations.** 35 unit tests, 64 browser checks, and 74 acceptance checks pass, including the new `node scripts/acceptance.mjs present` section (7 checks). In the full run, the `large` section timed out opening a 200 MB project while the computer was also compiling. It passed twice on the same build when run alone. Not tested: a projector or second screen, a physical phone, Safari, or Firefox.
