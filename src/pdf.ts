@@ -13,7 +13,7 @@ import { linkAddress, overlaps, POINTS, readingOrder } from "./paper.ts";
 import type { Box } from "./paper.ts";
 import { renderFullPhotos } from "./photoRender.ts";
 import { withSurface } from "./render.ts";
-import type { Page } from "./schema.ts";
+import type { PrintPage } from "./docLayout.ts";
 import { listMarkers } from "./text.ts";
 
 // PDF viewers need the font file itself, and the library can only trim the older WOFF format.
@@ -360,7 +360,7 @@ function drawPicture(canvas: StaticCanvas, leaves: FabricObject[], chosen: Graph
   }
 }
 
-async function addPage(writer: Writer, canvas: StaticCanvas, { width, height }: Page, scale: number) {
+async function addPage(writer: Writer, canvas: StaticCanvas, { width, height, links: areas }: PrintPage, scale: number) {
   const page = writer.doc.addPage([width * POINTS, height * POINTS]);
   // Work in artboard pixels from the top left, like the canvas.
   page.pushOperators(op(PDFOperatorNames.ConcatTransformationMatrix, POINTS, 0, 0, -POINTS, 0, height * POINTS));
@@ -438,10 +438,11 @@ async function addPage(writer: Writer, canvas: StaticCanvas, { width, height }: 
   }
   for (const { object, address } of links)
     writer.link(page, words.get(object)?.box ?? object.getBoundingRect(), address);
+  for (const { box, address } of areas ?? []) writer.link(page, box, address);
 }
 
 /** Write artboards as one PDF, in order. `scale` sets the detail of pictures; text is always sharp. */
-export async function writePdf(pages: Page[], scale: number, title: string): Promise<Blob> {
+export async function writePdf(pages: PrintPage[], scale: number, title: string): Promise<Blob> {
   const doc = await PDFDocument.create(), writer = new Writer(doc);
   doc.setTitle(title, { showInWindowTitleBar: true });
   doc.setCreator("FrameLab");

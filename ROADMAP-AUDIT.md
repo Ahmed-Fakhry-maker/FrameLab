@@ -1,4 +1,4 @@
-# FrameLab roadmap audit · 13 December 2026, updated 15 December 2026
+# FrameLab roadmap audit · 13 December 2026, updated 16 December 2026
 
 ## Where the work stands
 
@@ -10,9 +10,10 @@
 | `3ae54e4` | **The stopping point on 14 December.** A fix for the browser checks, with no new features. |
 | `ba472c7` | The rest of category 4: [background removal](src/cutout.ts) and [object removal](src/erase.ts). |
 | `cb30afc` | Category 6: [presentations](#category-6-presentations). |
-| Branch `cv-phase-2`, 15 December | Category 7: [whiteboards](#category-7-whiteboards). |
+| `446a2c7` | Category 7: [whiteboards](#category-7-whiteboards). |
+| Branch `phase-4`, 16 December | The rest of category 8: [documents and PDFs](#category-8-documents-and-pdfs). Category 9: [spreadsheets](#category-9-spreadsheets). |
 
-Six of the twelve targeted categories now pass their acceptance checks. None is released, so the official count is still 0 of 16. **Next: the rest of category 8, documents and PDF.**
+Eight of the twelve targeted categories now pass their acceptance checks. None is released, so the official count is still 0 of 16. **Next: category 5, stock media, which needs a provider agreement first.**
 
 ## Original audit
 
@@ -155,14 +156,56 @@ Limits:
 - Tested in Chrome only. A physical phone, a tablet, and a pen have not been tried.
 - People cannot work on one board together until category 12.
 
+## Category 8, documents and PDFs
+
+A document is a page of [blocks](src/doc.ts): headings, paragraphs, lists, quotes, pictures, charts, and page breaks. The editor and the exports [break it into pages](src/docLayout.ts) with the same code, so what is on screen is what is in the file. An imported PDF becomes ordinary artboards. [Reading a page](src/pdfRead.ts) decides which text and pictures can be layers, and [everything else](src/pdfImport.ts) is drawn into one locked picture behind them.
+
+| Roadmap check | Evidence |
+| --- | --- |
+| A three-page document reflows after an insertion | `node scripts/acceptance.mjs documents` adds a long paragraph to chapter 1. The document becomes four pages, later parts move on, and undo puts it back. |
+| Text correction and image replacement in a digital PDF | `node scripts/acceptance.mjs pdfimport` corrects a heading and replaces a photo. |
+| Exports keep order and searchable text | Both sections read their PDFs back with a separate reader. |
+| Scans, missing fonts, protected files, mixed sizes | Scans are labelled and stay pictures. Fonts and their replacements are listed before importing. Passwords, files that forbid copying, and damaged files each have their own message. |
+
+Limits:
+
+- FrameLab does not read the words on scanned paper.
+- Text stays in the locked background when the editor cannot copy it exactly: Arabic and Hebrew, leaning or mirrored letters, letters drawn as shapes, and text under something else. That includes text another program hid with a black box. The words are not imported, so they cannot be uncovered.
+- Our own PDFs draw system fonts such as Georgia as pictures, so that text is not editable after importing them again.
+- A file that forbids copying is imported as pictures, even though it opens.
+- Other fonts have other widths. Letter spacing is adjusted so lines keep their length.
+- Forms, comments, and drawings in a PDF are part of the background.
+- Documents have no tables, columns, footnotes, headers, or comments. Word files cannot be opened.
+- Tested in Chrome only, with PDFs made by FrameLab and by the checks. Try files from Word, InDesign, and a real scanner before release.
+
+This work also fixed an older bug: locked layers were unlocked again after a reload.
+
+## Category 9, spreadsheets
+
+| Roadmap check | Evidence |
+| --- | --- |
+| 1,000 rows, an edit, and a sort keep totals and linked charts right after a reload | `node scripts/acceptance.mjs spreadsheets` compares every total with numbers worked out separately, and the chart's bars with the totals. |
+| Circular references | Named `#CYCLE!`, and only where something depends on the circle. A chain of 20,000 formulas is fine. |
+| Quoted CSV fields and formula-like text | Commas, quotes, and line breaks survive. Text that starts with = is never run on import, and gets an apostrophe in exports so other programs do not run it either. |
+
+**One difference from the roadmap.** It asks for a vetted formula engine. The well-known one, HyperFormula, is offered under the GPL or a paid licence, which would decide the licence of this whole project. [The engine here](src/formula.ts) is our own and covers arithmetic, comparisons, text joining, and about twenty functions. Its [checks](scripts/sheet.test.mjs) compare it with the usual spreadsheet results. It is small, so unusual formulas from other programs may show `#NAME?`.
+
+Limits:
+
+- CSV files carry values only: no formulas, looks, widths, filters, or charts.
+- Excel files cannot be opened.
+- Totals count rows that a filter hides.
+- Dates are text, so they sort alphabetically.
+- At most 20,000 rows, 200 columns, and 200,000 filled cells. A large sheet can fill the browser's roughly 5 MB of project storage sooner.
+- Charts are bars, lines, or pie.
+
 ## Order for the missing categories
 
 Each is a project of its own, and some cannot be finished with code alone.
 
 | Next | Category | Needs first |
 | --- | --- | --- |
-| 1 | 8. Documents and PDF (remaining part), 9. Spreadsheets | Nothing external. |
-| 2 | 5. Stock media | A provider agreement and a small server to keep its key private. |
-| 3 | 10. Websites, 11. Integrations, 12. Collaboration | Hosting, accounts, and approved Google and Dropbox apps. Request these early. |
+| 1 | 5. Stock media | A provider agreement and a small server to keep its key private. |
+| 2 | 10. Websites, 11. Integrations, 12. Collaboration | Hosting, accounts, and approved Google and Dropbox apps. Request these early. |
 
 Add acceptance sections with each category, as `acceptance.mjs` does for the finished ones.

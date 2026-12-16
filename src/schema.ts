@@ -1,9 +1,15 @@
 // Project file formats. This module has no browser dependencies so that Node
 // checks can exercise parsing and migration directly.
+import { parseDoc } from "./doc.ts";
 import { linkAddress } from "./paper.ts";
+import { parseSheet } from "./sheet.ts";
 
-/** A board has no edges. Its width and height are only there for older versions. */
-export type PageType = "artboard" | "slide" | "board";
+/** A board has no edges. Its width and height are only there for older versions. A document's are its paper size. */
+export type PageType = "artboard" | "slide" | "board" | "doc" | "sheet";
+/** Documents and spreadsheets have their own contents instead of a canvas with layers. */
+export const isFlat = ({ type }: { type: PageType }) => type === "doc" || type === "sheet";
+/** Pages that share the workspace and play as slides. */
+export const isArtboard = ({ type }: { type: PageType }) => type === "artboard" || type === "slide";
 export type PaletteRole = "primary" | "secondary" | "accent" | "background" | "text";
 export type FontRole = "heading" | "body";
 export const paletteRoles: PaletteRole[] = ["primary", "secondary", "accent", "background", "text"];
@@ -81,6 +87,8 @@ export type SlideSettings = {
 export type Panel = { kind: "note" | "section"; /** The least height, for when the words need less. */ height: number };
 /** A line that follows two other layers, wherever they go. */
 export type ConnectorLink = { from: string; to: string; shape?: "straight"; ends?: "none" | "both" };
+/** Draws this layer from a chart in a spreadsheet of the same project. */
+export type ChartLink = { sheet: string; id: string };
 /** Files with more layers than this on one artboard are refused. */
 export const LAYER_LIMIT = 2000;
 export const NOTES_LIMIT = 10_000;
@@ -107,7 +115,7 @@ export type Page = {
   id: string;
   name: string;
   type: PageType;
-  /** Serialized Fabric canvas. Images point at `asset:<id>`. */
+  /** Serialized Fabric canvas, or the contents of a document or spreadsheet. Images point at `asset:<id>`. */
   json: string | null;
   width: number;
   height: number;
@@ -153,6 +161,7 @@ export type Layer = Record<string, unknown> & {
   video?: LayerVideo;
   panel?: Panel;
   connector?: ConnectorLink;
+  chart?: ChartLink;
   link?: string;
   list?: ListKind;
 };
@@ -281,6 +290,11 @@ export function parseConnector(value: unknown): ConnectorLink | undefined {
   const from = text(value.from, 100), to = text(value.to, 100);
   return from && to ? defined({ from, to, shape: oneOf(value.shape, ["straight"] as const), ends: oneOf(value.ends, ["none", "both"] as const) }) : undefined;
 }
+export function parseChartLink(value: unknown): ChartLink | undefined {
+  if (!isObject(value)) return undefined;
+  const sheet = text(value.sheet, 100), id = text(value.id, 100);
+  return sheet && id ? { sheet, id } : undefined;
+}
 /** Keep only addresses that are safe to open: web, email, and phone. */
 export const parseLink = (value: unknown) => {
   const link = text(value, 2000);
@@ -338,7 +352,7 @@ export function normalizeCanvas(json: string, newId: () => string = () => crypto
       changed = true;
     }
     seen.add(layer.id);
-    for (const [key, parse] of [["brand", parseBrandLink], ["layout", parseLayout], ["adjust", parseAdjust], ["cutout", parseCutout], ["retouch", parseRetouch], ["entrance", parseEntrance], ["video", parseVideo], ["panel", parsePanel], ["connector", parseConnector], ["link", parseLink], ["list", parseList]] as const) {
+    for (const [key, parse] of [["brand", parseBrandLink], ["layout", parseLayout], ["adjust", parseAdjust], ["cutout", parseCutout], ["retouch", parseRetouch], ["entrance", parseEntrance], ["video", parseVideo], ["panel", parsePanel], ["connector", parseConnector], ["chart", parseChartLink], ["link", parseLink], ["list", parseList]] as const) {
       if (layer[key] === undefined) continue;
       const clean = parse(layer[key]);
       if (JSON.stringify(clean) === JSON.stringify(layer[key])) continue;
@@ -384,17 +398,22 @@ function parsePages(candidate: Record<string, unknown>) {
   return { name: name as string, activeId: activeId as string, pages: parsed };
 }
 
+/** Check the contents of a page according to its type, changing the text only when something was wrong. */
+function checkJson(json: string, type: PageType) {
+  if (!isFlat({ type })) return normalizeCanvas(json).json;
+  return JSON.stringify(type === "doc" ? parseDoc(JSON.parse(json)) : parseSheet(JSON.parse(json)));
+}
 export function parseProject(value: unknown): Project {
   if (!isObject(value) || value.version !== 2) fail("Invalid project");
   const { name, activeId, pages } = parsePages(value as Record<string, unknown>);
   return {
     version: 2, name, activeId,
     pages: pages.map((page) => {
-      const meta = parseMeta(page.meta);
+      const meta = parseMeta(page.meta), type = oneOf(page.type, ["slide", "board", "doc", "sheet"] as const) ?? "artboard";
       return {
-        id: page.id, name: page.name, type: oneOf(page.type, ["slide", "board"] as const) ?? "artboard",
+        id: page.id, name: page.name, type,
         width: page.width, height: page.height,
-        json: page.json === null ? null : normalizeCanvas(page.json).json,
+        json: page.json === null ? null : checkJson(page.json, type),
         ...(meta ? { meta } : {}),
       };
     }),

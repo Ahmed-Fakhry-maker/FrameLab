@@ -23,7 +23,7 @@ Start content design, provider access requests, and technical trials in phase 0.
 
 ## Status
 
-Updated 15 December 2026. **Accepted** means every acceptance check in this roadmap passes in a local production build. A category counts towards coverage only after it is **released**, so coverage is still 0 of 16 until this build ships. It becomes 5 of 16 then.
+Updated 16 December 2026. **Accepted** means every acceptance check in this roadmap passes in a local production build. A category counts towards coverage only after it is **released**, so coverage is still 0 of 16 until this build ships. It becomes 8 of 16 then.
 
 | Item | Status | Evidence | Release |
 | --- | --- | --- | --- |
@@ -34,8 +34,9 @@ Updated 15 December 2026. **Accepted** means every acceptance check in this road
 | 4 · Advanced photo editing | Accepted, with limits | Cropping, adjustments, filters, background removal, and object removal: `acceptance.mjs photo cutout`. Sheer materials keep the old background's color. See the [audit](ROADMAP-AUDIT.md#category-4-photo-editing). | Not released |
 | 6 · Animated presentations | Accepted, with limits | Slides, sorting, notes, transitions, entrances, sound, video, and handouts: `acceptance.mjs present`. Sound and video are uploaded files until category 5 exists. See the [audit](ROADMAP-AUDIT.md#category-6-presentations). | Not released |
 | 7 · Whiteboard brainstorming | Accepted, with limits | Notes, sections, connectors, drawing, and section exports: `acceptance.mjs whiteboard`. See the [audit](ROADMAP-AUDIT.md#category-7-whiteboards). | Not released |
-| 5, 9 to 12 | Planned | | |
-| 8 · Documents and PDFs | In development | Multipage PDFs with searchable text and links, A4 and Letter pages, ten CV templates, CV blocks, lists, and spacing that follows growing text on one page: `acceptance.mjs pdf pdftemplates cv`. Text that flows from page to page and PDF import are missing. | Not released |
+| 8 · Documents and PDFs | Accepted, with limits | Text that flows from page to page, PDF import, PDF pages as PNG, searchable PDFs, and CVs: `acceptance.mjs documents pdfimport pdf pdftemplates cv`. Scans stay pictures. See the [audit](ROADMAP-AUDIT.md#category-8-documents-and-pdfs). | Not released |
+| 9 · Spreadsheets | Accepted, with limits | Formulas, CSV files, sorting, filters, and linked charts: `acceptance.mjs spreadsheets`. The formula engine is our own, not a vetted library. See the [audit](ROADMAP-AUDIT.md#category-9-spreadsheets). | Not released |
+| 5, 10 to 12 | Planned | | |
 
 Phase 0 measurements used an emulated phone. Repeat them on a real one before release.
 

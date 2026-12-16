@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { ArrowLeft, ArrowRight, Eye, EyeOff, NotebookText, Timer } from "lucide-react";
+import { isArtboard } from "./schema";
 import type { Page } from "./schema";
 import { slideOf } from "./slides";
 import { useThumbnails } from "./store";
@@ -7,8 +8,8 @@ import { useThumbnails } from "./store";
 type Props = { pages: Page[]; activeId: string; onMove: (id: string, to: number) => void; onSkip: (page: Page) => void; onOpen: (id: string) => void };
 /** Every artboard in one grid, to put them in order by dragging or with buttons. */
 export function SlideSorter({ pages: all, activeId, onMove, onSkip, onOpen }: Props) {
-  // Whiteboards are not slides, so they only keep their place in the project.
-  const pages = all.filter((page) => page.type !== "board"), place = (index: number) => all.indexOf(pages[index]);
+  // Whiteboards, documents, and spreadsheets are not slides, so they only keep their place in the project.
+  const pages = all.filter(isArtboard), place = (index: number) => all.indexOf(pages[index]);
   const thumbnails = useThumbnails();
   const [dragged, setDragged] = useState<string | null>(null);
   const [over, setOver] = useState<string | null>(null);

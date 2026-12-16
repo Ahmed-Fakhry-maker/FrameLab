@@ -106,5 +106,3 @@ export function boardPage(page: Page, sectionId?: string): Page {
     })) }),
   };
 }
-/** The artboard to draw for pictures and exports. */
-export const printable = (page: Page): Page => page.type === "board" ? boardPage(page) : page;
