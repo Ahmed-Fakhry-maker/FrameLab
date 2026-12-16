@@ -12,9 +12,9 @@ import {
 import type { StaticCanvas } from "fabric";
 import { addAsset, assetUrl } from "./assets.ts";
 import { fontAvailable, loadFonts } from "./fonts.ts";
-import type { BrandLink, LayoutHints, ListKind, PhotoAdjust } from "./schema.ts";
+import type { BrandLink, ConnectorLink, Entrance, LayerVideo, LayoutHints, ListKind, Panel, PhotoAdjust, PhotoCutout, PhotoPatch } from "./schema.ts";
 import "./text.ts";
-FabricObject.customProperties = ["id", "layerName", "iconName", "brand", "layout", "link", "list", "adjust"];
+FabricObject.customProperties = ["id", "layerName", "iconName", "brand", "layout", "link", "list", "adjust", "cutout", "retouch", "entrance", "video", "panel", "connector"];
 Object.assign(FabricObject.ownDefaults, { originX: "left", originY: "top" });
 export type DesignObject = FabricObject & {
   id?: string;
@@ -23,6 +23,16 @@ export type DesignObject = FabricObject & {
   brand?: BrandLink;
   layout?: LayoutHints;
   adjust?: PhotoAdjust;
+  /** Hides a photo's background. */
+  cutout?: PhotoCutout;
+  /** Covers objects erased from a photo. */
+  retouch?: PhotoPatch[];
+  entrance?: Entrance;
+  video?: LayerVideo;
+  /** Makes a text layer a sticky note or a section on a whiteboard. */
+  panel?: Panel;
+  /** Makes a path follow two other layers. */
+  connector?: ConnectorLink;
   /** Where this layer leads when clicked in a PDF. */
   link?: string;
   /** Marks every line of a text layer as a list item. */

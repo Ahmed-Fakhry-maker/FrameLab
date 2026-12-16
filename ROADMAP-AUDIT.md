@@ -1,4 +1,21 @@
-# FrameLab roadmap audit · 13 December 2026
+# FrameLab roadmap audit · 13 December 2026, updated 15 December 2026
+
+## Where the work stands
+
+| Commit | What it finished |
+| --- | --- |
+| `0cf4fdb` | Phase 0 and categories 1 to 3. The audit below reviews this commit. |
+| `ccf0b24` | Fixes for findings 1, 2, and 4 to 8, and the first part of category 4: cropping, adjustments, and filters. |
+| `48f3a4a`, `fd8dec0` | Part of category 8, taken ahead of the order below: PDFs with real text, A4 and Letter pages, CV templates and blocks, lists, and spacing. |
+| `3ae54e4` | **The stopping point on 14 December.** A fix for the browser checks, with no new features. |
+| `ba472c7` | The rest of category 4: [background removal](src/cutout.ts) and [object removal](src/erase.ts). |
+| `cb30afc` | Category 6: [presentations](#category-6-presentations). |
+| Branch `cv-phase-2`, 15 December | Category 7: [whiteboards](#category-7-whiteboards). |
+
+Six of the twelve targeted categories now pass their acceptance checks. None is released, so the official count is still 0 of 16. **Next: the rest of category 8, documents and PDF.**
+
+## Original audit
+
 
 **Incomplete.** At commit `0cf4fdb`, three of the twelve targeted categories have end-to-end implementations. That is 25% of the target, or 18.75% of the original sixteen categories. The [release rule](ROADMAP.md#status) requires a shipped version. The repository records zero released categories. This review covers the local checkout and its production build, with no independent deployment evidence.
 
@@ -22,11 +39,11 @@ The [acceptance suite](scripts/acceptance.mjs#L1) targets phases 0 and 1. It pro
 | 1. Templates | Implemented | [Catalog validation](scripts/check-templates.mjs) checks six categories, metadata, asset hashes and editable layers. All 60 passed the build check. |
 | 2. Brand kits | Implemented | [Brand application](src/brand.ts), kit storage, font substitution and preview dialogs exist. Unit tests passed for switching roles, manual exceptions and logo sizing. |
 | 3. Resizing | Implemented | [Resize logic](src/resize.ts) and the copy dialog support multiple output sizes and review flags. Edge alignment passed unit testing. |
-| 4. Photo editing | Missing at `0cf4fdb`, now started | Replacing and fitting a picture does not provide editable enhancement recipes, subject masks or object removal. |
+| 4. Photo editing | Missing at `0cf4fdb`, now implemented with limits | See [category 4](#category-4-photo-editing). |
 | 5. Stock media | Missing | Local images and icons exist. No provider search, favorites, audio or footage attachment and playback workflow. |
-| 6. Presentations | Missing | Slide templates and a [slide page type](src/schema.ts#L4) exist. No timed player, notes, media controls or multipage handouts. |
-| 7. Whiteboards | Missing | Workspace navigation exists. No sticky notes, bound connectors, freehand board or section export. |
-| 8. Documents and PDF | Missing | [PDF output](src/render.ts#L68) embeds a PNG of one page. No editable PDF import, flowing blocks or searchable multipage export. |
+| 6. Presentations | Missing at `0cf4fdb`, now implemented with limits | See [category 6](#category-6-presentations). At that commit, slide templates and a [slide page type](src/schema.ts#L4) exist. No timed player, notes, media controls or multipage handouts. |
+| 7. Whiteboards | Missing at `0cf4fdb`, now implemented with limits | See [category 7](#category-7-whiteboards). |
+| 8. Documents and PDF | Missing at `0cf4fdb`, now started | PDFs have searchable text, links, and several pages. Text that flows from page to page, page breaks, and PDF import are missing. |
 | 9. Spreadsheets | Missing | No grid, formula evaluation, CSV workflow or linked charts. |
 | 10. Websites and email | Missing | No responsive section editor, HTML exports, site publishing or withdrawal. |
 | 11. Integrations | Missing | No authenticated Drive or Dropbox connectors, token lifecycle or account isolation. |
@@ -75,20 +92,77 @@ The last full acceptance run passed 45 checks. The other four, in `fonts` and `r
 ## Remaining before release
 
 1. Measure photo-heavy projects on a real phone, and either finish or retire the design audit (finding 3).
-2. Choose a version number (`package.json` still says 0.0.0), ship the build, and record the version in the [roadmap status](ROADMAP.md#status). Categories 1 to 3 count only then.
+2. Publish version 1.0.0 on Vercel ([steps](README.md#publish-on-vercel)), and record the version in the [roadmap status](ROADMAP.md#status). Categories 1 to 4, 6, and 7 count only then.
+
+## Category 4, photo editing
+
+**Adjustments.** Pictures can be cropped, adjusted (exposure, contrast, saturation, warmth, sharpness), and given one of eight filters. The original file is kept, and every step can be undone. The first trial suggested WebGL and a worker. The code instead follows sliders with a 640-pixel preview and processes exports in strips, so preview and export share one calculation and work offline. Moving a slider on a 17.7 megapixel photo froze a laptop for at most 181 ms.
+
+**Background and object removal.** Both run on the person's device. Nothing is uploaded, and there is no model to download or license. [Trial 4](docs/trials.md#4-background-and-object-removal) has the method and the measurements.
+
+| Roadmap check | Evidence |
+| --- | --- |
+| Enhance, remove a background, erase an object, undo each step, reopen | `node scripts/acceptance.mjs photo cutout` |
+| Preview and exports match | The same sections compare the preview, PNG, SVG, and PDF. |
+| Hair, soft edges, and textured backgrounds | Measured against [drawn photos whose true edges are known](scripts/photo-fixtures.mjs). |
+| Transparency | **Limited.** Sheer fabric can be kept or removed, but it keeps the old background's color. |
+
+Other limits:
+
+- The subject is found by color, with no knowledge of what a person or product is. A cluttered photo needs a few brush strokes.
+- The fixtures are mostly drawings, plus two real photographs. Portraits of real people have not been tested.
+- A repeating pattern such as bricks can show a small break where an object was erased.
+- A saved outline is at most 1,280 pixels on its longest side, so very large exports have slightly softer edges.
+- A real phone has not been measured.
+
+## Category 6, presentations
+
+Artboards play in their own order as slides. The player [draws a separate copy](src/slideView.ts) of each slide, so animation never touches saved positions. Every wait is an animation the browser can hold, so one pause stops transitions, entrances, timed slides, sound, and video together.
+
+| Roadmap check | Evidence |
+| --- | --- |
+| A ten-slide deck plays with transitions, timed text, audio, and video | `node scripts/acceptance.mjs present` |
+| Pause, resume, go backward, and exit without changing the design | The same section compares the saved project before and after, and a finished slide with its PNG. |
+| Reduced motion | Layers and slides change without movement when the system asks for less motion. |
+| Static PDF handouts | One slide with notes, three with writing lines, or six to a page, with searchable text. |
+
+Limits:
+
+- Sound and video are uploaded files of up to 100 MB each. Online media waits for category 5.
+- A video is stored in the project file, which is limited to 200 MB for one artboard.
+- Pictures and PDFs show a still from the video. There is no export of the moving presentation.
+- Format support is the browser's. Chrome does not play every MOV file, for example.
+- The timer restarts if someone moves a timed slide on to its next entrance by hand.
+- Tested in Chrome only, with an emulated phone. iPhones have no fullscreen for web pages, so a deck fills the browser window there. A projector with a second screen has not been tried.
+
+## Category 7, whiteboards
+
+A whiteboard is a page with no edges, shown in a workspace of its own. Its canvas covers only the window and [looks at part of the board](src/BoardCanvas.tsx), so positions are not held to the 8,000-pixel artboard limit. Notes, sections, and drawings are ordinary layers. A connector stores the ids of the two layers it joins, and its line is [worked out again](src/boardLayers.ts) whenever either one moves, also inside a group.
+
+| Roadmap check | Evidence |
+| --- | --- |
+| Moving a note updates its connectors | `node scripts/acceptance.mjs whiteboard` drags a connected note with the mouse. One undo puts both back. |
+| Grouped notes survive a reload | The same section also opens them from a project file in a clean browser. |
+| 200 notes on desktop and touch | Wheel, pinch, and one finger. A typical frame took 17 ms, and the longest 50 ms, on a laptop and on an emulated phone without a CPU slowdown. |
+| Section exports leave out unrelated notes | PNG, SVG, and PDF, with a note that overlaps the section's edge and a connector that leads out of it. |
+
+Limits:
+
+- A layer belongs to a section when its middle is inside. A note across the edge is either exported, and cut off at the edge, or left out.
+- Exports are at most 8,000 pixels on their longest side before scaling, so a very wide board comes out small. Export its sections instead.
+- One board holds up to 2,000 layers. Drawings share the browser's roughly 5 MB of project storage, so many long ones can fill it.
+- Connectors take the shortest way and do not go around other layers.
+- Tested in Chrome only. A physical phone, a tablet, and a pen have not been tried.
+- People cannot work on one board together until category 12.
 
 ## Order for the missing categories
 
-Category 4 has started, and the others have not. Each is a project of its own, and some cannot be finished with code alone.
-
-**4. Photo editing, first part.** Pictures can be cropped, adjusted (exposure, contrast, saturation, warmth, sharpness), and given one of eight filters. The original file is kept, and every step can be undone. The first trial suggested WebGL and a worker. The code instead follows sliders with a 640-pixel preview and processes exports in strips, so preview and export share one calculation and work offline. Moving a slider on a 17.7 megapixel photo froze a laptop for at most 181 ms. A real phone has not been measured. The category does not count yet, because background removal and object removal are missing.
+Each is a project of its own, and some cannot be finished with code alone.
 
 | Next | Category | Needs first |
 | --- | --- | --- |
-| 1 | 4. Photo editing, remaining part | The background and object removal trial that [trials](docs/trials.md) left open. |
-| 2 | 6. Presentations, 7. Whiteboards | Nothing external. Both can move ahead of stock media if that is delayed. |
-| 3 | 8. Documents and PDF, 9. Spreadsheets | Nothing external. |
-| 4 | 5. Stock media | A provider agreement and a small server to keep its key private. |
-| 5 | 10. Websites, 11. Integrations, 12. Collaboration | Hosting, accounts, and approved Google and Dropbox apps. Request these early. |
+| 1 | 8. Documents and PDF (remaining part), 9. Spreadsheets | Nothing external. |
+| 2 | 5. Stock media | A provider agreement and a small server to keep its key private. |
+| 3 | 10. Websites, 11. Integrations, 12. Collaboration | Hosting, accounts, and approved Google and Dropbox apps. Request these early. |
 
-Add acceptance sections with each category, as `acceptance.mjs` does for phases 0 and 1.
+Add acceptance sections with each category, as `acceptance.mjs` does for the finished ones.

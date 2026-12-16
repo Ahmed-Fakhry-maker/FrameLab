@@ -23,7 +23,7 @@ Start content design, provider access requests, and technical trials in phase 0.
 
 ## Status
 
-Updated 13 December 2026. **Accepted** means every acceptance check in this roadmap passes in a local production build. A category counts towards coverage only after it is **released**, so coverage is still 0 of 16 until this build ships. It becomes 3 of 16 then.
+Updated 16 December 2026. **Accepted** means every acceptance check in this roadmap passes in a local production build. A category counts towards coverage only after it is **released**, so coverage is still 0 of 16 until version 1.0 ships. It becomes 6 of 16 then.
 
 | Item | Status | Evidence | Release |
 | --- | --- | --- | --- |
@@ -31,8 +31,10 @@ Updated 13 December 2026. **Accepted** means every acceptance check in this road
 | 1 · Template library | Accepted | `acceptance.mjs templates`, build check | Not released |
 | 2 · Brand kits | Accepted | `acceptance.mjs brand fonts` | Not released |
 | 3 · Automatic design resizing | Accepted | `acceptance.mjs resize demo` | Not released |
-| 4 · Advanced photo editing | In development | Cropping, adjustments, and filters: `acceptance.mjs photo`. Background removal and object removal are missing. | Not released |
-| 5 to 7, 9 to 12 | Planned | | |
+| 4 · Advanced photo editing | Accepted, with limits | Cropping, adjustments, filters, background removal, and object removal: `acceptance.mjs photo cutout`. Sheer materials keep the old background's color. See the [audit](ROADMAP-AUDIT.md#category-4-photo-editing). | Not released |
+| 6 · Animated presentations | Accepted, with limits | Slides, sorting, notes, transitions, entrances, sound, video, and handouts: `acceptance.mjs present`. Sound and video are uploaded files until category 5 exists. See the [audit](ROADMAP-AUDIT.md#category-6-presentations). | Not released |
+| 7 · Whiteboard brainstorming | Accepted, with limits | Notes, sections, connectors, drawing, and section exports: `acceptance.mjs whiteboard`. See the [audit](ROADMAP-AUDIT.md#category-7-whiteboards). | Not released |
+| 5, 9 to 12 | Planned | | |
 | 8 · Documents and PDFs | In development | Multipage PDFs with searchable text and links, A4 and Letter pages, ten CV templates, CV blocks, lists, and spacing that follows growing text on one page: `acceptance.mjs pdf pdftemplates cv`. Text that flows from page to page and PDF import are missing. | Not released |
 
 Phase 0 measurements used an emulated phone. Repeat them on a real one before release.

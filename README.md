@@ -17,7 +17,20 @@ The floating Vite development overlay is off by default so it cannot cover the e
 npm run build       # Type-check and build for production
 npm run lint        # Run Oxlint
 npm run preview     # Serve the production build
+npm run images      # Redraw the icons and sharing picture, after a build
 ```
+
+## Publish on Vercel
+
+FrameLab is a static site, so it needs no server, database, or secret keys. `vercel.json` holds the build settings and security headers.
+
+1. In Vercel, choose **Add New → Project** and import this repository. Keep the settings it finds.
+2. Choose **Deploy**. Every push to `main` then updates the live site, and other branches get their own preview address.
+3. To use your own domain, add it under **Settings → Domains**, then redeploy so shared links show the right address.
+
+The sharing address comes from Vercel's `VERCEL_PROJECT_PRODUCTION_URL`. Set `SITE_URL` to override it or to publish somewhere else.
+
+The security headers only allow files from the site itself. Adding analytics, stock photos, or any other outside service means adding it to `Content-Security-Policy` in `vercel.json`, and to `public/privacy.html`. The browser checks send the same headers and report anything they block.
 
 ## Editor features
 
@@ -26,6 +39,9 @@ npm run preview     # Serve the production build
 - Save brand kits with logos, five color roles, and heading and body fonts. Preview a kit on the selection, one artboard, or the whole project before applying it. Layers you styled by hand keep their look unless you include them.
 - Use **Resize and copy** to turn one design into several sizes at once. Text rewraps, pictures crop around their focal point, and anything that needs attention is listed for review.
 - Edit photos without changing the original: eight filters, sliders for exposure, contrast, saturation, warmth, and sharpness, and cropping with free or fixed shapes. Exports use the full-size picture.
+- Remove a photo's background and correct the outline with a brush, or paint over an object to erase it. Both run on your device, so photos are never uploaded.
+- Present artboards as slides, fullscreen, with transitions, entrance effects, timed slides, speaker notes, sound, and video. Move with the keyboard, a click, or a swipe. Sort slides by dragging, skip some, and print handouts.
+- Brainstorm on whiteboards with no edges: sticky notes, sections, freehand drawing, and connectors that follow what they join. Export the whole board or one section.
 - Replace a picture while keeping its frame. Set its focal point, and choose how a layer is anchored when resized.
 - Add eight shapes, text, botanical photos, and uploaded images. Drag shapes, text, photos, icons, or image files to an exact position on any artboard, including after panning and zooming.
 - Build a CV from ready-made blocks: name and contact, profile, experience, education, skills, languages, and certificates. Blocks copy the style of the page they join.
@@ -65,6 +81,11 @@ npm run preview     # Serve the production build
 | Delete                        | Delete or Backspace             |
 | Move / move by 10 px          | Arrow keys / Shift + arrow keys |
 | Zoom                          | Ctrl/⌘ + scroll                 |
+| Present from this slide       | Ctrl/⌘ Enter                    |
+| While presenting: next / back | → or Space / ←                  |
+| While presenting: pause / notes | P / N                         |
+| On a whiteboard: note / section | N / S                         |
+| On a whiteboard: connect / draw | C / D                         |
 | Deselect / close dialog       | Escape                          |
 | View shortcuts                | ?                               |
 
@@ -95,11 +116,15 @@ The smoke test launches an isolated headless Chromium profile and checks 16 resp
 - `src/text.ts`, `src/flow.ts`, `src/blocks.ts`: lists and word styling, spacing on document pages, and CV blocks.
 - `src/render.ts`: offscreen drawing for exports and previews.
 - `src/photo.ts`, `src/photoRender.ts`: photo edits, cropping, and drawing them at preview or full size.
+- `src/cutout.ts`, `src/erase.ts`: finding a photo's subject, and filling erased areas. `src/photoTools.ts` runs them in `src/photoWorker.ts` and stores the results.
+- `src/slides.ts`: what plays when. `src/slideView.ts` draws a separate copy of a slide, `src/slideShow.ts` runs the show, and `src/Presenter.tsx` is its screen.
+- `src/board.ts`: whiteboard rules, such as what is in a section and how a connector runs. `src/boardLayers.ts` applies them to the canvas, `src/BoardCanvas.tsx` shows the board, and `src/BoardBar.tsx` is its toolbar.
+- `src/media.ts`, `src/handout.ts`: adding sound and video files, and printed handouts.
 - `src/templates.ts`, `src/brand.ts`, `src/resize.ts`, `src/layout.ts`: templates, brand kits, and resizing.
 - `scripts/templates/`: source of the template library. Run `npm run templates` to redraw `public/templates`.
 - `src/App.tsx`: editor layout, interaction handlers, properties panels, and dialogs.
 - `src/editor.ts`: Fabric object defaults, starter design, shape factory, embedded images, and SVG export.
-- `src/ArtboardCanvas.tsx`: persistent editable artboard surfaces within the shared workspace.
+- `src/ArtboardCanvas.tsx`: persistent editable artboard surfaces within the shared workspace. `src/useLiveCanvas.ts` loads, saves, and restores both artboards and whiteboards.
 - `src/geometry.ts`: document-coordinate snapping, equal spacing, and drop placement.
 - `src/icons.ts`: searchable Lucide catalogue and editable vector icon construction.
 - `src/store.ts`: project state and browser persistence.

@@ -2,7 +2,8 @@
 // checks can exercise parsing and migration directly.
 import { linkAddress } from "./paper.ts";
 
-export type PageType = "artboard" | "slide";
+/** A board has no edges. Its width and height are only there for older versions. */
+export type PageType = "artboard" | "slide" | "board";
 export type PaletteRole = "primary" | "secondary" | "accent" | "background" | "text";
 export type FontRole = "heading" | "body";
 export const paletteRoles: PaletteRole[] = ["primary", "secondary", "accent", "background", "text"];
@@ -34,8 +35,55 @@ export type PhotoAdjust = {
   /** From 0 to 100. */
   sharpness?: number;
 };
+/** The part of a picture that stays visible. Both files cover the whole original. */
+export type PhotoCutout = {
+  /** How visible each pixel is, as `asset:<id>`. */
+  mask: string;
+  /** Colors drawn over soft edges, so the removed background does not tint them. */
+  edge?: string;
+};
+/** A repaired area, drawn over the original. Placed in pixels of the original. */
+export type PhotoPatch = { src: string; x: number; y: number; width: number; height: number };
+export const PATCH_LIMIT = 60;
 /** How every line of a text layer is marked. */
 export type ListKind = "bullet" | "number";
+export type Transition = "none" | "fade" | "push" | "wipe" | "zoom";
+export const transitions: Transition[] = ["none", "fade", "push", "wipe", "zoom"];
+export type EntranceEffect = "appear" | "fade" | "rise" | "slide" | "grow" | "wipe";
+export const entranceEffects: EntranceEffect[] = ["appear", "fade", "rise", "slide", "grow", "wipe"];
+/** How a layer appears while presenting. Its saved position is where it ends up. */
+export type Entrance = {
+  effect: EntranceEffect;
+  start: "click" | "with" | "after";
+  /** Seconds to wait first. */
+  delay?: number;
+  seconds?: number;
+  order?: number;
+};
+/** A video drawn in place of a picture layer while presenting. The picture is its first frame. */
+export type LayerVideo = { src: string; name: string; loop?: boolean; muted?: boolean };
+export type SlideAudio = {
+  src: string; name: string; loop?: boolean;
+  /** Continue on later slides until one has its own sound. */
+  keep?: boolean;
+};
+export type SlideSettings = {
+  transition?: Transition;
+  /** Length of the transition in seconds. */
+  seconds?: number;
+  /** Move on by itself after this many seconds. */
+  advance?: number;
+  skip?: boolean;
+  notes?: string;
+  audio?: SlideAudio;
+};
+/** Text with a colored area behind it: a sticky note, or a section that holds other layers. */
+export type Panel = { kind: "note" | "section"; /** The least height, for when the words need less. */ height: number };
+/** A line that follows two other layers, wherever they go. */
+export type ConnectorLink = { from: string; to: string; shape?: "straight"; ends?: "none" | "both" };
+/** Files with more layers than this on one artboard are refused. */
+export const LAYER_LIMIT = 2000;
+export const NOTES_LIMIT = 10_000;
 export type ReviewFlag = {
   objectId: string;
   kind: "overflow" | "clipped" | "small-text" | "overlap";
@@ -52,6 +100,8 @@ export type PageMeta = {
   credits?: string[];
   /** False when layers below should stay put as text above them grows. */
   flow?: false;
+  /** How this artboard behaves in a presentation. */
+  slide?: SlideSettings;
 };
 export type Page = {
   id: string;
@@ -97,6 +147,12 @@ export type Layer = Record<string, unknown> & {
   brand?: BrandLink;
   layout?: LayoutHints;
   adjust?: PhotoAdjust;
+  cutout?: PhotoCutout;
+  retouch?: PhotoPatch[];
+  entrance?: Entrance;
+  video?: LayerVideo;
+  panel?: Panel;
+  connector?: ConnectorLink;
   link?: string;
   list?: ListKind;
 };
@@ -169,6 +225,62 @@ export function parseAdjust(value: unknown): PhotoAdjust | undefined {
     warmth: amount("warmth"), sharpness: amount("sharpness", 0),
   });
 }
+const reference = (value: unknown) =>
+  typeof value === "string" && /^asset:[a-f0-9]{64}$/.test(value) ? value : undefined;
+export function parseCutout(value: unknown): PhotoCutout | undefined {
+  const mask = isObject(value) ? reference(value.mask) : undefined;
+  if (!mask) return undefined;
+  const edge = reference((value as PhotoCutout).edge);
+  return edge ? { mask, edge } : { mask };
+}
+export function parseRetouch(value: unknown): PhotoPatch[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const patches = value.slice(0, PATCH_LIMIT).flatMap((patch): PhotoPatch[] => {
+    if (!isObject(patch)) return [];
+    const src = reference(patch.src), width = positive(patch.width), height = positive(patch.height);
+    const { x, y } = patch;
+    return src && width && height && Number.isFinite(x) && Number.isFinite(y)
+      ? [{ src, x: x as number, y: y as number, width, height }] : [];
+  });
+  return patches.length ? patches : undefined;
+}
+const seconds = (value: unknown, least: number, most: number) =>
+  typeof value === "number" && Number.isFinite(value) ? Math.max(least, Math.min(most, value)) : undefined;
+const yes = (value: unknown) => value === true ? true : undefined;
+export function parseEntrance(value: unknown): Entrance | undefined {
+  if (!isObject(value)) return undefined;
+  const effect = oneOf(value.effect, entranceEffects);
+  return effect && defined({
+    effect, start: oneOf(value.start, ["click", "with", "after"] as const) ?? "click",
+    delay: seconds(value.delay, 0, 600), seconds: seconds(value.seconds, 0.1, 20),
+    order: typeof value.order === "number" && Number.isFinite(value.order) ? value.order : undefined,
+  }) as Entrance;
+}
+export function parseVideo(value: unknown): LayerVideo | undefined {
+  const src = isObject(value) ? reference(value.src) : undefined;
+  if (!src) return undefined;
+  const { name, loop, muted } = value as LayerVideo;
+  return defined({ src, name: text(name, 200) ?? "Video", loop: yes(loop), muted: yes(muted) });
+}
+export function parseSlide(value: unknown): SlideSettings | undefined {
+  if (!isObject(value)) return undefined;
+  const audio = isObject(value.audio) ? value.audio : {}, src = reference(audio.src);
+  return defined({
+    transition: oneOf(value.transition, transitions), seconds: seconds(value.seconds, 0.1, 5),
+    advance: seconds(value.advance, 0.5, 3600), skip: yes(value.skip), notes: text(value.notes, NOTES_LIMIT) || undefined,
+    audio: src ? defined({ src, name: text(audio.name, 200) ?? "Sound", loop: yes(audio.loop), keep: yes(audio.keep) }) : undefined,
+  });
+}
+export function parsePanel(value: unknown): Panel | undefined {
+  const kind = isObject(value) ? oneOf(value.kind, ["note", "section"] as const) : undefined;
+  const height = kind && positive((value as Panel).height);
+  return kind && height ? { kind, height } : undefined;
+}
+export function parseConnector(value: unknown): ConnectorLink | undefined {
+  if (!isObject(value)) return undefined;
+  const from = text(value.from, 100), to = text(value.to, 100);
+  return from && to ? defined({ from, to, shape: oneOf(value.shape, ["straight"] as const), ends: oneOf(value.ends, ["none", "both"] as const) }) : undefined;
+}
 /** Keep only addresses that are safe to open: web, email, and phone. */
 export const parseLink = (value: unknown) => {
   const link = text(value, 2000);
@@ -199,11 +311,12 @@ function parseMeta(value: unknown): PageMeta | undefined {
     review: review.length ? review : undefined,
     credits: credits.length ? credits : undefined,
     flow: value.flow === false ? false : undefined,
+    slide: parseSlide(value.slide),
   });
 }
 
 function checkLayers(layers: unknown, depth = 0): asserts layers is Layer[] {
-  if (!Array.isArray(layers) || layers.length > 2000 || depth > 12) fail("Invalid layers");
+  if (!Array.isArray(layers) || layers.length > LAYER_LIMIT || depth > 12) fail("Invalid layers");
   for (const layer of layers as unknown[]) {
     if (!isObject(layer) || typeof layer.type !== "string" || !supported.has(layer.type.toLowerCase()))
       fail("Unsupported layer");
@@ -225,7 +338,7 @@ export function normalizeCanvas(json: string, newId: () => string = () => crypto
       changed = true;
     }
     seen.add(layer.id);
-    for (const [key, parse] of [["brand", parseBrandLink], ["layout", parseLayout], ["adjust", parseAdjust], ["link", parseLink], ["list", parseList]] as const) {
+    for (const [key, parse] of [["brand", parseBrandLink], ["layout", parseLayout], ["adjust", parseAdjust], ["cutout", parseCutout], ["retouch", parseRetouch], ["entrance", parseEntrance], ["video", parseVideo], ["panel", parsePanel], ["connector", parseConnector], ["link", parseLink], ["list", parseList]] as const) {
       if (layer[key] === undefined) continue;
       const clean = parse(layer[key]);
       if (JSON.stringify(clean) === JSON.stringify(layer[key])) continue;
@@ -245,6 +358,9 @@ export function refreshIds(json: string, newId: () => string = () => crypto.rand
     const id = newId();
     if (layer.id) ids.set(layer.id, id);
     layer.id = id;
+  });
+  walkLayers(canvas.objects, ({ connector }) => {
+    if (connector) Object.assign(connector, { from: ids.get(connector.from) ?? connector.from, to: ids.get(connector.to) ?? connector.to });
   });
   return { json: JSON.stringify(canvas), ids };
 }
@@ -276,7 +392,7 @@ export function parseProject(value: unknown): Project {
     pages: pages.map((page) => {
       const meta = parseMeta(page.meta);
       return {
-        id: page.id, name: page.name, type: page.type === "slide" ? "slide" : "artboard",
+        id: page.id, name: page.name, type: oneOf(page.type, ["slide", "board"] as const) ?? "artboard",
         width: page.width, height: page.height,
         json: page.json === null ? null : normalizeCanvas(page.json).json,
         ...(meta ? { meta } : {}),
@@ -318,7 +434,8 @@ export async function migrateV1(
 const assetPattern = /"asset:([a-f0-9]{64})"/g;
 export const assetsIn = (json: string | null) =>
   json ? [...json.matchAll(assetPattern)].map((match) => match[1]) : [];
-export const projectAssets = (pages: Page[]) => new Set(pages.flatMap((page) => assetsIn(page.json)));
+export const projectAssets = (pages: Page[]) => new Set(pages.flatMap((page) =>
+  [...assetsIn(page.json), ...page.meta?.slide?.audio ? [page.meta.slide.audio.src.slice(ASSET.length)] : []]));
 
 const color = /^#[0-9a-f]{6}$/i;
 export function parseKit(value: unknown): BrandKit {
@@ -341,7 +458,7 @@ export function parseKit(value: unknown): BrandKit {
   };
 }
 
-const imageData = /^data:image\/[a-z0-9.+-]+(;[^,]*)?,/i;
+const mediaData = /^data:(image|audio|video)\/[a-z0-9.+-]+(;[^,]*)?,/i;
 /** Read a version 2 download. Version 1 files go through `migrateV1` instead. */
 export function parseBundle(value: unknown): Bundle {
   const project = parseProject(value);
@@ -350,7 +467,7 @@ export function parseBundle(value: unknown): Bundle {
   if (assets !== undefined) {
     if (!isObject(assets)) fail("Invalid project media");
     for (const [id, data] of Object.entries(assets as object)) {
-      if (!/^[a-f0-9]{64}$/.test(id) || typeof data !== "string" || !imageData.test(data))
+      if (!/^[a-f0-9]{64}$/.test(id) || typeof data !== "string" || !mediaData.test(data))
         fail("Invalid project media");
       files[id] = data as string;
     }

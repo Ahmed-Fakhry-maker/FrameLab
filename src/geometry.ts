@@ -5,7 +5,8 @@ export type Guide = { x1: number; y1: number; x2: number; y2: number; label?: st
 export function snapBounds(
   moving: Bounds,
   others: Bounds[],
-  board: { width: number; height: number },
+  /** The artboard's edges, which a whiteboard does not have. */
+  board: { width: number; height: number } | null,
   tolerance: number,
 ) {
   const guides: Guide[] = [];
@@ -28,7 +29,7 @@ export function snapBounds(
         chosen = lines;
       }
     };
-    const references = [{ left: 0, top: 0, ...board }, ...others];
+    const references = [...(board ? [{ left: 0, top: 0, ...board }] : []), ...others];
     for (const ref of references) {
       for (const anchor of [0, 0.5, 1]) {
         const at = start(ref) + size(ref) * anchor;

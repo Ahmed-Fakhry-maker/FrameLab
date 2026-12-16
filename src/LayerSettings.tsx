@@ -17,6 +17,8 @@ type Props = {
   onReplaceImage: (file: File) => void;
   onAdjust: PhotoProps["onAdjust"];
   onCrop: PhotoProps["onCrop"];
+  onTool: PhotoProps["onTool"];
+  onRestore: PhotoProps["onRestore"];
 };
 const focusPoints = [0, 0.5, 1].flatMap((y) => [0, 0.5, 1].map((x) => ({ x, y })));
 const focusName = ({ x, y }: { x: number; y: number }) =>
@@ -26,7 +28,7 @@ const tidy = <T extends object>(value: T) => {
   return entries.length ? (Object.fromEntries(entries) as T) : undefined;
 };
 
-export function LayerSettings({ objects, onChange, onReplaceImage, onAdjust, onCrop }: Props) {
+export function LayerSettings({ objects, onChange, onReplaceImage, onAdjust, onCrop, onTool, onRestore }: Props) {
   const picker = useRef<HTMLInputElement>(null);
   const [first] = objects;
   const brand = first.brand ?? {}, layout = first.layout ?? {};
@@ -42,7 +44,7 @@ export function LayerSettings({ objects, onChange, onReplaceImage, onAdjust, onC
   const focal = layout.focal;
   return (
     <>
-      {isImage && !brand.logo && <PhotoSettings image={first} onAdjust={onAdjust} onCrop={onCrop} />}
+      {isImage && !brand.logo && !objects[0].video && <PhotoSettings image={first} onAdjust={onAdjust} onCrop={onCrop} onTool={onTool} onRestore={onRestore} />}
       {isImage && (
         <section className="properties-section" aria-label="Picture">
           <div className="section-heading"><h2>Picture</h2><Image size={14} /></div>

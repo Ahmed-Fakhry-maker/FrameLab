@@ -6,6 +6,7 @@ import path from "node:path";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { launch, listDownloads, sleep, waitForDownload } from "./harness.mjs";
+import { cutouts, erasures } from "./photo-fixtures.mjs";
 import { readPdf } from "./pdf.mjs";
 import { compare, decodePng } from "./pixels.mjs";
 import { serve } from "./serve.mjs";
@@ -629,6 +630,239 @@ const sections = {
     await s.end();
   },
 
+  async cutout(url) {
+    const s = await session(url);
+    const PAPER = [246, 243, 233];
+    const picture = async () => layersOf(await s.active()).at(-1);
+    const png = async () => decodePng(await s.exportAs("PNG"));
+    const at = ({ data, width, channels }, x, y) => [...data.subarray((Math.round(y) * width + Math.round(x)) * channels, (Math.round(y) * width + Math.round(x)) * channels + 3)];
+    const apart = (a, b) => Math.max(...a.map((value, c) => Math.abs(value - b[c])));
+    const toast = (text) => s.until(`document.querySelector('.toast')?.textContent.includes(${JSON.stringify(text)})`, text);
+    const idle = (label) => s.until(`document.querySelector('.brush-stage')?.getAttribute('aria-busy') === 'false'`, label, 600);
+    const addPhoto = async (name, canvas, boards) => {
+      const file = path.join(s.downloads, `${name}.png`);
+      fs.writeFileSync(file, canvas.toBuffer("image/png"));
+      await s.click('[aria-label="Add artboard"]');
+      await s.waitPages(boards);
+      await s.ready();
+      await s.setFiles('input[accept="image/*"]', [file]);
+      await s.until(`(() => { const project = JSON.parse(localStorage.getItem('${V2}')); return !!project.pages.find(({ id }) => id === project.activeId).json?.includes('asset:'); })()`, "photo added");
+      await s.until(`!!document.querySelector('.photo-presets')`, "photo tools");
+      return picture();
+    };
+    /** Drag across the photo in the dialog. Points are fractions of its size. */
+    const drag = async (points) => {
+      const box = await s.evaluate(`(() => { const { left, top, width, height } = document.querySelector('.brush-stage').getBoundingClientRect(); return { left, top, width, height }; })()`);
+      const path = points.map(([x, y]) => ({ x: box.left + x * box.width, y: box.top + y * box.height }));
+      await s.S("Input.dispatchMouseEvent", { type: "mousePressed", ...path[0], button: "left", buttons: 1, clickCount: 1 });
+      for (const point of path) await s.S("Input.dispatchMouseEvent", { type: "mouseMoved", ...point, button: "left", buttons: 1 });
+      await s.S("Input.dispatchMouseEvent", { type: "mouseReleased", ...path.at(-1), button: "left", clickCount: 1 });
+      await sleep(150);
+    };
+    const everywhere = async (expected, label) => {
+      const { width, height } = await s.active();
+      await s.clickText("Preview");
+      await s.until(`document.querySelector('.preview-modal img')?.complete`, "preview");
+      const shown = await s.rasterize(await s.evaluate(`document.querySelector('.preview-modal img').src`), width, height);
+      await s.key("Escape");
+      sameLook(shown, expected, `${label} preview`, { mean: 1.5, clear: 0.01 });
+      sameLook(await s.rasterize(svgUrl((await s.exportAs("SVG")).toString()), width, height), expected, `${label} SVG`, { mean: 1.5, clear: 0.01 });
+      sameLook((await readPdf(await s.exportAs("PDF")))[0], expected, `${label} PDF`);
+    };
+
+    const hair = cutouts.find(({ name }) => name === "hair").make();
+    const original = await addPhoto("hair", hair.canvas, 2), scale = original.scaleX;
+    const spot = (image, x, y) => at(image, original.left + x * hair.pixels.width * scale, original.top + y * hair.pixels.height * scale);
+    const before = await png(), plain = await s.active();
+    await s.clickText("Remove background");
+    await idle("subject found");
+    await s.look("cutout");
+    await s.clickText("Apply cutout");
+    await toast("Background removed");
+    const layer = await picture();
+    assert.equal(layer.src, original.src, "the original file is kept");
+    assert.match(layer.cutout.mask, /^asset:/);
+    await sleep(400);
+    const cut = await png();
+    for (const [x, y] of [[0.04, 0.04], [0.95, 0.05], [0.05, 0.6], [0.95, 0.6]]) assert.ok(apart(spot(cut, x, y), PAPER) < 4, `background at ${x}, ${y}: ${spot(cut, x, y)}`);
+    for (const [x, y] of [[0.5, 0.45], [0.5, 0.9], [0.5, 0.2]]) assert.ok(apart(spot(cut, x, y), spot(before, x, y)) < 6, `subject at ${x}, ${y}`);
+    await everywhere(cut, "cutout");
+    pass("A background is removed, and the result matches in the editor, PNG, SVG, and PDF");
+
+    await s.undo();
+    assert.equal((await s.active()).json, plain.json, "undo is exact");
+    sameLook(await png(), before, "undone cutout");
+    await s.redo();
+    sameLook(await png(), cut, "redone cutout");
+    await s.reopen();
+    sameLook(await png(), cut, "reloaded cutout");
+    const file = await s.saveProject();
+    const clean = await session(url);
+    await clean.openProject(file);
+    sameLook(decodePng(await clean.exportAs("PNG")), cut, "cutout in a clean browser");
+    await clean.end();
+    pass("A cutout undoes exactly and survives a reload and a project file");
+
+    await s.selectLayer(original.id);
+    await s.clickText("Edit cutout");
+    await idle("saved cutout opens");
+    await s.clickText("Remove");
+    await s.evaluate(`[...document.querySelectorAll('.photo-tool input[type=checkbox]')][0].click()`);
+    await drag([[0.3, 0.95], [0.5, 0.95], [0.7, 0.95]]);
+    await s.clickText("Keep");
+    // Paint with the keyboard: move from the middle of the photo to its top, then dab.
+    await s.evaluate(`document.querySelector('.brush-stage').focus()`);
+    await drag([[0.5, 0.45]]);
+    await s.evaluate(`document.querySelector('.brush-stage').focus()`);
+    for (let i = 0; i < 4; i++) await s.key("ArrowUp", SHIFT);
+    await s.key(" ");
+    await s.look("cutout-brush");
+    await s.clickText("Apply cutout");
+    await toast("Background removed");
+    await sleep(400);
+    const painted = await png();
+    assert.ok(apart(spot(painted, 0.5, 0.95), PAPER) < 4, "painted with Remove");
+    assert.ok(apart(spot(painted, 0.5, 0.05), spot(before, 0.5, 0.05)) < 6, "painted with Keep from the keyboard");
+    assert.ok(apart(spot(painted, 0.5, 0.45), spot(before, 0.5, 0.45)) < 6, "the rest stays");
+    await s.undo();
+    sameLook(await png(), cut, "undone brush");
+    await s.selectLayer(original.id);
+    await s.clickText("Edit cutout");
+    await idle("cutout opens again");
+    await s.clickText("Remove");
+    await drag([[0.5, 0.45], [0.5, 0.5]]);
+    await s.until(`document.querySelector('.tool-status').textContent.includes('Finding') || ![...document.querySelectorAll('.photo-tool button')].find((button) => button.textContent.trim() === 'Undo stroke').disabled`, "edges follow");
+    await idle("edges found");
+    await s.key("z", CTRL);
+    assert.ok(await s.evaluate(`[...document.querySelectorAll('.photo-tool button')].find((button) => button.textContent.trim() === 'Undo stroke').disabled`), "a stroke undoes in the dialog");
+    await s.key("Escape");
+    sameLook(await png(), cut, "closing changes nothing");
+    await s.selectLayer(original.id);
+    await s.clickText("Edit cutout");
+    await idle("cutout opens a third time");
+    await s.clickText("Bring the background back");
+    await sleep(400);
+    assert.equal((await picture()).cutout, undefined);
+    sameLook(await png(), before, "restored background");
+    pass("The brush keeps and removes by mouse and keyboard, undoes strokes, and the background can come back");
+
+    const boards = { leaves: 3, studio: 4 };
+    for (const [name, count] of Object.entries(boards)) {
+      const fixture = erasures.find((item) => item.name === name).make(), { width, height } = fixture.pixels;
+      const photo = await addPhoto(name, fixture.canvas, count), untouched = await png();
+      await s.clickText("Erase an object");
+      await idle("eraser opens");
+      await s.fill('[aria-label="Brush size"]', 10);
+      const loop = Array.from({ length: 13 }, (_, i) => [0.45 + Math.cos(i * Math.PI / 6) * 22 / width, 0.5 + Math.sin(i * Math.PI / 6) * 22 / height]);
+      await drag([[0.45, 0.5], ...loop]);
+      await s.look(`erase-${name}`);
+      await s.click("[data-erase]");
+      await s.until(`document.querySelector('.tool-status').textContent.includes('Erased')`, "object erased", 900);
+      await s.look(`erased-${name}`);
+      await s.clickText("Apply");
+      await toast("Object erased");
+      await sleep(400);
+      const result = await png(), saved = await picture();
+      assert.equal(saved.src, photo.src);
+      assert.equal(saved.retouch.length, 1);
+      const x = photo.left + 0.45 * width * photo.scaleX, y = photo.top + 0.5 * height * photo.scaleY;
+      let blue = 0;
+      for (let dy = -30; dy <= 30; dy++) for (let dx = -30; dx <= 30; dx++) { const [r, g, b] = at(result, x + dx, y + dy); if (b > r + 80 && b > g + 60) blue++; }
+      assert.equal(blue, 0, `${name}: nothing of the object is left`);
+      if (name === "studio") assert.ok(apart(at(result, x, y), [...fixture.clean.data.subarray((225 * width + 270) * 4, (225 * width + 270) * 4 + 3)]) < 14, "the wall continues");
+      await everywhere(result, name);
+      await s.undo();
+      sameLook(await png(), untouched, `undone ${name}`);
+      await s.redo();
+      await s.reopen();
+      sameLook(await png(), result, `reloaded ${name}`);
+      await s.selectLayer(photo.id);
+    }
+    pass("Painted objects are erased over texture and plain walls, match in every export, undo, and survive a reload");
+
+    const edited = await picture();
+    await s.click('[aria-label="Mono filter"]');
+    await s.clickText("Remove background");
+    await s.until(`!!document.querySelector('.brush-stage')`, "dialog opens");
+    await idle("nothing stands out");
+    assert.match(await s.evaluate(`document.querySelector('.tool-status').textContent`), /No clear subject/, "an empty wall has no subject");
+    await s.evaluate(`[...document.querySelectorAll('.photo-tool input[type=checkbox]')][0].click()`);
+    await s.fill('[aria-label="Brush size"]', 30);
+    await drag([[0.5, 0.5]]);
+    await s.clickText("Apply cutout");
+    await toast("Background removed");
+    await sleep(400);
+    const all = await picture();
+    assert.ok(all.adjust && all.cutout && all.retouch.length === 1, "edits add up");
+    await everywhere(await png(), "combined");
+    await s.selectLayer(edited.id);
+    await s.clickText("Bring back erased objects");
+    await sleep(300);
+    assert.equal((await picture()).retouch, undefined);
+    await s.setFiles("[data-replace-image]", [path.resolve("public/templates/media/citrus.jpg")]);
+    await toast("Image replaced");
+    const swapped = await picture();
+    assert.ok(swapped.src !== edited.src && !swapped.cutout && !swapped.retouch, "a new picture starts without the old cutout");
+    pass("Filters, cutouts, and erased areas combine, and a replacement picture starts clean");
+
+    // A 12 megapixel photo, with the longest time the page could not respond.
+    const big = await s.evaluate(`(() => { const canvas = document.createElement('canvas'); canvas.width = 4000; canvas.height = 3000; const c = canvas.getContext('2d');
+      const sky = c.createLinearGradient(0, 0, 0, 3000); sky.addColorStop(0, '#9ec5dd'); sky.addColorStop(1, '#dfe9ec'); c.fillStyle = sky; c.fillRect(0, 0, 4000, 3000);
+      c.fillStyle = '#a03c28'; c.beginPath(); c.arc(2000, 1600, 800, 0, 7); c.fill(); c.fillStyle = '#222'; c.fillRect(400, 500, 260, 200); return canvas.toDataURL('image/jpeg', 0.92); })()`);
+    const bigFile = path.join(s.downloads, "big.jpg");
+    fs.writeFileSync(bigFile, Buffer.from(big.split(",")[1], "base64"));
+    await s.setFiles("[data-replace-image]", [bigFile]);
+    await s.until(`JSON.parse(localStorage.getItem('${V2}')).pages.some(({ json }) => json?.includes('"width":4000') || json?.includes('3000'))`, "large photo", 600);
+    await sleep(1500);
+    await s.evaluate(`window.freezes = []; new PerformanceObserver((list) => window.freezes.push(...list.getEntries().map(({ duration }) => duration))).observe({ type: 'longtask' }); true`);
+    let start = Date.now();
+    await s.clickText("Remove background");
+    await s.until(`!!document.querySelector('.brush-stage')`, "dialog opens");
+    await idle("large subject");
+    const found = Date.now() - start;
+    await s.clickText("Apply cutout");
+    await toast("Background removed");
+    await s.clickText("Erase an object");
+    await s.until(`!!document.querySelector('.brush-stage')`, "eraser opens");
+    await idle("large eraser");
+    await s.fill('[aria-label="Brush size"]', 12);
+    await drag([[0.11, 0.19], [0.13, 0.2], [0.15, 0.21]]);
+    start = Date.now();
+    await s.click("[data-erase]");
+    await s.until(`document.querySelector('.tool-status').textContent.includes('Erased')`, "large erase", 1200);
+    const erased = Date.now() - start;
+    await s.clickText("Apply");
+    await toast("Object erased");
+    await sleep(800);
+    const longest = await s.evaluate(`Math.max(0, ...window.freezes)`);
+    await everywhere(await png(), "large photo");
+    await s.selectLayer(edited.id);
+    console.log(`     12 megapixels: subject in ${found} ms, object erased in ${erased} ms, longest freeze ${Math.round(longest)} ms`);
+    assert.ok(longest < 1500, `freeze ${longest}`);
+    pass("A 12 megapixel photo can be cut out and repaired while the page keeps responding");
+
+    for (const [width, height, theme] of [[390, 844, "light"], [320, 568, "dark"]]) {
+      await s.viewport(width, height);
+      await s.evaluate(`document.documentElement.dataset.theme = '${theme}'`);
+      await sleep(300);
+      await s.click('[aria-label="Open properties"]');
+      await sleep(300);
+      for (const [button, name] of [["Edit cutout", "cutout"], ["Erase an object", "erase"]]) {
+        await s.clickText(button);
+        await s.until(`!!document.querySelector('.brush-stage')`, `${name} opens`);
+        await idle(name);
+        assert.ok(await s.evaluate(`[...document.querySelectorAll('.modal, .brush-stage, .photo-tool button, .photo-tool input')].every((el) => { const box = el.getBoundingClientRect(); return box.width > 0 && box.left >= 0 && box.right <= innerWidth; })`), `${name} fits at ${width}`);
+        const scrolls = await s.evaluate(`(() => { const modal = document.querySelector('.modal'); modal.scrollTop = 9999; const button = modal.querySelector('.modal-primary').getBoundingClientRect(); modal.scrollTop = 0; return button.bottom <= innerHeight && button.top >= 0; })()`);
+        assert.ok(scrolls, `${name} can be applied at ${width}`);
+        await s.look(`${name}-${width}`);
+        await s.key("Escape");
+      }
+      await s.key("Escape");
+    }
+    pass("Cutout and erase tools fit phones in both themes");
+    await s.end();
+  },
+
   async templates(url) {
     const s = await session(url);
     const { templates } = read("public/templates/catalog.json");
@@ -1151,6 +1385,599 @@ const sections = {
     await s.undo();
     assert.deepEqual((await s.saved()).pages, project.pages);
     pass("Artboards can be duplicated and deleted, one undo step each");
+    await s.end();
+  },
+
+  async present(url) {
+    const s = await session(url), files = fs.mkdtempSync(path.join(downloadsRoot, "media-"));
+    /** Four seconds of a quiet tone, and a one-second recording of a moving red square. */
+    const tone = path.join(files, "tone.wav"), film = path.join(files, "film.webm");
+    const rate = 8000, samples = Buffer.alloc(rate * 4 * 2), head = Buffer.alloc(44);
+    for (let i = 0; i < rate * 4; i++) samples.writeInt16LE(Math.round(Math.sin(i / 6) * 4000), i * 2);
+    head.write("RIFF", 0); head.writeUInt32LE(36 + samples.length, 4); head.write("WAVEfmt ", 8);
+    head.writeUInt32LE(16, 16); head.writeUInt16LE(1, 20); head.writeUInt16LE(1, 22); head.writeUInt32LE(rate, 24);
+    head.writeUInt32LE(rate * 2, 28); head.writeUInt16LE(2, 32); head.writeUInt16LE(16, 34); head.write("data", 36); head.writeUInt32LE(samples.length, 40);
+    fs.writeFileSync(tone, Buffer.concat([head, samples]));
+    fs.writeFileSync(film, Buffer.from(await s.evaluate(`(async () => {
+      const canvas = Object.assign(document.createElement('canvas'), { width: 320, height: 180 }), context = canvas.getContext('2d');
+      const recorder = new MediaRecorder(canvas.captureStream(30), { mimeType: 'video/webm' }), parts = [];
+      recorder.ondataavailable = ({ data }) => parts.push(data);
+      let frame = 0;
+      const timer = setInterval(() => { context.fillStyle = '#d02020'; context.fillRect(0, 0, 320, 180); context.fillStyle = '#ffffff'; context.fillRect(frame++ * 4 % 300, 80, 20, 20); }, 33);
+      recorder.start(); await new Promise((resolve) => setTimeout(resolve, 1500)); recorder.stop();
+      await new Promise((resolve) => { recorder.onstop = resolve; }); clearInterval(timer);
+      const bytes = new Uint8Array(await new Blob(parts).arrayBuffer());
+      return btoa(Array.from(bytes, (byte) => String.fromCharCode(byte)).join(''));
+    })()`), "base64"));
+
+    const names = ["title", "agenda", "section", "big-number", "comparison", "photo-text", "quote", "three-points", "timeline", "thanks"];
+    for (const name of names) await s.addTemplate(`slide-${name}`);
+    const tab = (name) => s.clickText(name, "document.querySelector('.properties-tabs')");
+    const slide = async () => (await s.active()).meta?.slide;
+    await tab("Slide");
+    // The starter artboard stays in the project but is not part of the deck.
+    const [starter, ...deck] = (await s.saved()).pages;
+    const check = (text) => s.evaluate(`[...document.querySelectorAll('.slide-panel .check-field')].find((item) => item.textContent.startsWith(${JSON.stringify(text)})).querySelector('input').click()`);
+    await s.selectPage(starter.id);
+    await check("Skip when presenting");
+    assert.deepEqual(await slide(), { skip: true });
+
+    await s.selectPage(deck[0].id);
+    await s.fill('textarea[aria-label="Speaker notes"]', "Welcome everyone.\nThen introduce the team.");
+    await s.setFiles("[data-add-sound]", [tone]);
+    await s.until(`JSON.parse(localStorage.getItem('${V2}')).pages[1].meta?.slide?.audio?.name === 'tone.wav'`, "sound added");
+    await check("Repeat");
+    await check("Keep playing on the next slides");
+    assert.equal((await slide()).audio.keep, true);
+    const words = layersOf(await s.active()).filter(({ type }) => type === "Textbox").slice(0, 2);
+    for (const [index, { id }] of words.entries()) {
+      await s.selectLayer(id);
+      await s.fill('[aria-label="Entrance effect"]', index ? "wipe" : "rise");
+      if (index) await s.fill('[aria-label="Entrance start"]', "after");
+      await s.fill('[aria-label="Length (seconds)"]', 1.5);
+    }
+    const entrances = async () => layersOf(await s.active()).filter(({ entrance }) => entrance).map(({ id, entrance }) => [id, entrance]);
+    assert.deepEqual(await entrances(), [[words[0].id, { effect: "rise", start: "click", seconds: 1.5 }], [words[1].id, { effect: "wipe", start: "after", seconds: 1.5 }]]);
+    await s.look("slide-panel");
+    await s.click('.entrance-list li:nth-child(2) [aria-label$="earlier"]');
+    assert.deepEqual((await entrances()).map(([, { order }]) => order), [1, 0]);
+    await s.undo();
+    assert.deepEqual((await entrances()).map(([, { order }]) => order), [undefined, undefined], "reordering is one undo step");
+
+    await s.selectPage(deck[1].id);
+    await s.fill('[aria-label="Transition"]', "push");
+    await s.fill('[aria-label="Transition length (seconds)"]', 0.8);
+    await check("Move on by itself");
+    await s.fill('[aria-label="Show for (seconds)"]', 2);
+    assert.deepEqual(await slide(), { transition: "push", seconds: 0.8, advance: 2 });
+    await s.selectPage(deck[2].id);
+    await s.fill('[aria-label="Transition"]', "fade");
+    await s.setFiles("[data-add-video]", [film]);
+    await s.until(`JSON.parse(localStorage.getItem('${V2}')).pages[3].json.includes('film.webm')`, "video added");
+    for (const [index, kind] of [[3, "wipe"], [4, "zoom"]]) { await s.selectPage(deck[index].id); await s.fill('[aria-label="Transition"]', kind); }
+    pass("Notes, transitions, timing, entrances, sound, and video are set from the Slide tab");
+
+    await s.click('[aria-label="Sort slides"]');
+    await s.until(`document.querySelectorAll('.slide-grid li').length === 11 && document.querySelectorAll('.slide-grid img').length === 11`, "sorter");
+    await s.look("slide-sorter");
+    const order = async () => (await s.saved()).pages.map(({ id }) => id), first = await order();
+    await s.click('.slide-grid li:nth-child(11) [aria-label$="earlier"]');
+    assert.deepEqual((await order()).slice(-2), [first[10], first[9]]);
+    await s.evaluate(`(() => { const [from, to] = [11, 3].map((at) => document.querySelector('.slide-grid li:nth-child(' + at + ')')), dataTransfer = new DataTransfer();
+      window.dropOn = () => { for (const type of ['dragover', 'drop']) to.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer })); };
+      from.dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer })); })()`);
+    await sleep(80);
+    await s.evaluate(`window.dropOn()`);
+    await sleep(150);
+    assert.equal((await order())[2], first[9], "dragging puts a slide in the chosen place");
+    await s.key("Escape");
+    await s.undo();
+    await s.undo();
+    assert.deepEqual(await order(), first);
+    pass("Slides are sorted by dragging or buttons, one undo step each");
+
+    const before = await s.saved(), undoable = await s.evaluate(`document.querySelector('[aria-label="Undo (Ctrl Z)"]').disabled`);
+    const pictures = {};
+    for (const index of [0, 5]) { await s.selectPage(deck[index].id); const file = await s.exportAs("PNG"); fs.writeFileSync(path.join(shots, `present-export-${index}.png`), file); pictures[index] = decodePng(file); }
+    // Count what is heard, since the sound has no element on the page.
+    await s.evaluate(`(() => { window.heard = new Set(); const play = HTMLMediaElement.prototype.play;
+      HTMLMediaElement.prototype.play = function () { window.heard.add(this); return play.call(this); }; })()`);
+    const show = `document.querySelector('.presenter')`;
+    const at = (index) => s.until(`${show}?.dataset.slide === '${index}' && ${show}.dataset.ready === 'true' && document.querySelectorAll('.show-frame').length === 1`, `slide ${index + 1}`);
+    const press = async (selector) => {
+      const point = await s.evaluate(`(() => { const box = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: box.x + box.width / 2, y: box.y + box.height / 2 }; })()`);
+      for (const type of ["mousePressed", "mouseReleased"]) await s.S("Input.dispatchMouseEvent", { type, ...point, button: "left", clickCount: 1 });
+      await sleep(150);
+    };
+    const bar = (label) => press(`.presenter-bar [aria-label="${label}"]`);
+    const sound = `[...window.heard].find((item) => item instanceof HTMLAudioElement)`;
+    const motion = () => s.evaluate(`${show}.getAnimations({ subtree: true }).filter(({ effect, playState }) => effect.target.closest('.show-slide, .show-frame') && playState !== 'finished').map(({ currentTime, playState }) => [playState, currentTime])`);
+    const shown = (index) => s.evaluate(`[...document.querySelectorAll('.show-layer')].filter((layer) => getComputedStyle(layer).visibility === 'hidden').length`).then((hidden) => assert.equal(hidden, index));
+
+    await s.S("Emulation.setDeviceMetricsOverride", { width: 1920, height: 1080, screenWidth: 1920, screenHeight: 1080, deviceScaleFactor: 1, mobile: false });
+    await s.selectPage(deck[0].id);
+    await press('[aria-label="Present from the first slide"]');
+    await at(0);
+    assert.equal(await s.evaluate(`document.fullscreenElement === ${show}`), true, "it opens fullscreen");
+    await s.until(`${sound}?.currentTime > 0.2`, "sound plays");
+    await shown(2);
+    await s.key("ArrowRight");
+    await sleep(300);
+    const [[running]] = await motion();
+    assert.equal(running, "running");
+    await s.key("p");
+    const held = await motion(), heldSound = await s.evaluate(`${sound}.currentTime`);
+    await sleep(600);
+    assert.deepEqual(await motion(), held, "pausing holds the entrance where it is");
+    assert.ok(held.every(([state]) => state === "paused"));
+    assert.equal(await s.evaluate(`${sound}.currentTime`), heldSound, "pausing holds the sound");
+    await s.look("present-paused");
+    await s.key("p");
+    await s.until(`document.querySelectorAll('.show-layer').length && !${show}.getAnimations({ subtree: true }).some(({ effect }) => effect.target.closest('.show-slide'))`, "entrances finish");
+    await shown(0);
+    await s.S("Input.dispatchMouseEvent", { type: "mouseMoved", x: 5, y: 5 });
+    await s.until(`getComputedStyle(document.querySelector('.presenter-bar')).opacity === '0'`, "controls fade away");
+    const screenshot = async () => decodePng(Buffer.from((await s.S("Page.captureScreenshot", { format: "png" })).data, "base64"));
+    await s.look("present-finished");
+    sameLook(await screenshot(), pictures[0], "a slide after its entrances and its export", { mean: 1, clear: 0.005 });
+    pass("Entrances play in order, pause exactly, and end on the saved design");
+
+    await s.key("ArrowRight");
+    const pushed = await s.evaluate(`new Promise((resolve) => { const look = () => { const frames = document.querySelectorAll('.show-frame');
+      if (frames.length === 2) resolve([...frames].map((frame) => getComputedStyle(frame).transform)); else requestAnimationFrame(look); }; look(); })`);
+    assert.equal(pushed.length, 2, "both slides are on screen during a push");
+    await at(1);
+    await bar("Pause");
+    await sleep(2600);
+    assert.equal(await s.evaluate(`${show}.dataset.slide`), "1", "a paused timed slide does not move on");
+    await bar("Resume");
+    await at(2);
+    await s.until(`document.querySelector('.show-video video')?.currentTime > 0.2`, "video plays");
+    assert.ok(await s.evaluate(`!${sound}.paused`), "sound carries on across slides");
+    await s.look("present-video");
+    await s.key("ArrowLeft");
+    await at(1);
+    await s.key("ArrowLeft");
+    await at(0);
+    await shown(0);
+    await s.key("ArrowLeft");
+    await at(0);
+    await shown(2);
+    for (let index = 0; index < 2; index++) await s.key("ArrowRight");
+    await at(1);
+    await at(2);
+    for (let index = 3; index < 10; index++) { await s.key(" "); await at(index); }
+    await s.key("ArrowRight");
+    await s.until(`${show}.textContent.includes('End of the presentation')`, "the end");
+    assert.ok(await s.evaluate(`${sound}.paused`), "sound stops at the end");
+    await s.key("ArrowLeft");
+    await at(9);
+    // Editing keys must not reach the design behind the slides.
+    for (const key of ["Delete", "t", "v"]) await s.key(key);
+    await s.key("z", CTRL);
+    await s.key("n");
+    assert.equal(await s.evaluate(`document.querySelector('.presenter-notes').textContent`), "No notes for this slide.");
+    await s.key("Home");
+    await at(0);
+    assert.match(await s.evaluate(`document.querySelector('.presenter-notes').textContent`), /^Welcome everyone/);
+    await s.look("present-notes");
+    await s.evaluate(`(() => { const open = window.open; window.open = (...args) => (window.notesWindow = open.apply(window, args)); })()`);
+    await s.S("Input.dispatchMouseEvent", { type: "mouseMoved", x: 900, y: 500 });
+    await press(".presenter-wide");
+    const aside = `window.notesWindow?.document.body.textContent`;
+    await s.until(`${aside}?.includes('Welcome everyone') && ${aside}.includes('Next: ')`, "notes window");
+    assert.equal(await s.evaluate(`!!document.querySelector('.presenter-notes')`), false);
+    await s.evaluate(`[...window.notesWindow.document.querySelectorAll('button')].find((item) => item.textContent === 'Next').click()`);
+    await s.until(`!document.querySelector('.show-layer[style*="hidden"]')`, "the notes window moves the show on");
+    await s.evaluate(`window.notesWindow.dispatchEvent(new window.notesWindow.KeyboardEvent('keydown', { key: 'ArrowRight', cancelable: true }))`);
+    await at(1);
+    await s.until(`${aside}.includes('Slide 2 / 10')`, "notes follow the slides");
+    await s.key("Home");
+    await at(0);
+    await s.key("Escape");
+    if (await s.evaluate(`!!${show}`)) await s.key("Escape");
+    await s.until(`!${show} && !document.fullscreenElement`, "the show closes");
+    await s.until(`window.notesWindow.closed`, "the notes window closes too");
+    const after = await s.saved();
+    assert.deepEqual(after.pages, before.pages, "presenting does not change the design");
+    assert.equal(await s.evaluate(`document.querySelector('[aria-label="Undo (Ctrl Z)"]').disabled`), undoable);
+    assert.equal(await s.evaluate(`document.activeElement.getAttribute('aria-label')`), "Present from the first slide", "focus returns");
+    assert.ok(await s.evaluate(`[...window.heard].every((item) => item.paused)`), "nothing keeps playing");
+    pass("A ten-slide deck plays with transitions, timing, sound, and video, goes back, and exits without changing the design");
+
+    await s.S("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+    await press('[aria-label="Present from the first slide"]');
+    await at(0);
+    await s.key("ArrowRight");
+    const moves = await s.evaluate(`${show}.getAnimations({ subtree: true }).flatMap(({ effect }) => effect.getKeyframes()).filter(({ transform, clipPath }) => transform || clipPath).length`);
+    assert.equal(moves, 0);
+    await s.until(`![...document.querySelectorAll('.show-layer')].some((layer) => getComputedStyle(layer).visibility === 'hidden')`, "layers appear");
+    await sleep(1800);
+    await s.key("ArrowRight");
+    await at(1);
+    await s.key("Escape");
+    await s.S("Emulation.setEmulatedMedia", { features: [] });
+    pass("Reduced motion shows every slide and layer without movement");
+
+    const handout = async (layout) => {
+      await s.clickText("Export");
+      await s.fill(".modal-field:nth-of-type(1) select", "PDF");
+      await s.fill('.modal [aria-label="Pages"]', "all");
+      await s.fill('.modal [aria-label="Layout"]', layout);
+      const pdf = await readPdf(fs.readFileSync(await s.download(".pdf", () => s.clickText("Download PDF"))));
+      await s.until(`!document.querySelector('.modal')`, "export dialog closes");
+      return pdf;
+    };
+    const notes = await handout("notes"), three = await handout("three"), six = await handout("six");
+    assert.deepEqual([notes, three, six].map(({ length }) => length), [10, 4, 2], "skipped slides are left out");
+    assert.match(notes[0].text, /Welcome everyone[\s\S]*Then introduce the team/);
+    const title = words[0].text.split(/\s+/)[0];
+    for (const pdf of [notes, three, six]) assert.ok(pdf[0].text.includes(title), "slide words stay searchable");
+    fs.writeFileSync(path.join(shots, "handout-notes.png"), notes[0].png());
+    fs.writeFileSync(path.join(shots, "handout-three.png"), three[0].png());
+    fs.writeFileSync(path.join(shots, "handout-six.png"), six[0].png());
+    pass("Handouts print with notes, writing lines, or six to a page, and keep searchable text");
+
+    const file = await s.saveProject(), other = await session(url);
+    await other.openProject(file);
+    assert.deepEqual((await other.saved()).pages, before.pages);
+    const used = [...new Set(JSON.stringify(before.pages).match(/asset:[a-f0-9]{64}/g))].map((item) => item.slice(6)).sort();
+    assert.deepEqual((await other.evaluate(storedAssets)).filter((id) => used.includes(id)).sort(), used, "sound and video arrive with the file");
+    await other.reopen();
+
+    await other.viewport(390, 844, true);
+    await other.S("Emulation.setTouchEmulationEnabled", { enabled: true });
+    await other.menu("Present");
+    await other.until(`${show}?.dataset.slide === '0' && ${show}.dataset.ready === 'true'`, "plays on a phone");
+    const swipe = async (from, to) => {
+      await other.S("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: from, y: 300 }] });
+      for (let step = 1; step <= 5; step++) await other.S("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: from + (to - from) * step / 5, y: 302 }] });
+      await other.S("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      await sleep(250);
+    };
+    await swipe(320, 80);
+    await swipe(320, 80);
+    await other.until(`${show}.dataset.slide === '1'`, "swiping goes on");
+    await other.until(`${show}.dataset.slide === '2'`, "the timed slide moves on");
+    await swipe(80, 320);
+    await other.until(`${show}.dataset.slide === '1'`, "swiping goes back");
+    assert.ok(await other.evaluate(`(() => { const box = document.querySelector('.presenter-bar').getBoundingClientRect(); return box.left >= 0 && box.right <= innerWidth && box.bottom <= innerHeight; })()`), "controls fit");
+    await other.look("present-phone");
+    await other.evaluate(`document.querySelector('[aria-label="End presentation"]').click()`);
+    await other.menu("Sort slides");
+    await sleep(200);
+    await other.look("slide-sorter-phone");
+    assert.ok(await other.evaluate(`document.documentElement.scrollWidth <= innerWidth`));
+    assert.deepEqual((await other.saved()).pages, before.pages);
+    await other.end();
+    pass("A deck travels in a project file with its sound and video, and swipes on a phone");
+    await s.end();
+  },
+
+  async release(url) {
+    const get = async (file) => { const response = await fetch(new URL(file, url)); return { status: response.status, headers: response.headers, body: Buffer.from(await response.arrayBuffer()) }; };
+    const home = await get("/"), html = home.body.toString();
+    assert.match(home.headers.get("content-security-policy"), /script-src 'self';/);
+    assert.equal(home.headers.get("x-content-type-options"), "nosniff");
+    for (const [, file] of html.matchAll(/(?:href|src)="(\/[^"]+)"/g)) assert.equal((await get(file)).status, 200, `${file} exists`);
+    const { icons } = JSON.parse((await get("/site.webmanifest")).body);
+    for (const { src, sizes } of icons) { const { width, height } = decodePng((await get(src)).body); assert.equal(`${width}x${height}`, sizes); }
+    const share = decodePng((await get("/share.png")).body);
+    assert.deepEqual([share.width, share.height], [1200, 630]);
+    const missing = await get("/no-such-page");
+    assert.equal(missing.status, 404);
+    assert.match(missing.body.toString(), /This page does not exist/);
+    const { dependencies } = read("package.json"), licenses = (await get("/licenses.txt")).body.toString();
+    for (const name of Object.keys(dependencies).filter((item) => /fontsource|^(react|fabric|pdf-lib|zustand|idb|lucide-react)$/.test(item))) assert.ok(licenses.includes(`\n${name} `), `${name} is credited`);
+    pass("The site sends its security rules, and its icons, sharing picture, licenses, and missing-page message exist");
+
+    const s = await session(url);
+    await s.visit();
+    const { version } = read("package.json");
+    assert.ok(!await s.evaluate(`/\\bJD\\b|Personal project/.test(document.body.innerText)`), "no placeholder profile");
+    await s.click('[aria-label="About FrameLab"]');
+    assert.match(await s.evaluate(`document.querySelector('.modal').innerText`), new RegExp(`Version ${version.replaceAll(".", "\\.")}[\\s\\S]*only in this browser`));
+    await s.look("about");
+    const local = await s.evaluate(`[...document.querySelectorAll('.about-links a')].map((link) => link.getAttribute('href')).filter((href) => href.startsWith('/'))`);
+    assert.equal(local.length, 2);
+    const copy = read(await s.download(".framelab", () => s.clickText("Download project")));
+    assert.equal(copy.version, 2);
+    await s.clickText("Keyboard shortcuts", "document.querySelector('.modal')");
+    assert.equal(await s.evaluate(`document.querySelector('.modal').getAttribute('aria-label')`), "Keyboard shortcuts");
+    await s.key("Escape");
+    await s.viewport(390, 844, true);
+    await s.menu("About FrameLab");
+    assert.ok(await s.evaluate(`document.querySelector('.modal').scrollWidth <= document.querySelector('.modal').clientWidth`), "fits a phone");
+    await s.look("about-phone");
+    for (const scheme of ["light", "dark"]) for (const file of [...local, "/no-such-page"]) {
+      await s.S("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: scheme }] });
+      await s.goto(new URL(file, url).href);
+      assert.ok(await s.evaluate(`document.documentElement.scrollWidth <= innerWidth && !!document.querySelector('h1')`), `${file} fits a phone`);
+      await s.look(`page${file.replace(/\W+/g, "-")}-${scheme}`);
+    }
+    await s.viewport(1440, 900);
+    await s.goto(new URL("/privacy.html", url).href);
+    await s.look("page-privacy-wide");
+    pass("About, privacy, and credits open on a computer and a phone, in both themes");
+    await s.end();
+  },
+
+  async whiteboard(url) {
+    const s = await session(url);
+    const board = async () => (await s.saved()).pages.find(({ type }) => type === "board");
+    const all = async () => layersOf(await board());
+    const kinds = async (kind) => (await all()).filter((layer) => kind === "connector" ? layer.connector : layer.panel?.kind === kind);
+    const by = async (text) => { const found = []; const look = (list) => list.forEach((layer) => { if (layer.text === text) found.push(layer); if (layer.objects) look(layer.objects); }); look(await all()); return found[0]; };
+    const box = () => s.evaluate(`(() => { const { left, top, width, height } = document.querySelector('.board .upper-canvas').getBoundingClientRect(); return { left, top, width, height }; })()`);
+    const mouse = (type, x, y, more = {}) => s.S("Input.dispatchMouseEvent", { type, x, y, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1, ...more });
+    const drag = async (from, to, more) => {
+      await s.S("Input.dispatchMouseEvent", { type: "mouseMoved", ...from });
+      await mouse("mousePressed", from.x, from.y, more);
+      for (let i = 1; i <= 8; i++) await mouse("mouseMoved", from.x + (to.x - from.x) * i / 8, from.y + (to.y - from.y) * i / 8, more);
+      await mouse("mouseReleased", to.x, to.y, more);
+      await sleep(250);
+    };
+    const tap = async (at, more) => { await s.S("Input.dispatchMouseEvent", { type: "mouseMoved", ...at }); await mouse("mousePressed", at.x, at.y, more); await mouse("mouseReleased", at.x, at.y, more); await sleep(200); };
+    /** Work out where a board point is on screen by finding a layer in its picture of the board. */
+    const view = async () => { const { left, top, width, height } = await box(); const zoom = Number((await s.evaluate(`document.querySelector('.zoom-value').textContent`)).replace("%", "")) / 100; return { left, top, width, height, zoom }; };
+
+    await s.click('[aria-label="Add whiteboard"]');
+    await s.until(`!!document.querySelector('.board .upper-canvas') && !document.querySelector('.canvas-loading')`, "board opens");
+    // A new board shows its origin in the middle at 100%.
+    const at = async (x, y) => { const { left, top, width, height } = await box(); return { x: left + width / 2 + x, y: top + height / 2 + y }; };
+    const note = async (text) => {
+      await s.evaluate(`document.activeElement?.blur()`);
+      await s.key("n");
+      await s.until(`document.activeElement?.tagName === 'TEXTAREA'`, "note is ready for typing");
+      await s.S("Input.insertText", { text });
+      await s.key("Escape");
+      await sleep(150);
+    };
+    await note("Alpha");
+    await note("Beta");
+    await note("Gamma");
+    assert.deepEqual((await kinds("note")).map(({ text }) => text), ["Alpha", "Beta", "Gamma"]);
+    const [alpha, beta, gamma] = await kinds("note");
+    assert.ok(beta.left >= alpha.left + alpha.width && gamma.left >= beta.left + beta.width, "notes are placed beside each other");
+    const centerOf = async (text) => { const layer = await by(text); return at(layer.left + layer.width / 2, layer.top + layer.height / 2); };
+    await s.key("Escape");
+    await s.click('.board-bar [aria-label="Connect"]');
+    await tap(await centerOf("Alpha"));
+    await s.look("board-connecting");
+    await tap(await centerOf("Beta"));
+    let [line] = await kinds("connector");
+    assert.deepEqual(line.connector, { from: alpha.id, to: beta.id });
+    const from = await centerOf("Beta");
+    await drag(from, { x: from.x + 60, y: from.y + 210 });
+    const moved = await by("Beta"), [rerouted] = await kinds("connector");
+    assert.ok(moved.top > beta.top + 150, "the note moved");
+    assert.notDeepEqual(rerouted.path, line.path, "its connector followed");
+    const ending = rerouted.path.find(([command]) => command === "C").slice(-2), target = { left: moved.left, right: moved.left + moved.width, top: moved.top, bottom: moved.top + moved.height };
+    assert.ok(ending[0] >= target.left - 8 && ending[0] <= target.right + 8 && ending[1] >= target.top - 8 && ending[1] <= target.bottom + 8, "the arrow ends at the note");
+    await s.undo();
+    assert.deepEqual((await kinds("connector"))[0].path, line.path, "one undo puts both back");
+    await s.redo();
+    await s.reopen();
+    assert.deepEqual((await kinds("connector"))[0].path, rerouted.path);
+    pass("Notes are added by keyboard, connected by clicking, and connectors follow in one undo step");
+
+    // Reopening fits the board, so points need its zoom and middle.
+    const onScreen = async (x, y) => {
+      const { left, top, width, height, zoom } = await view(), layers = (await all()).filter((layer) => layer.visible !== false);
+      const l = Math.min(...layers.map((layer) => layer.left)), r = Math.max(...layers.map((layer) => layer.left + layer.width * layer.scaleX));
+      const t = Math.min(...layers.map((layer) => layer.top)), b = Math.max(...layers.map((layer) => layer.top + layer.height * layer.scaleY));
+      return { x: left + width / 2 + (x - (l + r) / 2) * zoom, y: top + height / 2 + 32 + (y - (t + b) / 2) * zoom };
+    };
+    const spot = async (text) => { const layer = await by(text); return onScreen(layer.left + layer.width / 2, layer.top + layer.height / 2); };
+    await s.click('[aria-label="Show the whole whiteboard"]');
+    await tap(await spot("Alpha"));
+    await tap(await spot("Gamma"), { modifiers: SHIFT });
+    await s.click('[aria-label="Group or ungroup"]').catch(async () => { await s.clickText("Arrange", "document.querySelector('.properties-tabs')"); await s.clickText("Group / ungroup"); await s.clickText("Design", "document.querySelector('.properties-tabs')"); });
+    const grouped = (await all()).find(({ type }) => type === "Group");
+    assert.deepEqual(grouped?.objects.map(({ text, panel }) => [text, panel.kind]), [["Alpha", "note"], ["Gamma", "note"]]);
+    const beforeMove = (await kinds("connector"))[0];
+    assert.deepEqual(beforeMove.connector, { from: alpha.id, to: beta.id }, "grouping keeps the connector");
+    for (let i = 0; i < 3; i++) await s.key("ArrowUp", SHIFT);
+    assert.notDeepEqual((await kinds("connector"))[0].path, beforeMove.path, "connectors follow a note inside a group");
+    const kept = await all();
+    await s.reopen();
+    await s.until(`!!document.querySelector('.board .upper-canvas')`, "board reopens");
+    assert.deepEqual(await all(), kept, "grouped notes survive a reload");
+    const file = await s.saveProject(), other = await session(url);
+    await other.openProject(file);
+    assert.deepEqual(layersOf((await other.saved()).pages.find(({ type }) => type === "board")), kept, "and a project file");
+    await other.end();
+    await tap(await spot("Beta"));
+    await s.key("Delete");
+    assert.equal((await kinds("connector")).length, 0, "a connector goes with its note");
+    await s.undo();
+    assert.equal((await kinds("connector")).length, 1);
+    pass("Grouped notes keep their connectors, and survive a reload and a project file");
+
+    await s.key("Escape");
+    await s.key("a", CTRL);
+    await s.key("d", CTRL);
+    await sleep(300);
+    const copies = await kinds("connector"), ids = (list) => list.flatMap((layer) => [layer.id, ...ids(layer.objects ?? [])]);
+    assert.equal(copies.length, 2, "copying connected notes copies their connector");
+    const everyId = ids(await all());
+    assert.equal(new Set(everyId).size, everyId.length, "copies get their own ids");
+    for (const end of ["from", "to"]) {
+      assert.ok(everyId.includes(copies[1].connector[end]));
+      assert.notEqual(copies[1].connector[end], copies[0].connector[end], "the copy connects the copies");
+    }
+    await s.undo();
+    assert.equal((await kinds("connector")).length, 1, "one undo removes the copies");
+
+    await s.key("Escape");
+    await s.click('[aria-label="Show the whole whiteboard"]');
+    await tap(await spot("Beta"));
+    await s.click('.board-bar [role="group"] .board-swatch:nth-of-type(3)');
+    const tinted = await by("Beta");
+    assert.notEqual(tinted.backgroundColor, beta.backgroundColor);
+    await drag(await onScreen(tinted.left + tinted.width, tinted.top + tinted.height), await onScreen(tinted.left + tinted.width + 90, tinted.top + tinted.height + 60));
+    const grown = await by("Beta");
+    assert.ok(grown.width > tinted.width + 40 && grown.panel.height > tinted.panel.height + 25, `a corner resizes the note: ${grown.width} × ${grown.panel.height}`);
+    assert.deepEqual([grown.scaleX, grown.scaleY, grown.fontSize], [1, 1, beta.fontSize], "without stretching its text");
+    const [bent] = await kinds("connector");
+    await s.selectLayer(bent.id);
+    await s.fill('[aria-label="Connector shape"]', "straight");
+    await s.fill('[aria-label="Arrowheads"]', "both");
+    const [straight] = await kinds("connector");
+    assert.deepEqual(straight.connector, { ...bent.connector, shape: "straight", ends: "both" });
+    assert.ok(!straight.path.some(([command]) => command === "C"), "a straight connector has no curve");
+    await s.look("board-styled");
+    await s.clickText("Preview");
+    await s.until(`document.querySelector('.modal img')?.naturalWidth > 100`, "preview shows the board");
+    await s.look("board-preview");
+    await s.key("Escape");
+    pass("Copies, colors, corner resizing, connector styles, and the preview work");
+
+    await s.key("Escape");
+    await s.key("d");
+    const { left, top, width, height } = await box();
+    await drag({ x: left + width / 2 - 200, y: top + height - 140 }, { x: left + width / 2 + 200, y: top + height - 120 });
+    await s.key("Escape");
+    const drawing = (await all()).find(({ layerName }) => layerName === "Drawing");
+    assert.ok(drawing && drawing.width > 100 && !drawing.fill, "drawing is saved as a line");
+    await s.undo();
+    assert.ok(!(await all()).some(({ layerName }) => layerName === "Drawing"));
+    pass("Freehand drawing saves one stroke per undo step");
+
+    // A second board, opened from a file, with a section, 200 notes, and things outside the section.
+    const textbox = (id, text, left, top, values = {}) => ({ type: "Textbox", version: "7.4.0", id, text, left, top, width: 200, height: 200, fontFamily: "DM Sans", fontSize: 20, lineHeight: 1.2,
+      fill: "#26302b", textAlign: "center", backgroundColor: "#bfe3c5", strokeWidth: 1, scaleX: 1, scaleY: 1, panel: { kind: "note", height: 200 }, layerName: "Note", ...values });
+    const section = textbox("plan", "Launch plan", -12_000, 9_000, { width: 900, height: 560, fontSize: 24, textAlign: "left", backgroundColor: "#e1e8e2", panel: { kind: "section", height: 560 }, layerName: "Section" });
+    const link = (id, from, to) => ({ type: "Path", version: "7.4.0", id, path: [["M", 0, 0], ["L", 1, 1]], fill: null, stroke: "#4d5b53", strokeWidth: 3, left: 0, top: 0, connector: { from, to }, layerName: "Connector" });
+    const many = Array.from({ length: 200 }, (_, index) => textbox(`note-${index}`, `Idea ${index + 1}`, (index % 20) * 240, Math.floor(index / 20) * 240));
+    const large = { version: 2, name: "Big board", activeId: "big", pages: [
+      { id: "big", name: "Planning", type: "board", width: 1920, height: 1080, json: JSON.stringify({ version: "7.4.0", background: "#f4f5f1", objects: [
+        section, ...many, textbox("in-1", "Inside one", -11_900, 9_200), textbox("in-2", "Inside two", -11_500, 9_200),
+        textbox("edge", "Stranger", -11_180, 9_200, { backgroundColor: "#ff0000" }), link("l-in", "in-1", "in-2"), link("l-out", "in-2", "note-0"), ...Array.from({ length: 40 }, (_, i) => link(`l-${i}`, `note-${i}`, `note-${i + 20}`)),
+      ] }) }, { id: "poster", name: "Poster", type: "artboard", width: 540, height: 700, json: null }] };
+    const bigFile = path.join(s.downloads, "big.framelab");
+    fs.writeFileSync(bigFile, JSON.stringify({ ...large, assets: {}, brandKits: [] }));
+    await s.openProject(bigFile);
+    await s.until(`!!document.querySelector('.board .upper-canvas') && !document.querySelector('.canvas-loading')`, "big board", 300);
+    await s.until(`document.querySelectorAll('.page-thumbnail img').length === 2`, "thumbnail of a board far from its origin");
+    await s.look("board-200");
+
+    /** Longest wait between frames while something moves. */
+    const frames = async (page, move) => {
+      await page.evaluate(`(() => { window.gaps = []; let last = performance.now(); window.counting = true; const tick = (now) => { window.gaps.push(now - last); last = now; if (window.counting) requestAnimationFrame(tick); }; requestAnimationFrame(tick); })()`);
+      await move();
+      const gaps = await page.evaluate(`(() => { window.counting = false; return window.gaps.slice(1); })()`);
+      return { middle: Math.round([...gaps].sort((a, b) => a - b)[Math.floor(gaps.length / 2)]), longest: Math.round(Math.max(...gaps)) };
+    };
+    const before = (await s.saved()).pages, middle = { x: left + width / 2, y: top + height / 2 };
+    const zoomAt = async () => Number((await s.evaluate(`document.querySelector('.zoom-value').textContent`)).replace("%", ""));
+    const whole = await zoomAt();
+    const wheel = (deltaX, deltaY, modifiers = 0) => s.S("Input.dispatchMouseEvent", { type: "mouseWheel", ...middle, deltaX, deltaY, modifiers });
+    const desktop = await frames(s, async () => {
+      for (let i = 0; i < 12; i++) await wheel(0, -20, CTRL);
+      for (let i = 0; i < 30; i++) await wheel(40, 25);
+    });
+    assert.ok(await zoomAt() > whole, "the wheel zooms");
+    await s.click('[aria-label="Show the whole whiteboard"]');
+    assert.equal(await zoomAt(), whole);
+    assert.deepEqual((await s.saved()).pages, before, "looking around changes nothing");
+    assert.ok(desktop.longest < 500, `moving around stays responsive: ${JSON.stringify(desktop)}`);
+
+    await s.evaluate(`document.activeElement?.blur()`);
+    const exportArea = async (format, area) => {
+      await s.clickText("Export");
+      await s.fill('.modal [aria-label="Area"]', area);
+      await s.fill(".modal-field:nth-of-type(1) select", format);
+      await s.evaluate(`(() => { const select = [...document.querySelectorAll('.modal-field select')].at(-1); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(select, '1'); select.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+      const data = fs.readFileSync(await s.download(`.${format.toLowerCase()}`, () => s.clickText(`Download ${format}`)));
+      await s.until(`!document.querySelector('.modal')`, "export dialog closes");
+      return data;
+    };
+    const png = decodePng(await exportArea("PNG", "plan")), svg = (await exportArea("SVG", "plan")).toString(), [pdf] = await readPdf(await exportArea("PDF", "plan"));
+    fs.writeFileSync(path.join(shots, "board-section.png"), pdf.png());
+    assert.deepEqual([png.width, png.height], [900, 560], "the export is the size of its section");
+    sameLook(await s.rasterize(svgUrl(svg), 900, 560), png, "section SVG");
+    sameLook(pdf, png, "section PDF", { mean: 1.5, clear: 0.01 });
+    let red = 0;
+    for (let i = 0; i < png.data.length; i += png.channels) if (png.data[i] > 200 && png.data[i + 1] < 60 && png.data[i + 2] < 60) red++;
+    assert.equal(red, 0, "a note that only touches the section is left out");
+    assert.match(pdf.text, /Launch plan/);
+    assert.match(pdf.text, /Inside one[\s\S]*Inside two/);
+    assert.doesNotMatch(pdf.text, /Stranger|Idea/);
+    assert.equal((svg.match(/<path/g) ?? []).length, 1, "only the connector between its notes comes along");
+    const everything = decodePng(await exportArea("PNG", ""));
+    assert.ok(Math.max(everything.width, everything.height) <= 8000, "a huge board still exports");
+    pass("A section exports alone in PNG, SVG, and PDF, without its neighbors");
+
+    await s.click('[aria-label="Present from the first slide"]');
+    await s.until(`document.querySelector('.presenter')?.textContent.includes('1 / 1')`, "only the artboard is a slide");
+    await s.key("Escape");
+    await s.until(`!document.querySelector('.presenter')`, "closed");
+
+    const notes = async () => (await s.saved()).pages[0];
+    const planned = layersOf(await notes()).filter(({ id }) => ["plan", "in-1", "in-2", "edge"].includes(id));
+    await s.selectLayer("plan");
+    for (let i = 0; i < 2; i++) await s.key("ArrowRight", SHIFT);
+    const shifted = layersOf(await notes()).filter(({ id }) => ["plan", "in-1", "in-2", "edge"].includes(id));
+    assert.deepEqual(shifted.map(({ left }, index) => left - planned[index].left), [20, 20, 20, 0], "a section takes its notes along");
+    pass("Sections carry their notes, and whiteboards stay out of presentations");
+
+    const phone = await session(url);
+    await phone.viewport(390, 844, true);
+    await phone.S("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
+    await phone.openProject(bigFile);
+    await phone.until(`!!document.querySelector('.board .upper-canvas') && !document.querySelector('.canvas-loading')`, "board on a phone", 300);
+    const saved = (await phone.saved()).pages, size = await phone.evaluate(`(() => { const box = document.querySelector('.board').getBoundingClientRect(); return { x: box.left + box.width / 2, y: box.top + box.height / 2 }; })()`);
+    const touch = (type, ...points) => phone.S("Input.dispatchTouchEvent", { type, touchPoints: points.map(([x, y], id) => ({ x: size.x + x, y: size.y + y, id })) });
+    const percent = () => phone.evaluate(`document.querySelector('.zoom-value').textContent`).then((text) => Number(text.replace("%", "")));
+    const start = await percent(), picture = () => phone.evaluate(`(() => { const canvas = document.querySelector('.board .lower-canvas'), { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height); let hash = 0, marks = 0; for (let i = 0; i < data.length; i += 4) { hash = (hash * 31 + data[i] + data[i + 1] * 3 + data[i + 2] * 7) | 0; if (data[i] !== data[0] || data[i + 2] !== data[2]) marks++; } return { hash, marks }; })()`);
+    const small = await frames(phone, async () => {
+      await touch("touchStart", [-20, 0]);
+      await touch("touchStart", [-20, 0], [20, 0]);
+      for (let i = 1; i <= 20; i++) await touch("touchMove", [-20 - i * 6, 0], [20 + i * 6, 0]);
+      await touch("touchEnd");
+    });
+    assert.ok(await percent() > start * 3, "pinching zooms in");
+    await phone.click('[aria-label="Show the whole whiteboard"]');
+    await sleep(200);
+    const looked = await picture();
+    assert.ok(looked.marks > 100, "notes are in view");
+    await phone.evaluate(`document.querySelector('[aria-label="Hand"]').click()`);
+    await touch("touchStart", [60, 60]);
+    for (let i = 1; i <= 10; i++) await touch("touchMove", [60 - i * 10, 60 - i * 10]);
+    await touch("touchEnd");
+    await sleep(200);
+    assert.notEqual((await picture()).hash, looked.hash, "one finger moves the board with the hand");
+    await phone.evaluate(`document.querySelector('[aria-label="Select"]').click()`);
+    await phone.click('[aria-label="Show the whole whiteboard"]');
+    await sleep(200);
+    const rested = await picture();
+    await touch("touchStart", [0, 200]);
+    for (let i = 1; i <= 10; i++) await touch("touchMove", [0, 200 - i * 10]);
+    await touch("touchEnd");
+    await sleep(200);
+    assert.notEqual((await picture()).hash, rested.hash, "one finger on an empty place moves the board");
+    assert.deepEqual((await phone.saved()).pages, saved, "touch navigation changes nothing");
+    for (const selector of ['.board-bar [aria-label="Add a note"]', '.board-bar [aria-label="Draw"]'])
+      assert.ok(await phone.evaluate(`(() => { const el = document.querySelector(${JSON.stringify(selector)}), box = el.getBoundingClientRect(); return box.left >= 0 && box.right <= innerWidth && box.height >= 44 && el.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)); })()`), `${selector} is reachable`);
+    await phone.click('.board-bar [aria-label="Draw"]');
+    await phone.look("board-phone");
+    const strokes = async () => layersOf((await phone.saved()).pages[0]).filter(({ layerName }) => layerName === "Drawing").length;
+    await touch("touchStart", [-60, 100]);
+    for (let i = 1; i <= 8; i++) await touch("touchMove", [-60 + i * 12, 100 + i * 4]);
+    await touch("touchEnd");
+    await sleep(300);
+    assert.equal(await strokes(), 1, "a finger draws");
+    await touch("touchStart", [-60, 0]);
+    await touch("touchMove", [-50, 0]);
+    await touch("touchStart", [-50, 0], [40, 0]);
+    for (let i = 1; i <= 5; i++) await touch("touchMove", [-50 - i * 5, 0], [40 + i * 5, 0]);
+    await touch("touchEnd");
+    await sleep(300);
+    assert.equal(await strokes(), 1, "pinching while drawing leaves no mark");
+    console.log(`     200 notes: typical frame ${desktop.middle} ms and longest ${desktop.longest} ms on desktop, ${small.middle} and ${small.longest} ms pinching on an emulated phone`);
+    pass("200 notes can be explored with a wheel, a pinch, and one finger");
+    await phone.end();
     await s.end();
   },
 
