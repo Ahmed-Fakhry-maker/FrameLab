@@ -83,6 +83,9 @@ export async function launch({ downloads, flags = [] } = {}) {
         message.params.exceptionDetails.exception?.description ||
           message.params.exceptionDetails.text,
       );
+    // A feature the site's security rules block fails quietly in the page, so report it here.
+    if (message.method === "Runtime.consoleAPICalled" && message.params.args[0]?.value === "blocked-by-policy")
+      errors.push(`Blocked by the security policy: ${message.params.args[1]?.value}`);
   });
   const send = (method, params = {}, sessionId, limit = 120000) =>
     new Promise((resolve, reject) => {
@@ -112,6 +115,8 @@ export async function launch({ downloads, flags = [] } = {}) {
     const S = (method, params) => send(method, params, sessionId);
     await S("Page.enable");
     await S("Runtime.enable");
+    await S("Page.addScriptToEvaluateOnNewDocument", { source:
+      `addEventListener("securitypolicyviolation", (event) => console.error("blocked-by-policy", event.effectiveDirective + " " + event.blockedURI))` });
     const evaluate = async (expression) => {
       const result = await S("Runtime.evaluate", {
         expression,

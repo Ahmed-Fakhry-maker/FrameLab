@@ -17,7 +17,20 @@ The floating Vite development overlay is off by default so it cannot cover the e
 npm run build       # Type-check and build for production
 npm run lint        # Run Oxlint
 npm run preview     # Serve the production build
+npm run images      # Redraw the icons and sharing picture, after a build
 ```
+
+## Publish on Vercel
+
+FrameLab is a static site, so it needs no server, database, or secret keys. `vercel.json` holds the build settings and security headers.
+
+1. In Vercel, choose **Add New → Project** and import this repository. Keep the settings it finds.
+2. Choose **Deploy**. Every push to `main` then updates the live site, and other branches get their own preview address.
+3. To use your own domain, add it under **Settings → Domains**, then redeploy so shared links show the right address.
+
+The sharing address comes from Vercel's `VERCEL_PROJECT_PRODUCTION_URL`. Set `SITE_URL` to override it or to publish somewhere else.
+
+The security headers only allow files from the site itself. Adding analytics, stock photos, or any other outside service means adding it to `Content-Security-Policy` in `vercel.json`, and to `public/privacy.html`. The browser checks send the same headers and report anything they block.
 
 ## Editor features
 

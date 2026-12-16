@@ -93,7 +93,7 @@ The last full acceptance run passed 45 checks. The other four, in `fonts` and `r
 ## Remaining before release
 
 1. Measure photo-heavy projects on a real phone, and either finish or retire the design audit (finding 3).
-2. Choose a version number (`package.json` still says 0.0.0), ship the build, and record the version in the [roadmap status](ROADMAP.md#status). Categories 1 to 4, 6, and 7 count only then.
+2. Publish version 1.0.0 on Vercel ([steps](README.md#publish-on-vercel)), and record the version in the [roadmap status](ROADMAP.md#status). Categories 1 to 4, 6, and 7 count only then.
 
 ## Category 4, photo editing
 

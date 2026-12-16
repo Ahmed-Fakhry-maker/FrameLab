@@ -1660,6 +1660,54 @@ const sections = {
     await s.end();
   },
 
+  async release(url) {
+    const get = async (file) => { const response = await fetch(new URL(file, url)); return { status: response.status, headers: response.headers, body: Buffer.from(await response.arrayBuffer()) }; };
+    const home = await get("/"), html = home.body.toString();
+    assert.match(home.headers.get("content-security-policy"), /script-src 'self';/);
+    assert.equal(home.headers.get("x-content-type-options"), "nosniff");
+    for (const [, file] of html.matchAll(/(?:href|src)="(\/[^"]+)"/g)) assert.equal((await get(file)).status, 200, `${file} exists`);
+    const { icons } = JSON.parse((await get("/site.webmanifest")).body);
+    for (const { src, sizes } of icons) { const { width, height } = decodePng((await get(src)).body); assert.equal(`${width}x${height}`, sizes); }
+    const share = decodePng((await get("/share.png")).body);
+    assert.deepEqual([share.width, share.height], [1200, 630]);
+    const missing = await get("/no-such-page");
+    assert.equal(missing.status, 404);
+    assert.match(missing.body.toString(), /This page does not exist/);
+    const { dependencies } = read("package.json"), licenses = (await get("/licenses.txt")).body.toString();
+    for (const name of Object.keys(dependencies).filter((item) => /fontsource|^(react|fabric|pdf-lib|zustand|idb|lucide-react)$/.test(item))) assert.ok(licenses.includes(`\n${name} `), `${name} is credited`);
+    pass("The site sends its security rules, and its icons, sharing picture, licenses, and missing-page message exist");
+
+    const s = await session(url);
+    await s.visit();
+    const { version } = read("package.json");
+    assert.ok(!await s.evaluate(`/\\bJD\\b|Personal project/.test(document.body.innerText)`), "no placeholder profile");
+    await s.click('[aria-label="About FrameLab"]');
+    assert.match(await s.evaluate(`document.querySelector('.modal').innerText`), new RegExp(`Version ${version.replaceAll(".", "\\.")}[\\s\\S]*only in this browser`));
+    await s.look("about");
+    const local = await s.evaluate(`[...document.querySelectorAll('.about-links a')].map((link) => link.getAttribute('href')).filter((href) => href.startsWith('/'))`);
+    assert.equal(local.length, 2);
+    const copy = read(await s.download(".framelab", () => s.clickText("Download project")));
+    assert.equal(copy.version, 2);
+    await s.clickText("Keyboard shortcuts", "document.querySelector('.modal')");
+    assert.equal(await s.evaluate(`document.querySelector('.modal').getAttribute('aria-label')`), "Keyboard shortcuts");
+    await s.key("Escape");
+    await s.viewport(390, 844, true);
+    await s.menu("About FrameLab");
+    assert.ok(await s.evaluate(`document.querySelector('.modal').scrollWidth <= document.querySelector('.modal').clientWidth`), "fits a phone");
+    await s.look("about-phone");
+    for (const scheme of ["light", "dark"]) for (const file of [...local, "/no-such-page"]) {
+      await s.S("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: scheme }] });
+      await s.goto(new URL(file, url).href);
+      assert.ok(await s.evaluate(`document.documentElement.scrollWidth <= innerWidth && !!document.querySelector('h1')`), `${file} fits a phone`);
+      await s.look(`page${file.replace(/\W+/g, "-")}-${scheme}`);
+    }
+    await s.viewport(1440, 900);
+    await s.goto(new URL("/privacy.html", url).href);
+    await s.look("page-privacy-wide");
+    pass("About, privacy, and credits open on a computer and a phone, in both themes");
+    await s.end();
+  },
+
   async whiteboard(url) {
     const s = await session(url);
     const board = async () => (await s.saved()).pages.find(({ type }) => type === "board");

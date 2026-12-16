@@ -23,7 +23,7 @@ Start content design, provider access requests, and technical trials in phase 0.
 
 ## Status
 
-Updated 16 December 2026. **Accepted** means every acceptance check in this roadmap passes in a local production build. A category counts towards coverage only after it is **released**, so coverage is still 0 of 16 until this build ships. It becomes 8 of 16 then.
+Updated 16 December 2026. **Accepted** means every acceptance check in this roadmap passes in a local production build. A category counts towards coverage only after it is **released**, so coverage is still 0 of 16 until version 1.0 ships. It becomes 6 of 16 then, and 8 of 16 once documents and spreadsheets ship too.
 
 | Item | Status | Evidence | Release |
 | --- | --- | --- | --- |
