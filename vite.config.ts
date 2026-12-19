@@ -7,11 +7,12 @@ import type { Plugin } from "vite";
 
 /** Opening some PDFs needs character maps, standard fonts, and decoders. Browsers only load them when one does. */
 function pdfFiles(): Plugin {
-  const root = path.resolve("node_modules/pdfjs-dist"), folders = ["cmaps", "standard_fonts", "wasm", "iccs"];
+  // The decoders' WebAssembly versions are left out: the site's security rules do not allow them.
+  const root = path.resolve("node_modules/pdfjs-dist"), folders = ["cmaps", "standard_fonts", "wasm"];
   return {
     name: "framelab-pdf-files",
     generateBundle() {
-      for (const folder of folders) for (const name of fs.readdirSync(path.join(root, folder)))
+      for (const folder of folders) for (const name of fs.readdirSync(path.join(root, folder)).filter((file) => !file.endsWith(".wasm")))
         this.emitFile({ type: "asset", fileName: `pdf/${folder}/${name}`, source: fs.readFileSync(path.join(root, folder, name)) });
     },
     configureServer(server) {

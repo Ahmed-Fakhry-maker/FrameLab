@@ -1500,6 +1500,10 @@ const sections = {
     const motion = () => s.evaluate(`${show}.getAnimations({ subtree: true }).filter(({ effect, playState }) => effect.target.closest('.show-slide, .show-frame') && playState !== 'finished').map(({ currentTime, playState }) => [playState, currentTime])`);
     const shown = (index) => s.evaluate(`[...document.querySelectorAll('.show-layer')].filter((layer) => getComputedStyle(layer).visibility === 'hidden').length`).then((hidden) => assert.equal(hidden, index));
 
+    // Windows servers often turn animations off, and browsers then ask pages for less motion. These checks
+    // need motion, so they ask for it whatever the computer is set to.
+    const fullMotion = { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] };
+    await s.S("Emulation.setEmulatedMedia", fullMotion);
     await s.S("Emulation.setDeviceMetricsOverride", { width: 1920, height: 1080, screenWidth: 1920, screenHeight: 1080, deviceScaleFactor: 1, mobile: false });
     await s.selectPage(deck[0].id);
     await press('[aria-label="Present from the first slide"]');
@@ -1528,10 +1532,16 @@ const sections = {
     sameLook(await screenshot(), pictures[0], "a slide after its entrances and its export", { mean: 1, clear: 0.005 });
     pass("Entrances play in order, pause exactly, and end on the saved design");
 
+    // Watch from before the key, so a busy computer cannot miss the moment both slides are on screen.
+    await s.evaluate(`(() => { window.pushed = false; const observer = new MutationObserver(() => {
+      if (document.querySelectorAll('.show-frame').length === 2) { window.pushed = true; observer.disconnect(); } });
+      observer.observe(${show}, { childList: true, subtree: true }); })()`);
     await s.key("ArrowRight");
-    const pushed = await s.evaluate(`new Promise((resolve) => { const look = () => { const frames = document.querySelectorAll('.show-frame');
-      if (frames.length === 2) resolve([...frames].map((frame) => getComputedStyle(frame).transform)); else requestAnimationFrame(look); }; look(); })`);
-    assert.equal(pushed.length, 2, "both slides are on screen during a push");
+    await s.until(`window.pushed`, "both slides are on screen during a push").catch(async (error) => {
+      await s.look("present-stuck");
+      throw new Error(`${error.message}, with ${await s.evaluate(`JSON.stringify({ slide: ${show}?.dataset.slide, ready: ${show}?.dataset.ready,
+        frames: document.querySelectorAll('.show-frame').length, calm: matchMedia('(prefers-reduced-motion: reduce)').matches })`)}`);
+    });
     await at(1);
     await bar("Pause");
     await sleep(2600);
@@ -1602,7 +1612,7 @@ const sections = {
     await s.key("ArrowRight");
     await at(1);
     await s.key("Escape");
-    await s.S("Emulation.setEmulatedMedia", { features: [] });
+    await s.S("Emulation.setEmulatedMedia", fullMotion);
     pass("Reduced motion shows every slide and layer without movement");
 
     const handout = async (layout) => {

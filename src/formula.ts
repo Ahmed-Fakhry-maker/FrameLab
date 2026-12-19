@@ -173,7 +173,16 @@ function condition(wanted: Value): (value: Value) => boolean {
 }
 
 export type Read = (row: number, col: number) => Result;
-type Arg = { one: () => Value; all: () => { value: Value; loose: boolean }[] };
+/** The values in an area, and how many of its cells are past the filled part, which are all empty. */
+type Values = { value: Value; loose: boolean }[] & { skipped?: number };
+type Arg = {
+  one: () => Value;
+  all: () => Values;
+  /** The value in a place counted from the top left. Places past the filled part are empty and are not read. */
+  at: (row: number, col: number) => Value;
+  /** The rows and columns covered, and how many of each the filled part has from the top left onward. */
+  shape: () => { rows: number; cols: number; filled: { rows: number; cols: number } };
+};
 const everything = (args: Arg[]) => args.flatMap((arg) => arg.all());
 const numbers = (args: Arg[]) => everything(args).flatMap(({ value, loose }) =>
   // Words and empty cells inside a range are skipped. Words typed into the formula are a mistake.
@@ -183,7 +192,6 @@ const roundTo = (value: number, digits: number) => {
   const places = Math.trunc(digits), shifted = Number(`${Math.abs(value)}e${places}`);
   return Number.isNaN(shifted) ? value : Math.sign(value) * Number(`${Math.round(shifted)}e${-places}`);
 };
-const matching = ([range, wanted]: Arg[]) => { const test = condition(wanted.one()); return range.all().map(({ value }) => test(value)); };
 const functions: Record<string, (args: Arg[]) => Value> = {
   SUM: (args) => numbers(args).reduce((sum, value) => sum + value, 0),
   PRODUCT: (args) => numbers(args).reduce((sum, value) => sum * value, 1),
@@ -197,14 +205,25 @@ const functions: Record<string, (args: Arg[]) => Value> = {
     const all = numbers(args).sort((a, b) => a - b), half = all.length >> 1;
     return all.length ? all.length % 2 ? all[half] : (all[half - 1] + all[half]) / 2 : fail("#VALUE!");
   },
-  COUNTIF: (args) => { expect(args, 2); return matching(args).filter(Boolean).length; },
+  COUNTIF: (args) => {
+    expect(args, 2);
+    const test = condition(args[1].one()), values = args[0].all();
+    // Empty cells past the filled part count too when the condition takes them, as "<>done" does.
+    return values.filter(({ value }) => test(value)).length + (values.skipped && test(null) ? values.skipped : 0);
+  },
   SUMIF: (args) => {
     expect(args, 2, 3);
-    const values = (args[2] ?? args[0]).all();
-    return matching(args).reduce((sum, match, index) => {
-      const value = values[index]?.value;
-      return match && typeof value === "number" ? sum + value : sum;
-    }, 0);
+    const [range, wanted] = args, adding = args[2] ?? range, test = condition(wanted.one());
+    // As in other spreadsheets, each match adds the cell in the same place counted from the top left of the
+    // range to add, which takes the shape of the first range. Only the filled part can hold numbers to add.
+    const { rows, cols } = range.shape(), { filled } = adding.shape();
+    let sum = 0;
+    for (let row = 0; row < Math.min(rows, filled.rows); row++) for (let col = 0; col < Math.min(cols, filled.cols); col++) {
+      if (!test(range.at(row, col))) continue;
+      const value = adding.at(row, col);
+      if (typeof value === "number") sum += value;
+    }
+    return sum;
   },
   ABS: (args) => { expect(args, 1); return Math.abs(numberOf(args[0].one())); },
   ROUND: (args) => { expect(args, 1, 2); return roundTo(numberOf(args[0].one()), args[1] ? numberOf(args[1].one()) : 0); },
@@ -221,8 +240,11 @@ const functions: Record<string, (args: Arg[]) => Value> = {
 };
 export const functionNames = Object.keys(functions);
 
-/** Work out a parsed formula, reading other cells through `read`. */
-export function evaluate(formula: Formula, read: Read): Result {
+/**
+ * Work out a parsed formula, reading other cells through `read`. Cells past `size` are empty, so ranges
+ * stop there: a range such as A1:ZZZ999999 would otherwise take minutes to read.
+ */
+export function evaluate(formula: Formula, read: Read, size = { rows: Infinity, cols: Infinity }): Result {
   const cell = (row: number, col: number) => { const value = read(row, col); if (value instanceof CellError) throw value; return value; };
   function one(node: Node): Value {
     if (node.kind === "value") { if (node.value instanceof CellError) throw node.value; return node.value; }
@@ -237,7 +259,7 @@ export function evaluate(formula: Formula, read: Read): Result {
       const run = Object.hasOwn(functions, node.name) ? functions[node.name] : undefined;
       if (!run) return fail("#NAME?");
       if (!node.args.length) return fail("#ERROR!");
-      return run(node.args.map((arg): Arg => ({ one: () => one(arg), all: () => all(arg) })));
+      return run(node.args.map(argument));
     }
     const a = one(node.a), b = one(node.b);
     if (node.op === "&") return textOf(a) + textOf(b);
@@ -246,11 +268,22 @@ export function evaluate(formula: Formula, read: Read): Result {
     if (node.op === "/" && y === 0) return fail("#DIV/0!");
     return tidy(node.op === "+" ? x + y : node.op === "-" ? x - y : node.op === "*" ? x * y : node.op === "/" ? x / y : x ** y);
   }
-  function all(node: Node): { value: Value; loose: boolean }[] {
+  function all(node: Node): Values {
     if (node.kind !== "area") return [{ value: one(node), loose: false }];
-    const { top, left, bottom, right } = node.area, values: { value: Value; loose: boolean }[] = [];
+    const { top, left } = node.area, bottom = Math.min(node.area.bottom, size.rows - 1), right = Math.min(node.area.right, size.cols - 1), values: Values = [];
     for (let row = top; row <= bottom; row++) for (let col = left; col <= right; col++) values.push({ value: cell(row, col), loose: true });
+    values.skipped = (node.area.bottom - top + 1) * (node.area.right - left + 1) - values.length;
     return values;
+  }
+  function argument(node: Node): Arg {
+    if (node.kind !== "area")
+      return { one: () => one(node), all: () => all(node), at: (row, col) => row || col ? null : one(node), shape: () => ({ rows: 1, cols: 1, filled: { rows: 1, cols: 1 } }) };
+    const { top, left, bottom, right } = node.area;
+    return {
+      one: () => one(node), all: () => all(node),
+      at: (row, col) => top + row < size.rows && left + col < size.cols ? cell(top + row, left + col) : null,
+      shape: () => ({ rows: bottom - top + 1, cols: right - left + 1, filled: { rows: Math.max(0, size.rows - top), cols: Math.max(0, size.cols - left) } }),
+    };
   }
   try {
     const value = one(formula.root);

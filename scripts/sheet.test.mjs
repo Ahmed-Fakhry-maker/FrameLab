@@ -40,6 +40,15 @@ test("a chain of 20,000 formulas works out quickly", () => {
   assert.equal(calculate(long)(19_999, 0), 20_000);
   // The first row waits for the last one.
   assert.equal(calculate(sheet([...Array.from({ length: 5000 }, (_, row) => [`=A${row + 2}+1`]), [1]]))(0, 0), 5001);
+  // Cells past the last row and column a spreadsheet can have are empty, so a huge range stops there.
+  assert.equal(run("SUM(A2:ZZZ999999)", [], [7]), 7);
+  assert.equal(run("COUNTA(B1:ZZZ999999)", [2, 3]), 2);
+  assert.equal(run("COUNTIF(B1:B1000, \"<>x\")", ["x", "y"]), 999, "empty cells past the filled part still count");
+  assert.equal(run("COUNTIF(B1:B1000, \">0\")", [1], [2]), 2);
+  // SUMIF adds the cell in the same place as each match, even past the filled columns or rows.
+  assert.equal(run("SUMIF(B1:C2,\">0\",C1:D2)", [1, 2], [-1, -1]), 2);
+  assert.equal(run("SUMIF(B5:B6,\"<>x\",B1:B2)", [3], [4]), 7);
+  assert.equal(run("SUMIF(B1:B999999,\">1\",C1:C999999)", [1, 10], [2, 20], [3, 30]), 50);
   assert.ok(performance.now() - start < 3000);
 });
 test("typed values keep their type, and editing gives the same cell back", () => {
@@ -99,6 +108,8 @@ test("CSV fields with quotes, separators, and line breaks come back the same", (
   assert.deepEqual(parseCsv("a,\nb,"), [["a", ""], ["b", ""]]);
   assert.deepEqual(parseCsv("a\r\n\r\nb"), [["a"], [""], ["b"]]);
   assert.deepEqual(parseCsv(""), []);
+  // Cells copied from another spreadsheet are separated by tabs, even when commas outnumber them.
+  assert.deepEqual(parseCsv("1,234\t5,678\nSmith, John\tNY", "\t"), [["1,234", "5,678"], ["Smith, John", "NY"]]);
   const source = sheet([["Name", "Note"], ['O"Neil, J', "two\nlines"], ["007", -5], ["'-dash", " pad "], [true, 0.5]]);
   assert.deepEqual(sheetFromCsv(toCsv(source)).sheet.rows, source.rows);
 });

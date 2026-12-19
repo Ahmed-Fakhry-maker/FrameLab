@@ -126,6 +126,8 @@ export type Results = (row: number, col: number) => Result;
 /** Work out every formula once, each after the cells it uses. Works for long chains, and finds circles. */
 export function calculate(sheet: Sheet): Results {
   const formulas = new Map<number, Formula>(), byColumn = new Map<number, number[]>(), done = new Map<number, Result>();
+  // Every cell past the filled part is empty, so no range needs to read further.
+  const size = { rows: sheet.rows.length, cols: widthOf(sheet) };
   const key = (row: number, col: number) => row * COLUMN_LIMIT + col;
   sheet.rows.forEach((row, r) => row.forEach((cell, c) => {
     if (!isStyled(cell) || cell.f === undefined) return;
@@ -162,7 +164,7 @@ export function calculate(sheet: Sheet): Results {
       if (next === undefined) {
         path.pop();
         open.delete(top.at);
-        if (!done.has(top.at)) done.set(top.at, evaluate(formulas.get(top.at)!, read));
+        if (!done.has(top.at)) done.set(top.at, evaluate(formulas.get(top.at)!, read, size));
       } else if (open.has(next)) {
         for (const { at } of path.slice(open.get(next))) done.set(at, new CellError("#CYCLE!"));
       } else if (!done.has(next)) enter(next);
@@ -314,18 +316,18 @@ export function hiddenRows(sheet: Sheet, results: Results): Set<number> {
 
 // CSV files
 
-/** Read CSV text. Commas, semicolons, and tabs all work, also inside quoted fields. */
-export function parseCsv(source: string): string[][] {
+/** Read CSV text. Commas, semicolons, and tabs all work, also inside quoted fields. `given` skips guessing which one. */
+export function parseCsv(source: string, given?: "," | ";" | "\t"): string[][] {
   const text = source.replace(/^﻿/, ""), counts: Record<string, number> = { ",": 0, ";": 0, "\t": 0 };
   let quoted = false;
   // The first line that has any separator shows which one the file uses.
-  for (const letter of text) {
+  if (!given) for (const letter of text) {
     if (letter === '"') quoted = !quoted;
     else if (quoted) continue;
     else if (letter === "\n" || letter === "\r") { if (Object.values(counts).some(Boolean)) break; }
     else if (letter in counts) counts[letter]++;
   }
-  const separator = Object.keys(counts).reduce((best, key) => counts[key] > counts[best] ? key : best);
+  const separator = given ?? Object.keys(counts).reduce((best, key) => counts[key] > counts[best] ? key : best);
   const rows: string[][] = [];
   let row: string[] = [], at = 0;
   while (at < text.length || row.length) {

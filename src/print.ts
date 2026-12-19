@@ -17,15 +17,21 @@ const label = (text: string, left: number, top: number, more: object = {}): Laye
 const box = (left: number, top: number, width: number, height: number, fill: string): Layer =>
   ({ type: "Rect", originX: "left", originY: "top", left, top, width, height, fill, strokeWidth: 0 });
 
+type SheetPrint = {
+  /** At most this many pages. */ most?: number;
+  /** Only the first rows and columns, for a preview. Formulas still use every cell. */ rows?: number; cols?: number;
+  /** Write the column letters above the first page. */ letters?: boolean;
+};
 /** Write a spreadsheet on A4 pages, without the rows that filters hide. Wide tables turn sideways and shrink. */
-export async function sheetPages(page: Page, most = Infinity): Promise<PrintPage[]> {
+export async function sheetPages(page: Page, { most = Infinity, rows: rowLimit = Infinity, cols = Infinity, letters = false }: SheetPrint = {}): Promise<PrintPage[]> {
   await loadFonts([FONT]);
   const sheet = readSheet(page.json), results = calculate(sheet), hidden = hiddenRows(sheet, results);
-  const columns = Math.max(1, widthOf(sheet)), widths = Array.from({ length: columns }, (_, col) => sheet.widths?.[col] ?? COLUMN_WIDTH);
+  // A preview with letters shows its columns even when they are still empty.
+  const columns = Math.max(1, Math.min(cols, letters ? Infinity : widthOf(sheet))), widths = Array.from({ length: columns }, (_, col) => sheet.widths?.[col] ?? COLUMN_WIDTH);
   const total = widths.reduce((sum, width) => sum + width, 0), [a4] = paperSizes;
   const wide = total > a4.width - EDGE * 2, paper = wide ? { width: a4.height, height: a4.width } : { width: a4.width, height: a4.height };
   const scale = Math.min(1, (paper.width - EDGE * 2) / total), row = ROW * scale;
-  const rows = sheet.rows.map((_, index) => index).filter((index) => !hidden.has(index)), each = Math.floor((paper.height - EDGE * 2) / row);
+  const rows = sheet.rows.map((_, index) => index).filter((index) => !hidden.has(index)).slice(0, rowLimit), each = Math.floor((paper.height - EDGE * 2) / row);
   const pen = document.createElement("canvas").getContext("2d")!;
   const cut = (text: string, width: number, bold?: boolean) => {
     pen.font = `${bold ? 700 : 400} ${SIZE}px "${FONT}"`;
@@ -40,8 +46,13 @@ export async function sheetPages(page: Page, most = Infinity): Promise<PrintPage
   const add = (objects: Layer[]) => pages.push({
     id: `${page.id}-${pages.length + 1}`, type: "artboard", name: page.name, ...paper, json: JSON.stringify({ objects, background: "#ffffff" }),
   });
+  // Each letter is centered over its own column, however wide that is.
+  const heading = letters ? widths.map((width, col) => {
+    const start = EDGE + widths.slice(0, col).reduce((sum, item) => sum + item, 0) * scale, name = columnName(col);
+    return label(name, start + (width * scale - cut(name, width).width) / 2, EDGE - 22);
+  }) : [];
   for (let start = 0; start < rows.length && pages.length < most; start += each) {
-    const shown = rows.slice(start, start + each), objects: Layer[] = [];
+    const shown = rows.slice(start, start + each), objects: Layer[] = pages.length ? [] : [...heading];
     for (let line = 0; line <= shown.length; line++) objects.push(box(EDGE, EDGE + line * row, total * scale, 0.75, "#d5dad7"));
     shown.forEach((at, line) => {
       let left = EDGE;
@@ -57,7 +68,8 @@ export async function sheetPages(page: Page, most = Infinity): Promise<PrintPage
     });
     add(objects);
   }
-  const charts = sheet.charts ?? [], size = Math.min(1, (paper.width - EDGE * 2) / CHART_SIZE.width), high = CHART_SIZE.height * size + 20;
+  // A preview of the first cells has no room for charts.
+  const charts = Number.isFinite(rowLimit) ? [] : sheet.charts ?? [], size = Math.min(1, (paper.width - EDGE * 2) / CHART_SIZE.width), high = CHART_SIZE.height * size + 20;
   const fit = Math.max(1, Math.floor((paper.height - EDGE * 2) / high));
   for (let start = 0; start < charts.length && pages.length < most; start += fit)
     add(charts.slice(start, start + fit).map((chart, index) => {
@@ -65,15 +77,14 @@ export async function sheetPages(page: Page, most = Infinity): Promise<PrintPage
       group.set({ left: EDGE, top: EDGE + index * high, scaleX: size, scaleY: size });
       return group.toObject() as unknown as Layer;
     }));
-  if (!pages.length) add([]);
+  if (!pages.length) add(heading);
   return pages;
 }
-/** A small view of a spreadsheet's first cells, for lists of pages. */
+/** A small view of a spreadsheet's first cells, for lists of pages. Totals still count every row. */
 async function sheetPicture(page: Page): Promise<PrintPage> {
-  const [first] = await sheetPages({ ...page, json: JSON.stringify((({ rows, widths }) => ({ rows: rows.slice(0, 24).map((row) => row.slice(0, 8)), widths }))(readSheet(page.json))) }, 1);
+  const [first] = await sheetPages(page, { most: 1, rows: 24, cols: 8, letters: true });
   const canvas = JSON.parse(first.json!) as { objects: Layer[] }, width = 640, height = 440;
-  const grid = [box(0, 0, width, 26, "#e9eeec"), ...Array.from({ length: 6 }, (_, col) => label(columnName(col), EDGE + col * COLUMN_WIDTH + 48, 6))];
-  return { ...first, width, height, json: JSON.stringify({ background: "#ffffff", objects: [...grid, ...canvas.objects.map((layer) => ({ ...layer, top: (layer.top as number) - EDGE + 28 }))] }) };
+  return { ...first, width, height, json: JSON.stringify({ background: "#ffffff", objects: [box(0, 0, width, 26, "#e9eeec"), ...canvas.objects.map((layer) => ({ ...layer, top: (layer.top as number) - EDGE + 28 }))] }) };
 }
 
 /** The artboards to export for a page, in order. */

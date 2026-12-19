@@ -177,7 +177,8 @@ export function SheetEditor({ page, pages, pendingRef, onChange, onPage, onTrave
     event.preventDefault();
     const text = event.clipboardData.getData("text/plain").replaceAll("\r\n", "\n"), own = copied?.text === text ? copied : null;
     if (!text && !own) return;
-    const cells: (Cell | string)[][] = own?.cells ?? parseCsv(text.includes("\t") || text.includes('"') ? text : text.split("\n").map((line) => `"${line.replaceAll('"', '""')}"`).join("\n"));
+    // Other spreadsheets copy cells as lines of tab-separated text, so commas in them stay in their cell.
+    const cells: (Cell | string)[][] = own?.cells ?? parseCsv(text.includes("\t") || text.includes('"') ? text : text.split("\n").map((line) => `"${line.replaceAll('"', '""')}"`).join("\n"), "\t");
     const high = cells.length, wide = Math.max(1, ...cells.map((row) => row.length));
     // One copied cell fills everything that is selected.
     const { bottom, right } = high === 1 && wide === 1 ? area : { bottom: area.top + high - 1, right: area.left + wide - 1 };

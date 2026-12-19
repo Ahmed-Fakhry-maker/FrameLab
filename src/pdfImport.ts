@@ -33,7 +33,9 @@ export async function openPdf(file: Blob, password?: string): Promise<OpenPdf> {
   pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
   const task = pdfjs.getDocument({
     data: new Uint8Array(await file.arrayBuffer()), password, isEvalSupported: false, disableWorkerRendering: true, fontExtraProperties: true,
-    cMapUrl: `${FILES}cmaps/`, standardFontDataUrl: `${FILES}standard_fonts/`, wasmUrl: `${FILES}wasm/`, iccUrl: `${FILES}iccs/`,
+    // The site's security rules do not allow WebAssembly, so pdf.js uses its JavaScript decoders, which
+    // sit in the same folder. Colour profiles are then read as plain RGB or CMYK.
+    useWasm: false, cMapUrl: `${FILES}cmaps/`, standardFontDataUrl: `${FILES}standard_fonts/`, wasmUrl: `${FILES}wasm/`,
   } as Parameters<typeof pdfjs.getDocument>[0]);
   try {
     const pdf = await task.promise, allowed = await pdf.getPermissions(), { info } = await pdf.getMetadata().catch(() => ({ info: {} }));
