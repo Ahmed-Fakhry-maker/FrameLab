@@ -42,10 +42,10 @@ async function session(url) {
   const undo = async () => { await evaluate("document.activeElement?.blur()"); await key("z", CTRL); await sleep(250); };
   const redo = async () => { await evaluate("document.activeElement?.blur()"); await key("z", CTRL | SHIFT); await sleep(250); };
   const waitPages = (count) => until(`JSON.parse(localStorage.getItem('${V2}')).pages.length === ${count}`, `${count} artboards`);
-  const download = async (extension, start) => {
+  const download = async (extension, start, limit) => {
     const before = listDownloads(downloads);
     await start();
-    const file = await waitForDownload(downloads, before, extension);
+    const file = await waitForDownload(downloads, before, extension, limit);
     // Keep every download, even when two share a name.
     const kept = path.join(downloads, `kept-${fs.readdirSync(downloads).length}-${path.basename(file)}`);
     for (let tries = 0; ; tries++) {
@@ -66,7 +66,7 @@ async function session(url) {
       })()`);
     },
     menu: async (text) => { await click('[aria-label="Project menu"]'); await sleep(150); await clickText(text, "document.querySelector('#project-menu')"); },
-    saveProject: () => download(".framelab", () => self.menu("Download project")),
+    saveProject: (limit) => download(".framelab", () => self.menu("Download project"), limit),
     openProject: async (file) => { await setFiles('input[accept=".framelab,.json"]', [file]);
       await until(`!!document.querySelector('[data-replace-project]')`, "question before replacing", 900);
       await click("[data-replace-project]");
@@ -406,7 +406,8 @@ const sections = {
     await s.until(`document.querySelector('.toast')?.textContent.includes('up to 200 MB')`, "size message", 300);
     assert.deepEqual(await s.saved(), before, "a refused file changes nothing");
     pass("A file at exactly 200 MB opens, and one byte more is refused with the reason");
-    const again = await s.saveProject();
+    // Saving 200 MB once ran past the usual two minutes on GitHub's Windows servers.
+    const again = await s.saveProject(300000);
     const size = fs.statSync(again).size;
     assert.ok(size > limit - 16384 && size <= limit, `just below the limit: ${size}`);
     const second = await session(url);
@@ -1494,6 +1495,10 @@ const sections = {
     const motion = () => s.evaluate(`${show}.getAnimations({ subtree: true }).filter(({ effect, playState }) => effect.target.closest('.show-slide, .show-frame') && playState !== 'finished').map(({ currentTime, playState }) => [playState, currentTime])`);
     const shown = (index) => s.evaluate(`[...document.querySelectorAll('.show-layer')].filter((layer) => getComputedStyle(layer).visibility === 'hidden').length`).then((hidden) => assert.equal(hidden, index));
 
+    // Windows servers often turn animations off, and browsers then ask pages for less motion. These checks
+    // need motion, so they ask for it whatever the computer is set to.
+    const fullMotion = { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] };
+    await s.S("Emulation.setEmulatedMedia", fullMotion);
     await s.S("Emulation.setDeviceMetricsOverride", { width: 1920, height: 1080, screenWidth: 1920, screenHeight: 1080, deviceScaleFactor: 1, mobile: false });
     await s.selectPage(deck[0].id);
     await press('[aria-label="Present from the first slide"]');
@@ -1522,10 +1527,16 @@ const sections = {
     sameLook(await screenshot(), pictures[0], "a slide after its entrances and its export", { mean: 1, clear: 0.005 });
     pass("Entrances play in order, pause exactly, and end on the saved design");
 
+    // Watch from before the key, so a busy computer cannot miss the moment both slides are on screen.
+    await s.evaluate(`(() => { window.pushed = false; const observer = new MutationObserver(() => {
+      if (document.querySelectorAll('.show-frame').length === 2) { window.pushed = true; observer.disconnect(); } });
+      observer.observe(${show}, { childList: true, subtree: true }); })()`);
     await s.key("ArrowRight");
-    const pushed = await s.evaluate(`new Promise((resolve) => { const look = () => { const frames = document.querySelectorAll('.show-frame');
-      if (frames.length === 2) resolve([...frames].map((frame) => getComputedStyle(frame).transform)); else requestAnimationFrame(look); }; look(); })`);
-    assert.equal(pushed.length, 2, "both slides are on screen during a push");
+    await s.until(`window.pushed`, "both slides are on screen during a push").catch(async (error) => {
+      await s.look("present-stuck");
+      throw new Error(`${error.message}, with ${await s.evaluate(`JSON.stringify({ slide: ${show}?.dataset.slide, ready: ${show}?.dataset.ready,
+        frames: document.querySelectorAll('.show-frame').length, calm: matchMedia('(prefers-reduced-motion: reduce)').matches })`)}`);
+    });
     await at(1);
     await bar("Pause");
     await sleep(2600);
@@ -1596,7 +1607,7 @@ const sections = {
     await s.key("ArrowRight");
     await at(1);
     await s.key("Escape");
-    await s.S("Emulation.setEmulatedMedia", { features: [] });
+    await s.S("Emulation.setEmulatedMedia", fullMotion);
     pass("Reduced motion shows every slide and layer without movement");
 
     const handout = async (layout) => {
