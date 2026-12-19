@@ -14,6 +14,7 @@ export function About({ onDownload, onShortcuts }: { onDownload: () => void; onS
     <div className="about-note">
       <strong>Your work is saved only in this browser.</strong>
       <p>Nothing you make is uploaded. Clearing this site's data deletes your project, so download a copy of anything you want to keep or move to another device.</p>
+      <p><strong>Using Safari, on a Mac, iPhone, or iPad?</strong> Safari can delete this site's data if you don't open FrameLab for 7 days. On iPhone and iPad, adding FrameLab to your Home Screen avoids this. Either way, download a copy of work you want to keep.</p>
       <button className="small-button primary" onClick={onDownload}><Download size={15} />Download project</button>
     </div>
     <div className="about-links">
