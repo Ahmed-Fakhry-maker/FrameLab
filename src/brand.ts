@@ -1,6 +1,7 @@
 // Brand kits change saved canvases directly, so one kit can restyle every
 // artboard, previews match results, and the whole change is one undo step.
-import { ASSET } from "./schema.ts";
+import { readDoc, writeDoc } from "./doc.ts";
+import { ASSET, isFlat } from "./schema.ts";
 import type { BrandKit, BrandLink, CanvasJson, FontRole, Layer, Page, PaletteRole } from "./schema.ts";
 
 export const roleLabels: Record<PaletteRole | FontRole, string> = {
@@ -67,7 +68,7 @@ function placeLogo(layer: Layer, kit: BrandKit, page?: { width: number; height: 
 
 /** Restyle one artboard. Returns the same page when the kit has nothing to change. */
 export function applyKit(page: Page, kit: BrandKit, { objectIds, includeManual }: BrandScope = {}) {
-  if (!page.json) return { page, changed: 0, skipped: 0 };
+  if (!page.json || isFlat(page)) return { page, changed: 0, skipped: 0 };
   const canvas = JSON.parse(page.json) as CanvasJson;
   let changed = 0, skipped = 0;
   const allowed = (brand: BrandLink, property: BrandProperty) => {
@@ -120,7 +121,7 @@ export function countLinks(pages: Page[]) {
     if (layer.objects) visit(layer.objects);
   });
   for (const page of pages) {
-    if (page.json) visit((JSON.parse(page.json) as CanvasJson).objects);
+    if (page.json && !isFlat(page)) visit((JSON.parse(page.json) as CanvasJson).objects);
     if (page.meta?.background) links++;
   }
   return links;
@@ -133,7 +134,12 @@ export function replaceFonts(pages: Page[], choices: Record<string, string>) {
     return !!next;
   };
   return pages.map((page) => {
-    if (!page.json) return page;
+    if (!page.json || page.type === "sheet") return page;
+    if (page.type === "doc") {
+      const doc = readDoc(page.json), { heading, body } = doc.look;
+      if (!choices[heading] && !choices[body]) return page;
+      return { ...page, json: writeDoc({ ...doc, look: { ...doc.look, heading: choices[heading] || heading, body: choices[body] || body } }) };
+    }
     const canvas = JSON.parse(page.json) as CanvasJson;
     let changed = false;
     const visit = (layers: Layer[]) => layers.forEach((layer) => {

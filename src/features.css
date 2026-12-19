@@ -1211,6 +1211,588 @@
   }
 }
 
+/* Documents and spreadsheets */
+.flat-toolbar {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 4px;
+  min-height: 53px;
+  padding: 6px 16px;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  scrollbar-width: thin;
+}
+.flat-toolbar > * {
+  flex: none;
+}
+.flat-toolbar select {
+  height: 32px;
+  max-width: 170px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface-soft);
+  color: var(--ink);
+  font-size: 12px;
+}
+.flat-toolbar .flat-space,
+.flat-status .flat-space {
+  flex: 1;
+}
+.flat-menu {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+}
+.flat-link {
+  display: flex;
+  flex: none;
+  gap: 8px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+.flat-link input {
+  flex: 1;
+  min-width: 0;
+  max-width: 360px;
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--ink);
+}
+.flat-body {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.flat-panel {
+  flex: none;
+  width: 272px;
+  overflow: auto;
+  border-left: 1px solid var(--border);
+  background: var(--surface);
+}
+.flat-panel .stacked-field {
+  display: block;
+  margin-bottom: 10px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.flat-panel .stacked-field > input,
+.flat-panel .stacked-field > select,
+.flat-panel .sheet-chart > select {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  height: 34px;
+  margin-top: 5px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-soft);
+  color: var(--ink);
+  font-size: 12px;
+}
+.flat-panel .stacked-field > input[aria-invalid="true"] {
+  border-color: #c0392b;
+}
+.flat-panel .stacked-field > input[type="range"] {
+  padding: 0;
+  border: 0;
+  accent-color: var(--accent);
+}
+.flat-panel .stacked-field > input[type="color"] {
+  padding: 3px;
+}
+.flat-pair,
+.flat-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.check-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  color: var(--ink);
+  font-size: 12px;
+}
+.check-field input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--accent);
+}
+.flat-status {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 4px;
+  min-height: 34px;
+  padding: 0 16px;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.flat-status .zoom-value {
+  min-width: 48px;
+  color: var(--ink);
+  font-size: 12px;
+}
+
+.doc-scroll {
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  padding: 24px 16px 40px;
+  background: var(--workspace);
+}
+.doc-pages {
+  position: relative;
+  margin: 0 auto;
+}
+.doc-stage {
+  position: absolute;
+  inset: 0 auto auto 0;
+  transform-origin: 0 0;
+}
+.doc-sheet {
+  position: absolute;
+  left: 0;
+  background: #fff;
+  box-shadow: 0 1px 3px #18273826, 0 6px 24px #18273812;
+}
+.doc-sheet > span {
+  position: absolute;
+  inset-inline: 0;
+  font-size: 12px;
+  line-height: 16px;
+  text-align: center;
+}
+/* Exports measure the same elements outside the window. */
+.doc-host {
+  position: fixed;
+  left: -20000px;
+  top: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+.doc-flow {
+  display: flow-root;
+  position: relative;
+  /* Fonts without a bold or italic file lean and thicken here too, as they do in exports. */
+  font-synthesis: weight style;
+  font-variant-ligatures: none;
+  font-kerning: normal;
+  text-rendering: geometricPrecision;
+  letter-spacing: 0;
+}
+.doc-stage > .doc-flow {
+  position: absolute;
+}
+.doc-fill {
+  float: left;
+  clear: left;
+  width: 0;
+}
+.doc-gap {
+  float: left;
+  clear: left;
+  width: 100%;
+}
+.doc-text {
+  outline: none;
+  caret-color: #067268;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+.doc-block {
+  box-sizing: border-box;
+  font: 400 var(--doc-size) / 1.6 var(--doc-body), sans-serif;
+  padding-bottom: calc(var(--doc-size) * 0.7);
+}
+.doc-title {
+  font: 700 calc(var(--doc-size) * 2.5333) / 1.2 var(--doc-heading), sans-serif;
+}
+.doc-h1 {
+  font: 700 calc(var(--doc-size) * 1.7333) / 1.3 var(--doc-heading), sans-serif;
+  padding-top: calc(var(--doc-size) * 0.6);
+  padding-bottom: calc(var(--doc-size) * 0.5);
+}
+.doc-h2 {
+  font: 700 calc(var(--doc-size) * 1.2667) / 1.4 var(--doc-heading), sans-serif;
+  padding-top: calc(var(--doc-size) * 0.4);
+  padding-bottom: calc(var(--doc-size) * 0.35);
+}
+.doc-quote {
+  font-size: calc(var(--doc-size) * 1.0667);
+  font-style: italic;
+  padding-left: calc(var(--doc-size) * 1.6);
+}
+.doc-bullet,
+.doc-number {
+  padding-left: calc(var(--doc-size) * 1.8);
+  padding-bottom: calc(var(--doc-size) * 0.3);
+}
+/* The marker is part of the first line, so it moves to the next page with it. */
+.doc-block[data-marker]::before {
+  content: attr(data-marker);
+  display: inline-block;
+  box-sizing: border-box;
+  width: calc(var(--doc-size) * 1.8);
+  margin-left: calc(var(--doc-size) * -1.8);
+  padding-right: calc(var(--doc-size) * 0.5);
+  text-align: right;
+  white-space: nowrap;
+}
+.doc-image,
+.doc-chart {
+  line-height: 0;
+  text-align: center;
+  cursor: default;
+}
+.doc-image > *,
+.doc-chart > * {
+  display: inline-block;
+  max-width: none;
+  vertical-align: top;
+}
+.doc-break {
+  min-height: 1px;
+  padding: 0;
+  cursor: default;
+}
+.doc-stage .doc-break::after {
+  content: "Page break";
+  display: block;
+  height: 0;
+  color: #6b7785;
+  font: 11px/20px "DM Sans Variable", "DM Sans", sans-serif;
+  text-align: center;
+}
+.doc-link {
+  color: #0b5d8f;
+}
+.doc-stage .doc-title[data-empty]::after,
+.doc-stage .doc-text > .doc-block[data-empty]:only-child::after,
+.doc-stage .doc-title[data-empty] + .doc-text[data-empty]:last-child::after {
+  color: #7b8794;
+  pointer-events: none;
+}
+.doc-stage .doc-block[data-empty] {
+  position: relative;
+}
+.doc-stage .doc-title[data-empty]::after {
+  content: "Title";
+  position: absolute;
+  left: 0;
+  bottom: calc(var(--doc-size) * 0.7);
+}
+.doc-outline {
+  display: grid;
+}
+.doc-outline button {
+  min-height: 30px;
+  overflow: hidden;
+  padding: 4px 6px;
+  border-radius: 5px;
+  color: var(--ink);
+  font-size: 12px;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.doc-outline button:hover {
+  background: var(--surface-hover);
+}
+.doc-outline .h1 {
+  padding-left: 16px;
+}
+.doc-outline .h2 {
+  padding-left: 28px;
+  color: var(--muted);
+}
+
+.formula-bar {
+  display: flex;
+  flex: none;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  font-size: 13px;
+}
+.formula-bar output {
+  flex: none;
+  min-width: 84px;
+  padding: 8px 12px;
+  border-right: 1px solid var(--border);
+  color: var(--muted);
+  text-align: center;
+}
+.formula-bar input {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 12px;
+  background: var(--surface);
+  color: var(--ink);
+}
+.sheet-scroll {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 13px;
+  cursor: cell;
+  user-select: none;
+}
+.sheet-scroll:focus-visible {
+  outline: none;
+}
+.sheet-canvas {
+  position: relative;
+}
+.sheet-heads {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  background: var(--surface-soft);
+  box-shadow: 0 1px 0 var(--border-strong);
+}
+.sheet-heads > span,
+.sheet-row > span {
+  position: absolute;
+  top: 0;
+  height: 100%;
+  box-sizing: border-box;
+  border-right: 1px solid var(--border);
+}
+.sheet-heads > span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+.sheet-heads .sheet-corner {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--surface-soft);
+}
+.sheet-heads i {
+  position: absolute;
+  top: 0;
+  right: -4px;
+  z-index: 1;
+  width: 9px;
+  height: 100%;
+  cursor: col-resize;
+  touch-action: none;
+}
+.sheet-heads i:hover {
+  background: var(--accent-border);
+}
+.sheet-row {
+  position: absolute;
+  left: 0;
+  width: 100%;
+  border-bottom: 1px solid var(--border);
+  box-sizing: border-box;
+}
+.sheet-row > [role="gridcell"] {
+  overflow: hidden;
+  padding: 0 6px;
+  line-height: 27px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.sheet-row > [role="rowheader"] {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  display: block;
+  background: var(--surface-soft);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 27px;
+  text-align: center;
+  cursor: pointer;
+}
+.sheet-heads > .chosen,
+.sheet-row > [role="rowheader"].chosen {
+  background: var(--accent-soft);
+  color: var(--ink);
+}
+.sheet-row > .wrong {
+  color: #b3261e;
+}
+:root[data-theme="dark"] .sheet-row > .wrong {
+  color: #ff9d94;
+}
+.sheet-layer {
+  position: absolute;
+  z-index: 1;
+  pointer-events: none;
+}
+.sheet-layer > * {
+  position: absolute;
+  box-sizing: border-box;
+}
+.sheet-area {
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.sheet-active {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+.sheet-filling {
+  border: 1px dashed var(--accent);
+}
+.sheet-fill {
+  width: 9px;
+  height: 9px;
+  border: 1px solid var(--surface);
+  background: var(--accent);
+  cursor: crosshair;
+  pointer-events: auto;
+  touch-action: none;
+}
+.sheet-layer > input {
+  z-index: 2;
+  padding: 0 5px;
+  border: 2px solid var(--accent);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 13px;
+  pointer-events: auto;
+  user-select: text;
+}
+.sheet-chart {
+  margin-bottom: 18px;
+}
+.sheet-chart > div > svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin-bottom: 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.pdf-modal {
+  width: 560px;
+  max-width: calc(100vw - 24px);
+}
+.modal-field > input {
+  min-height: 40px;
+  padding: 0 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 5px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 13px;
+}
+.pdf-pages {
+  display: grid;
+  gap: 1px;
+  max-height: 240px;
+  margin: 0 0 16px;
+  padding: 0;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--border);
+  list-style: none;
+}
+.pdf-pages li {
+  display: grid;
+  grid-template-columns: 28px 66px 1fr;
+  align-items: baseline;
+  gap: 8px;
+  padding: 9px 12px;
+  background: var(--surface);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.pdf-pages small {
+  color: var(--muted);
+  white-space: nowrap;
+}
+.pdf-kind {
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: var(--surface-hover);
+  color: var(--ink);
+  font-size: 11px;
+  text-align: center;
+}
+.pdf-kind.text {
+  background: var(--accent-soft);
+}
+.pdf-kind.scan {
+  background: #fdf0d8;
+  color: #6b4300;
+}
+.modal .pdf-note {
+  padding: 10px 12px;
+  border-radius: 7px;
+  background: #fdf0d8;
+  color: #6b4300;
+}
+@media (max-width: 1100px) {
+  .flat-panel {
+    position: absolute;
+    inset: 0 0 0 auto;
+    z-index: 6;
+    visibility: hidden;
+    max-width: 100%;
+    box-shadow: var(--shadow-popup);
+  }
+  .flat-panel.open {
+    visibility: visible;
+  }
+}
+@media (pointer: coarse), (max-width: 760px) {
+  .flat-toolbar .icon-button,
+  .flat-status .icon-button,
+  .flat-status .zoom-value {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .flat-toolbar select,
+  .flat-panel .stacked-field > input,
+  .flat-panel .stacked-field > select {
+    height: 44px;
+    font-size: 16px;
+  }
+  .formula-bar input,
+  .sheet-layer > input {
+    font-size: 16px;
+  }
+  .flat-toolbar {
+    padding: 4px 8px;
+  }
+}
+.flat-panel .flat-pair > label.stacked-field {
+  margin-top: 0;
+}
+/* Documents and spreadsheets have no tool dock, so they use its room on phones. */
+.main-editor:has(.flat-toolbar) {
+  margin-bottom: 0;
+}
 /* About */
 .about-note {
   margin: 20px 0;

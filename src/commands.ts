@@ -5,10 +5,13 @@ import { BOARD_BACKGROUND } from "./board.ts";
 import { copyConnectors, shift, companions } from "./boardLayers.ts";
 import { freshIds, named } from "./editor.ts";
 import type { DesignObject } from "./editor.ts";
-import { paperOf } from "./paper.ts";
+import { paperOf, paperSizes } from "./paper.ts";
 import { canonical } from "./render.ts";
-import { refreshIds } from "./schema.ts";
-import type { Page } from "./schema.ts";
+import { newDoc, writeDoc } from "./doc.ts";
+import { isFlat, refreshIds } from "./schema.ts";
+import type { Page, PageType } from "./schema.ts";
+import { writeSheet } from "./sheet.ts";
+import type { Sheet } from "./sheet.ts";
 import { moveItem } from "./slides.ts";
 import { useProject } from "./store.ts";
 
@@ -52,9 +55,24 @@ export async function addBoard() {
   }]);
 }
 
+const numbered = (name: string, type: PageType) => {
+  const count = state().pages.filter((page) => page.type === type).length;
+  return count ? `${name} ${count + 1}` : name;
+};
+/** Add an empty document, on the same paper as the page it was started from. */
+export function addDoc() {
+  const { pages, activeId } = state(), current = pages.find((page) => page.id === activeId);
+  const { width, height } = current && paperOf(current) && current.type !== "sheet" ? current : paperSizes[0];
+  return insertPages([{ id: crypto.randomUUID(), name: numbered("Document", "doc"), type: "doc", width, height, json: writeDoc(newDoc()) }]);
+}
+export const addSheet = (sheet: Sheet = { rows: [] }, name = numbered("Spreadsheet", "sheet")) => insertPages([{
+  id: crypto.randomUUID(), name: clip(name), type: "sheet", width: paperSizes[0].width, height: paperSizes[0].height, json: writeSheet(sheet),
+}]);
+
 export async function duplicatePage(id: string) {
   const source = state().pages.find((page) => page.id === id);
   if (!source) return;
+  if (isFlat(source)) return insertPages([{ ...source, id: crypto.randomUUID(), name: clip(`${source.name} copy`) }], id);
   const copy = source.json ? refreshIds(source.json) : null;
   const review = source.meta?.review?.flatMap((flag) => {
     const objectId = copy?.ids.get(flag.objectId);

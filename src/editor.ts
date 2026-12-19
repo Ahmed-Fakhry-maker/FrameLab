@@ -12,10 +12,18 @@ import {
 import type { StaticCanvas } from "fabric";
 import { addAsset, assetUrl } from "./assets.ts";
 import { fontAvailable, loadFonts } from "./fonts.ts";
-import type { BrandLink, ConnectorLink, Entrance, LayerVideo, LayoutHints, ListKind, Panel, PhotoAdjust, PhotoCutout, PhotoPatch } from "./schema.ts";
+import type { BrandLink, ChartLink, ConnectorLink, Entrance, LayerVideo, LayoutHints, ListKind, Panel, PhotoAdjust, PhotoCutout, PhotoPatch } from "./schema.ts";
 import "./text.ts";
-FabricObject.customProperties = ["id", "layerName", "iconName", "brand", "layout", "link", "list", "adjust", "cutout", "retouch", "entrance", "video", "panel", "connector"];
+FabricObject.customProperties = ["id", "layerName", "iconName", "brand", "layout", "link", "list", "adjust", "cutout", "retouch", "entrance", "video", "panel", "connector", "chart"];
 Object.assign(FabricObject.ownDefaults, { originX: "left", originY: "top" });
+// Fabric leaves locks out of saved layers. Write them only when they are on, so other layers stay the same.
+const lockKeys = ["lockMovementX", "lockMovementY", "lockScalingX", "lockScalingY", "lockRotation"] as const, toObject = FabricObject.prototype.toObject;
+FabricObject.prototype.toObject = function (this: DesignObject, include: never[] = []) {
+  // Fabric holds text still while someone types in it, and keeps its own settings aside until then.
+  const typing = this as { isEditing?: boolean; _savedProps?: Partial<DesignObject> }, kept = typing.isEditing ? typing._savedProps : undefined;
+  const locked = this.connector ? [] : lockKeys.filter((key) => kept?.[key] ?? this[key]);
+  return { ...toObject.call(this, include), ...Object.fromEntries(locked.map((key) => [key, true])) };
+} as typeof toObject;
 export type DesignObject = FabricObject & {
   id?: string;
   layerName?: string;
@@ -33,6 +41,8 @@ export type DesignObject = FabricObject & {
   panel?: Panel;
   /** Makes a path follow two other layers. */
   connector?: ConnectorLink;
+  /** Makes a group show a chart from a spreadsheet. */
+  chart?: ChartLink;
   /** Where this layer leads when clicked in a PDF. */
   link?: string;
   /** Marks every line of a text layer as a list item. */

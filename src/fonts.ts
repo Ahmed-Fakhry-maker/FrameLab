@@ -17,7 +17,8 @@ import playfairRegular from "@fontsource/playfair-display/files/playfair-display
 import playfairBold from "@fontsource/playfair-display/files/playfair-display-latin-700-normal.woff2?url";
 import spaceRegular from "@fontsource/space-grotesk/files/space-grotesk-latin-400-normal.woff2?url";
 import spaceBold from "@fontsource/space-grotesk/files/space-grotesk-latin-700-normal.woff2?url";
-import { walkLayers } from "./schema.ts";
+import { readDoc } from "./doc.ts";
+import { isFlat, walkLayers } from "./schema.ts";
 import type { CanvasJson, Page } from "./schema.ts";
 
 type FontFile = { weight: "400" | "700"; url: string };
@@ -85,7 +86,8 @@ export function fontAvailable(family: string) {
 }
 export function missingFonts(pages: Page[]) {
   const families = new Set(pages.flatMap((page) =>
-    page.json ? [...fontsIn(JSON.parse(page.json) as CanvasJson)] : []));
+    page.type === "doc" ? [readDoc(page.json).look].flatMap(({ heading, body }) => [heading, body])
+      : page.json && !isFlat(page) ? [...fontsIn(JSON.parse(page.json) as CanvasJson)] : []));
   return [...families].filter((family) => !fontAvailable(family)).sort();
 }
 /** A sensible starting choice when a font is unavailable. */

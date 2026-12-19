@@ -42,6 +42,9 @@ The security headers only allow files from the site itself. Adding analytics, st
 - Remove a photo's background and correct the outline with a brush, or paint over an object to erase it. Both run on your device, so photos are never uploaded.
 - Present artboards as slides, fullscreen, with transitions, entrance effects, timed slides, speaker notes, sound, and video. Move with the keyboard, a click, or a swipe. Sort slides by dragging, skip some, and print handouts.
 - Brainstorm on whiteboards with no edges: sticky notes, sections, freehand drawing, and connectors that follow what they join. Export the whole board or one section.
+- Write documents whose text flows from page to page, with headings, lists, links, pictures, page breaks, page numbers, and an outline. Exports have the same pages as the editor.
+- Import PDF files. Text and pictures become layers you can change, and the rest stays behind them in a locked picture. Before importing, see which pages are editable or scanned and which fonts will be replaced. PDF pages can also be downloaded as PNG.
+- Work with spreadsheets: formulas, sorting, filters, number formats, and CSV files. Put a chart on any artboard or document, and it follows its numbers. CSV files carry values only, without formulas, looks, or charts.
 - Replace a picture while keeping its frame. Set its focal point, and choose how a layer is anchored when resized.
 - Add eight shapes, text, botanical photos, and uploaded images. Drag shapes, text, photos, icons, or image files to an exact position on any artboard, including after panning and zooming.
 - Build a CV from ready-made blocks: name and contact, profile, experience, education, skills, languages, and certificates. Blocks copy the style of the page they join.
@@ -86,6 +89,8 @@ The security headers only allow files from the site itself. Adding analytics, st
 | While presenting: pause / notes | P / N                         |
 | On a whiteboard: note / section | N / S                         |
 | On a whiteboard: connect / draw | C / D                         |
+| In a document: link / page break | Ctrl/⌘ K / Ctrl/⌘ Enter    |
+| In a spreadsheet: edit cell / clear | F2 or Enter / Delete     |
 | Deselect / close dialog       | Escape                          |
 | View shortcuts                | ?                               |
 
@@ -97,7 +102,7 @@ These checks run the production build in a clean headless browser, so build firs
 npm run build
 npm test                  # Geometry, saved files, brand kits, and template checks
 npm run test:browser      # Editing, phones, touch, themes, and exports
-npm run test:acceptance   # Old projects, recovery, PDFs, CVs, photo editing, templates, brand kits, and resizing
+npm run test:acceptance   # Old projects, recovery, PDFs, CVs, documents, spreadsheets, photo editing, templates, brand kits, and resizing
 ```
 
 Run part of the acceptance suite by naming sections, for example `node scripts/acceptance.mjs brand resize`.
@@ -119,6 +124,11 @@ The smoke test launches an isolated headless Chromium profile and checks 16 resp
 - `src/cutout.ts`, `src/erase.ts`: finding a photo's subject, and filling erased areas. `src/photoTools.ts` runs them in `src/photoWorker.ts` and stores the results.
 - `src/slides.ts`: what plays when. `src/slideView.ts` draws a separate copy of a slide, `src/slideShow.ts` runs the show, and `src/Presenter.tsx` is its screen.
 - `src/board.ts`: whiteboard rules, such as what is in a section and how a connector runs. `src/boardLayers.ts` applies them to the canvas, `src/BoardCanvas.tsx` shows the board, and `src/BoardBar.tsx` is its toolbar.
+- `src/doc.ts`, `src/docLayout.ts`, `src/docClipboard.ts`: document editing rules, breaking documents into pages, and copy and paste. `src/DocEditor.tsx` is the editor.
+- `src/formula.ts`, `src/sheet.ts`: formulas, and cells, sorting, filters, and CSV files. `src/SheetEditor.tsx` is the editor.
+- `src/chart.ts`, `src/chartLayers.ts`: drawing charts, and keeping them in step with their spreadsheet.
+- `src/pdfRead.ts`, `src/pdfImport.ts`, `src/PdfDialog.tsx`: what in a PDF can be edited, turning it into artboards, and the report before importing.
+- `src/print.ts`, `src/zip.ts`: the pages of a document or spreadsheet for exports, and several pictures in one file.
 - `src/media.ts`, `src/handout.ts`: adding sound and video files, and printed handouts.
 - `src/templates.ts`, `src/brand.ts`, `src/resize.ts`, `src/layout.ts`: templates, brand kits, and resizing.
 - `scripts/templates/`: source of the template library. Run `npm run templates` to redraw `public/templates`.

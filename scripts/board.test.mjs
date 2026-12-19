@@ -1,7 +1,7 @@
 // Checks for whiteboard rules: connectors, sections, and turning a board into a page. These run in Node.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { belongs, boardBounds, boardPage, connectorPath, layerBox, printable, sectionsIn } from "../src/board.ts";
+import { belongs, boardBounds, boardPage, connectorPath, layerBox, sectionsIn } from "../src/board.ts";
 import { snapBounds } from "../src/geometry.ts";
 import { normalizeCanvas, parseProject, refreshIds } from "../src/schema.ts";
 import { playable } from "../src/slides.ts";
@@ -39,8 +39,6 @@ test("a board becomes a page that fits it, wherever it is", () => {
   assert.deepEqual([huge.width, huge.height], [8000, 26]);
   assert.ok(Math.abs(objects(huge)[1].scaleX - 0.08) < 0.001);
   assert.deepEqual([boardPage(board([])).width, boardPage(board([])).height], [2040, 1200]);
-  const slide = { ...far, type: "slide" };
-  assert.equal(printable(slide), slide, "other pages are left alone");
   const { left, top, width, height } = layerBox({ type: "Rect", left: 100, top: 100, width: 200, height: 100, angle: 90 });
   assert.deepEqual([left, top, width, height].map(Math.round), [0, 100, 100, 200]);
 });

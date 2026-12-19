@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Palette } from "lucide-react";
-import { printable } from "./board";
+import { firstPage } from "./print";
 import { applyKit, countLinks } from "./brand";
 import { FontChoice } from "./FontDialog";
 import { fontAvailable, loadFont, rememberFonts, suggestFont } from "./fonts";
@@ -53,7 +53,7 @@ export function BrandDialog({ kit, pages, activeId, selectedIds, onApply }: Prop
         if (latest.current !== plan.key) return;
         // The saved artboard and its preview come from the same rendered canvas.
         results.push(await withSurface(page, async (canvas) => ({
-          page: { ...page, json: serialize(canvas) }, url: page.type === "board" ? await withSurface(printable({ ...page, json: serialize(canvas) }), thumbnail) : await thumbnail(canvas),
+          page: { ...page, json: serialize(canvas) }, url: page.type === "board" ? await withSurface(await firstPage({ ...page, json: serialize(canvas) }), thumbnail) : await thumbnail(canvas),
         })));
         if (latest.current === plan.key) setPreview({ key: plan.key, results: [...results] });
       }
