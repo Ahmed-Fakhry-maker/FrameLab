@@ -11,7 +11,7 @@ import { loadFont } from "./fonts";
 import { PageFields } from "./PageFields";
 import {
   calculate, cellAt, cellsIn, CHART_LIMIT, chartData, chartKinds, clearCells, COLUMN_LIMIT, COLUMN_WIDTH, currencies, dataRows, editText, fillArea, filterKinds, formatValue,
-  hasHeader, hiddenRows, moveFormula, parseCsv, readArea, readSheet, resizeSheet, ROW_LIMIT, setCells, sortRows, styleAt, styleCells, tableAround, toCsv, typeCell, widthOf, writeArea, writeSheet,
+  hasHeader, hiddenRows, moveFormula, parsePasted, readArea, readSheet, resizeSheet, ROW_LIMIT, setCells, sortRows, styleAt, styleCells, tableAround, toCsv, typeCell, widthOf, writeArea, writeSheet,
 } from "./sheet";
 import type { Cell, Chart, ChartKind, Filter, FilterKind, NumberFormat, Sheet } from "./sheet";
 import { ToolButton } from "./ToolButton";
@@ -177,8 +177,7 @@ export function SheetEditor({ page, pages, pendingRef, onChange, onPage, onTrave
     event.preventDefault();
     const text = event.clipboardData.getData("text/plain").replaceAll("\r\n", "\n"), own = copied?.text === text ? copied : null;
     if (!text && !own) return;
-    // Other spreadsheets copy cells as lines of tab-separated text, so commas in them stay in their cell.
-    const cells: (Cell | string)[][] = own?.cells ?? parseCsv(text.includes("\t") || text.includes('"') ? text : text.split("\n").map((line) => `"${line.replaceAll('"', '""')}"`).join("\n"), "\t");
+    const cells: (Cell | string)[][] = own?.cells ?? parsePasted(text);
     const high = cells.length, wide = Math.max(1, ...cells.map((row) => row.length));
     // One copied cell fills everything that is selected.
     const { bottom, right } = high === 1 && wide === 1 ? area : { bottom: area.top + high - 1, right: area.left + wide - 1 };

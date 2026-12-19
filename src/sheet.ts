@@ -349,6 +349,15 @@ export function parseCsv(source: string, given?: "," | ";" | "\t"): string[][] {
   }
   return rows;
 }
+/**
+ * Cells from the clipboard. Other spreadsheets copy rows as lines of tab-separated text, so commas stay in
+ * their cell, and a line without tabs is one cell. Excel also ends the last row with a line break, which
+ * starts no row of its own: as one, it would clear the cell below what was pasted.
+ */
+export function parsePasted(source: string): string[][] {
+  const text = source.replaceAll("\r\n", "\n").replace(/\n$/, "");
+  return parseCsv(text.includes("\t") || text.includes('"') ? text : text.split("\n").map((line) => `"${line.replaceAll('"', '""')}"`).join("\n"), "\t");
+}
 /** Text that another spreadsheet would run as a formula. */
 const runs = /^[=+@\t\r-]/;
 /** Cells from a CSV file. Text that looks like a formula stays text. */

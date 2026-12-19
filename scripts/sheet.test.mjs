@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { CellError } from "../src/formula.ts";
 import {
-  calculate, cellAt, chartData, dataRows, editText, fillArea, formatValue, hiddenRows, parseCsv, parseSheet, readArea, readSheet, resizeSheet, setCells,
+  calculate, cellAt, chartData, dataRows, editText, fillArea, formatValue, hiddenRows, parseCsv, parsePasted, parseSheet, readArea, readSheet, resizeSheet, setCells,
   sheetFromCsv, sortRows, styleCells, tableAround, toCsv, typeCell, writeSheet,
 } from "../src/sheet.ts";
 
@@ -112,6 +112,16 @@ test("CSV fields with quotes, separators, and line breaks come back the same", (
   assert.deepEqual(parseCsv("1,234\t5,678\nSmith, John\tNY", "\t"), [["1,234", "5,678"], ["Smith, John", "NY"]]);
   const source = sheet([["Name", "Note"], ['O"Neil, J', "two\nlines"], ["007", -5], ["'-dash", " pad "], [true, 0.5]]);
   assert.deepEqual(sheetFromCsv(toCsv(source)).sheet.rows, source.rows);
+});
+test("cells pasted from another spreadsheet keep their commas and add no empty row", () => {
+  // Excel ends the last copied row with a line break. Google Sheets does not.
+  assert.deepEqual(parsePasted("1,234\t5,678\r\nSmith, John\tNY\r\n"), [["1,234", "5,678"], ["Smith, John", "NY"]]);
+  assert.deepEqual(parsePasted("Smith, John\r\nDoe, Jane\r\n"), [["Smith, John"], ["Doe, Jane"]]);
+  assert.deepEqual(parsePasted("Smith, John\r\n"), [["Smith, John"]], "one copied cell stays one cell, so it can fill a selection");
+  assert.deepEqual(parsePasted("Smith, John"), [["Smith, John"]]);
+  assert.deepEqual(parsePasted('"two\nlines"\tx\r\n'), [["two\nlines", "x"]]);
+  assert.deepEqual(parsePasted("a\n\n"), [["a"], [""]], "an empty cell copied under another still counts");
+  assert.deepEqual(parsePasted("\r\n"), [[""]], "one empty copied cell clears where it lands");
 });
 test("formula-like text never runs, here or in another spreadsheet", () => {
   const { sheet: opened } = sheetFromCsv('=1+1,"=HYPERLINK(""http://x"")",+5,@a,-3\n');
