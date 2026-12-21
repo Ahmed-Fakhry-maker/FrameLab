@@ -56,6 +56,19 @@ type Read = { page: PDFPageProxy; report: PageReport; parts: PageParts; viewport
 type Drawn = { source: CanvasImageSource; width: number; height: number };
 const known = [...bundledFonts, ...systemFonts];
 const canvasOf = (width: number, height: number) => Object.assign(document.createElement("canvas"), { width, height });
+/** Give the browser a turn, then go on. Unlike timers, messages keep their pace in a background tab. */
+const pause = (next: () => void) => { const { port1, port2 } = new MessageChannel(); port1.onmessage = () => { port1.close(); next(); }; port2.postMessage(null); };
+/**
+ * pdf.js waits for the screen's next frame before each step of a drawing. A tab in the background gets no
+ * frames, so reading or importing a file would stop there until someone came back. Nothing drawn here is on
+ * screen, so go on without frames, as pdf.js itself does for printing, and pause between the steps instead.
+ */
+async function render(page: PDFPageProxy, options: object) {
+  const task = page.render(options as Parameters<PDFPageProxy["render"]>[0]);
+  Object.assign(task._internalRenderTask as unknown as object, { _useRequestAnimationFrame: false });
+  task.onContinue = pause;
+  await task.promise;
+}
 
 /** pdf.js hands a picture over as a bitmap, or as bytes when the browser has no better way. */
 function pictureOf(found: unknown): Drawn | undefined {
@@ -81,10 +94,10 @@ async function read({ pdf, protected: locked }: OpenPdf, number: number): Promis
   let operations: { fnArray: number[]; argsArray: unknown[][] } = { fnArray: [], argsArray: [] };
   // A first pass draws nothing. It loads the fonts and pictures, and shows every step of the page
   // with the same numbers the drawing itself uses later.
-  await page.render({
+  await render(page, {
     canvas: canvasOf(1, 1), viewport,
     operationsFilter: (index: number, list: typeof operations) => { operations = list; return list.fnArray[index] === OPS.dependency; },
-  } as unknown as Parameters<PDFPageProxy["render"]>[0]).promise;
+  });
   const stored = (id: string): unknown => { const objects = id.startsWith("g_") ? page.commonObjs : page.objs; return objects.has(id) ? objects.get(id) : undefined; };
   const groups = await pdf.getOptionalContentConfig();
   const parts = readParts(operations, OPS as unknown as Record<string, number>, viewport.transform, { width, height },
@@ -117,7 +130,7 @@ export async function inspectPage(file: OpenPdf, number: number): Promise<PageRe
 async function draw(page: PDFPageProxy, scale: number, keep?: (index: number) => boolean) {
   const base = page.getViewport({ scale }), most = Math.min(1, Math.sqrt(40_000_000 / (base.width * base.height)), 16_000 / Math.max(base.width, base.height));
   const viewport = page.getViewport({ scale: scale * most }), canvas = canvasOf(Math.max(1, Math.round(viewport.width)), Math.max(1, Math.round(viewport.height)));
-  await page.render({ canvas, viewport, background: "#ffffff", ...(keep ? { operationsFilter: keep } : {}) } as Parameters<PDFPageProxy["render"]>[0]).promise;
+  await render(page, { canvas, viewport, background: "#ffffff", ...(keep ? { operationsFilter: keep } : {}) });
   return canvas;
 }
 const toBlob = (canvas: HTMLCanvasElement, type = "image/png") => new Promise<Blob>((resolve, reject) =>

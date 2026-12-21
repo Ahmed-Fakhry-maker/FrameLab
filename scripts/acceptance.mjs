@@ -2372,6 +2372,21 @@ const sections = {
     assert.ok(copy.some(({ text }) => text === "THE BOTANICAL EDIT") && copy.some(({ layerName }) => layerName === "Picture"), "text and pictures are editable again");
     await s.look("pdf-own");
     pass("A PDF made here can be opened and edited again");
+
+    // People start a long import and look at something else meanwhile. The browser then gives this tab no frames.
+    const other = await s.browser.openPage();
+    await other.S("Page.bringToFront");
+    await s.until("document.hidden", "another tab is in front");
+    await pick(put("meanwhile.pdf", sample));
+    await inspected();
+    await s.click(".modal .modal-primary");
+    await s.waitPages(count + 7);
+    assert.ok(await s.evaluate("document.hidden"), "the tab was in the background all along");
+    await other.close();
+    await s.S("Page.bringToFront");
+    await s.ready();
+    assert.deepEqual((await s.saved()).pages.slice(-4).map(({ name }) => name), ["meanwhile 1", "meanwhile 2", "meanwhile 3 (scan)", "meanwhile 4"]);
+    pass("A PDF is read and imported while its tab is in the background");
     await s.end();
   },
 
