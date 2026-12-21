@@ -21,6 +21,8 @@ import {
   Eye,
   EyeOff,
   FilePlus2,
+  FileText,
+  FileUp,
   FolderOpen,
   Frame,
   GripVertical,
@@ -44,6 +46,7 @@ import {
   Shapes,
   Square,
   StickyNote,
+  Table2,
   Type,
   Undo2,
   UnlockKeyhole,
@@ -62,9 +65,19 @@ import {
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { latestBackup } from "./assets";
+import { CHART_FONT, CHART_SIZE } from "./chart";
+import { chartLayer, drawChart, refreshCharts } from "./chartLayers";
+import { readDoc, textOf, writeDoc, parseDoc } from "./doc";
+import { DocEditor } from "./DocEditor";
+import { SheetEditor } from "./SheetEditor";
+import { readSheet, sheetFromCsv } from "./sheet";
+import type { Chart } from "./sheet";
+import { PdfDialog } from "./PdfDialog";
+import { firstPage, printPages } from "./print";
+import { zip } from "./zip";
 import { markManual, paint, replaceFonts } from "./brand";
 import {
-  addBlankPage, addBoard, duplicatePage, insertObject, insertPages, movePage, nudge, pasteObject, removePage, setPageSize,
+  addBlankPage, addBoard, addDoc, addSheet, duplicatePage, insertObject, insertPages, movePage, nudge, pasteObject, PAGE_LIMIT, removePage, setPageSize,
   toggleGroup, updatePage,
 } from "./commands";
 import { defaultFonts, loadDesignImage, makeElement, named, palette } from "./editor";
@@ -85,7 +98,7 @@ import { ArtboardCanvas, ArtboardPreview } from "./ArtboardCanvas";
 import { BoardBar } from "./BoardBar";
 import { BoardCanvas } from "./BoardCanvas";
 import type { BoardMode, Pen } from "./BoardCanvas";
-import { boardBounds, boardPage, printable, sectionsIn } from "./board";
+import { boardBounds, boardPage, sectionsIn } from "./board";
 import { addPanel, BOARD_FONT, connect, routeConnectors, withoutConnectors } from "./boardLayers";
 import { BrandDialog } from "./BrandDialog";
 import { BrandPanel } from "./BrandPanel";
@@ -108,8 +121,8 @@ import { isBold as heavy, setList, styleLayer, styleOf } from "./text";
 import { FontDialog } from "./FontDialog";
 import { LayerSettings } from "./LayerSettings";
 import { cropPhoto, renderPhoto } from "./photoRender";
-import { LAYER_LIMIT, parseAdjust } from "./schema";
-import type { PhotoAdjust } from "./schema";
+import { isArtboard, isFlat, LAYER_LIMIT, parseAdjust } from "./schema";
+import type { CanvasJson, PhotoAdjust } from "./schema";
 import { coverImage } from "./resize";
 import { ResizeDialog } from "./ResizeDialog";
 import { ReviewList } from "./ReviewList";
@@ -123,7 +136,7 @@ import "./features.css";
 type Tool = "select" | "hand" | "text" | "shapes" | "images" | "templates" | "brand";
 type PdfPages = "one" | "same" | "all";
 type Placement = { x: number; y: number; canvas: Canvas; pageId: string };
-type Modal = "export" | "about" | "shortcuts" | "projects" | "preview" | "resize" | "brand" | "fonts" | "crop" | "cutout" | "erase" | "sort" | "replace" | null;
+type Modal = "export" | "about" | "shortcuts" | "projects" | "preview" | "resize" | "brand" | "fonts" | "crop" | "cutout" | "erase" | "sort" | "replace" | "pdf" | null;
 /** Artboards beyond this many stay on screen as pictures until they are selected. */
 const LIVE_ARTBOARDS = 6;
 function useMediaQuery(query: string) {
@@ -247,6 +260,10 @@ function App() {
   const workspace = useRef<HTMLDivElement>(null);
   const importing = useRef<HTMLInputElement>(null);
   const imageInput = useRef<HTMLInputElement>(null);
+  const pdfInput = useRef<HTMLInputElement>(null);
+  const [pdfFile, setPdfFile] = useState<File | null>(null);
+  /** Saves typing in a document or spreadsheet that has not reached the project yet. */
+  const pending = useRef<(() => void) | null>(null);
   const clipboard = useRef<FabricObject | null>(null);
   const busyCanvases = useRef(new Set<Canvas>());
   const thumbnails = useThumbnails();
@@ -297,10 +314,12 @@ function App() {
   const activePage =
     project.pages.find((p) => p.id === project.activeId) || project.pages[0];
   const board = activePage.type === "board";
+  // Documents and spreadsheets bring their own tools instead of a canvas.
+  const flat = isFlat(activePage);
   const boardMode = board && boardTool.page === activePage.id ? boardTool.mode : "select";
   const connectFrom = boardMode === "connect" ? boardTool.from : null;
   // Artboards share one workspace. A whiteboard has one to itself.
-  const artboards = project.pages.filter((page) => page.type !== "board");
+  const artboards = project.pages.filter(isArtboard);
   const boardLayout = artboards.map((page, index) => ({
     page, x: artboards.slice(0, index).reduce((x, p) => x + p.width + 80, 0), y: 0,
   }));
@@ -326,7 +345,7 @@ function App() {
   const keepFonts = (fonts: string[]) => setKeptFonts((kept) => [...kept, ...fonts]);
   const boardWidth = artboards.reduce((width, p) => width + p.width + 80, -80);
   const focusBoard = useCallback((id: string, scale: number) => {
-    const all = useProject.getState().pages, page = all.find((item) => item.id === id), pages = all.filter(({ type }) => type !== "board");
+    const all = useProject.getState().pages, page = all.find((item) => item.id === id), pages = all.filter(isArtboard);
     if (page?.type === "board") {
       const box = boardBounds(page);
       setPan(box ? { x: -(box.left + box.width / 2) * scale, y: -(box.top + box.height / 2) * scale + BOARD_BAR / 2 } : { x: 0, y: 0 });
@@ -456,7 +475,7 @@ function App() {
       resize.disconnect();
       el.removeEventListener("wheel", wheel);
     };
-  }, [ready, boardId, activePage.width, activePage.height, focusBoard, fitBoard]);
+  }, [ready, boardId, flat, activePage.width, activePage.height, focusBoard, fitBoard]);
   const notify = useCallback((text: string) => {
     setToast(text);
     if (toastTimer.current) clearTimeout(toastTimer.current);
@@ -495,10 +514,19 @@ function App() {
     if (canvas.current === c) sync();
   }, [sync, notify]);
   const commit = useCallback((mergeKey?: string, changes?: Partial<Page>) => {
+    pending.current?.();
     const s = useProject.getState();
     const c = canvases.current.get(s.activeId);
     if (c) commitCanvas(s.activeId, c, mergeKey, changes);
   }, [commitCanvas]);
+  const changeFlat = useCallback((id: string, json: string, mergeKey?: string) => {
+    const s = useProject.getState(), page = s.pages.find((item) => item.id === id);
+    if (!page || page.json === json) return;
+    const next = { ...page, json }, pages = s.pages.map((item) => item === page ? next : item);
+    // Charts on other pages change together with their numbers, as one step to undo.
+    s.commit(page.type === "sheet" ? refreshCharts(pages, next) : pages, undefined, mergeKey && `${mergeKey}:${id}`);
+  }, []);
+  const travel = useCallback((direction: number) => { pending.current?.(); useProject.getState().travel(direction); }, []);
   const markBusy = useCallback((c: Canvas, value: boolean) => {
     if (value) busyCanvases.current.add(c);
     else busyCanvases.current.delete(c);
@@ -544,10 +572,11 @@ function App() {
       for (const page of stale) {
         await idle();
         if (cancelled) return;
-        try { setThumbnail(page, await withSurface(printable(page), thumbnail)); }
+        try { setThumbnail(page, await withSurface(await firstPage(page), thumbnail)); }
         catch { /* The artboard itself reports anything it cannot open. */ }
       }
-    }, 120);
+    // Laying out a long document again for every few letters would slow typing down.
+    }, stale.some(isFlat) ? 900 : 120);
     return () => { cancelled = true; clearTimeout(timer); };
   }, [project.pages]);
   // Hiding the warning covers one failure. A later one has to be seen again.
@@ -895,9 +924,9 @@ function App() {
   const boardSections = board && modal === "export" ? sectionsIn(activePage) : [];
   const sectionToExport = boardSections.find(({ id }) =>
     id === (exportSection?.page === activePage.id ? exportSection.id : selection?.id))?.id;
-  const sameSize = artboards.filter((page) => page.width === activePage.width && page.height === activePage.height);
+  const sameSize = flat ? [] : artboards.filter((page) => page.width === activePage.width && page.height === activePage.height);
   // The pages of a printed document belong together, unless someone chooses otherwise.
-  const wanted: PdfPages = pdfPages ?? (paperOf(activePage) ? "same" : "one");
+  const wanted: PdfPages = pdfPages ?? (!flat && paperOf(activePage) ? "same" : "one");
   const pdfChoice: PdfPages = wanted !== "same" ? wanted
     : sameSize.length < 2 ? "one" : sameSize.length === project.pages.length ? "all" : "same";
   const chosenPages = pdfChoice === "all" ? project.pages : pdfChoice === "same" ? sameSize : [activePage];
@@ -909,7 +938,7 @@ function App() {
     c?.requestRenderAll();
     commit();
     const { pages } = useProject.getState(), slides = playable(pages);
-    if (!pages.some((page) => page.type !== "board")) { notify("Whiteboards are not slides. Add an artboard to present."); return; }
+    if (!pages.some(isArtboard)) { notify("Only artboards are slides. Add one to present."); return; }
     if (!slides.length) { notify("Every slide is skipped. Turn off “Skip when presenting” on one of them."); return; }
     const start = Math.max(0, pages.findIndex((page) => page.id === id));
     const from = slides.findIndex((slide) => pages.indexOf(slide) >= start);
@@ -954,15 +983,23 @@ function App() {
     const page = s.pages.find((p) => p.id === s.activeId);
     if (!page) return;
     setExporting(true);
-    const drawn = (item: Page) => board && item.id === page.id ? boardPage(item, sectionToExport) : printable(item);
+    const drawn = async (item: Page) => board && item.id === page.id ? [boardPage(item, sectionToExport)] : printPages(item);
     try {
       const slug = (text: string) => text.toLowerCase().replace(/[\s/\\]+/g, "-");
       const pages = format === "PDF" ? chosenPages : [page];
-      const file = format === "PDF"
-        ? await exportPdf(pages.map(({ id }) => drawn(s.pages.find((item) => item.id === id) ?? page)), Number(exportScale), s.name, pdfLayout === "full" ? undefined : pdfLayout)
+      const sheets = [];
+      // A document can have many pages of its own.
+      for (const { id } of pages) sheets.push(...await drawn(s.pages.find((item) => item.id === id) ?? page));
+      const title = `${slug(s.name)}${pages.length > 1 ? "" : `-${slug(flat ? page.name : sheets[0].name)}`}`;
+      if (format === "PDF") saveFile(await exportPdf(sheets, Number(exportScale), s.name, flat || pdfLayout === "full" ? undefined : pdfLayout), `${title}.pdf`);
+      else {
+        const files: Blob[] = [];
         // Browsers cannot draw pictures much over 16,000 pixels, which a large whiteboard reaches.
-        : await exportPage(drawn(page), format, board ? Math.min(Number(exportScale), 16_000 / Math.max(drawn(page).width, drawn(page).height)) : Number(exportScale));
-      saveFile(file, `${slug(s.name)}${pages.length > 1 ? "" : `-${slug(drawn(page).name)}`}.${format.toLowerCase()}`);
+        for (const sheet of sheets) files.push(await exportPage(sheet, format, board ? Math.min(Number(exportScale), 16_000 / Math.max(sheet.width, sheet.height)) : Number(exportScale)));
+        const ending = format.toLowerCase();
+        if (files.length === 1) saveFile(files[0], `${title}.${ending}`);
+        else saveFile(zip(await Promise.all(files.map(async (file, index) => ({ name: `${title}-${index + 1}.${ending}`, data: new Uint8Array(await file.arrayBuffer()) })))), `${title}.zip`);
+      }
       setModal(null);
       notify(`${format} exported successfully`);
     } catch {
@@ -990,12 +1027,50 @@ function App() {
     setLeftOpen(false);
     notify("New whiteboard. Add a note with N.");
   });
+  const pageKind = board ? "Whiteboard" : activePage.type === "doc" ? "Document" : activePage.type === "sheet" ? "Spreadsheet" : "Artboard";
+  const startDoc = () => tryCommand(() => { addDoc(); notify("New document. Start typing."); });
+  const startSheet = () => tryCommand(() => { addSheet(); notify("New spreadsheet. Choose a cell and type."); });
+  const openCsv = (file: File) => tryCommand(async () => {
+    if (file.size > 20 * 1024 * 1024) throw new Error("This file is too large. Choose a CSV file under 20 MB.");
+    const bytes = await file.arrayBuffer();
+    let text: string;
+    // Older programs save CSV files in another encoding than UTF-8.
+    try { text = new TextDecoder("utf-8", { fatal: true }).decode(bytes); } catch { text = new TextDecoder("windows-1252").decode(bytes); }
+    if (text.includes("\0")) throw new Error("This file is not a CSV file. Save it as CSV first.");
+    const { sheet, dropped } = sheetFromCsv(text);
+    if (!sheet.rows.length) throw new Error("This file has no cells in it.");
+    addSheet(sheet, file.name.replace(/\.[a-z]+$/i, "") || "Spreadsheet");
+    notify(`${sheet.rows.length.toLocaleString("en")} rows opened in a new spreadsheet.${dropped ? ` ${dropped.toLocaleString("en")} more did not fit.` : ""}`);
+  });
+  const openPdfFile = (file: File) => { commit(); setPdfFile(file); setModal("pdf"); };
+  /** Put a chart on another page. It keeps following its spreadsheet. */
+  const placeChart = (chart: Chart, target: string) => tryCommand(async () => {
+    await loadFont(CHART_FONT);
+    const s = useProject.getState(), source = s.pages.find(({ id }) => id === activePage.id), page = s.pages.find(({ id }) => id === target);
+    if (!source || !page) return;
+    const shapes = drawChart(readSheet(source.json), chart), link = { sheet: source.id, id: chart.id };
+    let json: string;
+    if (page.type === "doc") {
+      const doc = readDoc(page.json), last = doc.blocks.length - 1, at = textOf(doc.blocks[last]) ? last + 1 : last;
+      const block = { id: crypto.randomUUID(), kind: "chart", sheet: link.sheet, chart: link.id, ...CHART_SIZE, shapes };
+      json = writeDoc(parseDoc({ ...doc, blocks: [...doc.blocks.slice(0, at), block, ...doc.blocks.slice(at)] }));
+    } else {
+      const canvasJson: CanvasJson = page.json ? JSON.parse(page.json) : { objects: [], background: "#f6f3e9" }, box = page.type === "board" ? boardBounds(page) : null;
+      const scale = box || page.type === "board" ? 1 : Math.min(1.5, page.width * 0.84 / CHART_SIZE.width, page.height * 0.84 / CHART_SIZE.height);
+      const layer = chartLayer(shapes, chart.title || "Chart", link, box ? { left: box.left, top: box.top + box.height + 40, scaleX: scale, scaleY: scale }
+        : { left: (page.width - CHART_SIZE.width * scale) / 2, top: (page.height - CHART_SIZE.height * scale) / 2, scaleX: scale, scaleY: scale });
+      json = await canonical({ ...page, json: JSON.stringify({ ...canvasJson, objects: [...canvasJson.objects, layer] }) });
+    }
+    s.commit(s.pages.map((item) => item.id === target ? { ...item, json } : item), target);
+    notify("Chart added. It follows the numbers in its spreadsheet.");
+  });
+  const openExport = () => { commit(); if (flat) setFormat("PDF"); setModal("export"); };
   const copyPage = () => tryCommand(async () =>
-    showPage(await duplicatePage(useProject.getState().activeId), board ? "Whiteboard duplicated" : "Artboard duplicated"));
+    showPage(await duplicatePage(useProject.getState().activeId), `${pageKind} duplicated`));
   const deletePage = () => tryCommand(() => {
     removePage(useProject.getState().activeId);
     focusBoard(useProject.getState().activeId, zoom);
-    notify(`${board ? "Whiteboard" : "Artboard"} deleted. Undo brings it back.`);
+    notify(`${pageKind} deleted. Undo brings it back.`);
   });
   const pickTemplate = (build: () => Promise<Page>) => tryCommand(async () =>
     showPage(insertPages([await build()]), "Template added. Make it yours."));
@@ -1026,6 +1101,13 @@ function App() {
         return;
       }
       if (activeDrawer) return;
+      if (flat) {
+        const field = (e.target as HTMLElement).closest("input, textarea, select, [contenteditable]"), letter = e.key.toLowerCase();
+        if (!(e.ctrlKey || e.metaKey) || (field && letter !== "s")) return;
+        if (letter === "z" || letter === "y") { e.preventDefault(); travel(letter === "y" || e.shiftKey ? 1 : -1); }
+        else if (letter === "s") { e.preventDefault(); commit(); notify("All changes saved to this browser"); }
+        return;
+      }
       const target = e.target as HTMLElement;
       const typing = canvas.current?.getActiveObject();
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && typing instanceof Textbox && target === typing.hiddenTextarea) {
@@ -1146,6 +1228,8 @@ function App() {
     modal,
     setModal,
     activeDrawer,
+    flat,
+    travel,
   ]);
   const setBackground = (color: string) => {
     if (!canvas.current) return;
@@ -1184,6 +1268,7 @@ function App() {
   };
   const openIncoming = async () => {
     if (!incoming) return;
+    commit();
     try {
       await incoming.open();
       notify(useProject.getState().notice || "Project opened");
@@ -1226,6 +1311,12 @@ function App() {
     (iconCategory === "All icons" || entry.category === iconCategory) &&
     `${entry.name} ${entry.category} ${entry.tags}`.toLowerCase().includes(query.toLowerCase()),
   );
+  const flatProps = {
+    pages: project.pages, pendingRef: pending, notify, onTravel: travel, onExport: openExport, onCopy: () => void copyPage(), onDelete: () => void deletePage(),
+    canUndo: project.history.index > 0, canRedo: project.history.index < project.history.entries.length - 1,
+    onChange: (json: string, key?: string) => changeFlat(activePage.id, json, key),
+    onPage: (change: Partial<Page>, key?: string) => updatePage(activePage.id, change, key),
+  };
   const dragStart = useRef({ x: 0, y: 0, px: 0, py: 0, active: false });
   const touchPoints = useRef(new Map<number, { x: number; y: number }>());
   const pinch = useRef<{ distance: number; zoom: number; x: number; y: number } | null>(null);
@@ -1307,6 +1398,13 @@ function App() {
             className="outline-button preview-button"
             aria-label="Preview design"
             onClick={() => {
+              if (flat) {
+                commit();
+                void firstPage(useProject.getState().pages.find(({ id }) => id === activePage.id)!)
+                  .then((page) => withSurface(page, (surface) => surface.toDataURL({ format: "png", multiplier: 1 })))
+                  .then((url) => { setPreviewUrl(url); setModal("preview"); }, () => notify("This page could not be previewed."));
+                return;
+              }
               const c = canvas.current;
               if (!c) return;
               c.discardActiveObject();
@@ -1333,7 +1431,7 @@ function App() {
             <Play size={15} />
             <span>Present</span>
           </button>
-          <button className="primary-button" onClick={() => setModal("export")}>
+          <button className="primary-button" onClick={openExport}>
             <ArrowUpFromLine size={15} />
             <span>Export</span>
             <ChevronDown size={13} />
@@ -1357,6 +1455,18 @@ function App() {
             <button onClick={() => { setMenu(false); void newBoard(); }}>
               <StickyNote size={15} />
               New whiteboard
+            </button>
+            <button onClick={() => { setMenu(false); void startDoc(); }}>
+              <FileText size={15} />
+              New document
+            </button>
+            <button onClick={() => { setMenu(false); void startSheet(); }}>
+              <Table2 size={15} />
+              New spreadsheet
+            </button>
+            <button onClick={() => { setMenu(false); pdfInput.current?.click(); }}>
+              <FileUp size={15} />
+              Import a PDF or CSV
             </button>
             <button onClick={() => { setModal("sort"); setMenu(false); }}>
               <Grid2X2 size={15} />
@@ -1422,7 +1532,7 @@ function App() {
         </div>
       )}
       <div className="editor-body" inert={!!modal}>
-        <nav
+        {!flat && <nav
           className="tool-rail"
           aria-label="Editor tools"
           inert={!!activeDrawer}
@@ -1484,7 +1594,7 @@ function App() {
               onClick={() => setModal("about")}
             />
           </div>
-        </nav>
+        </nav>}
         {activeDrawer && (
           <button
             className="drawer-backdrop"
@@ -1496,7 +1606,7 @@ function App() {
             }}
           />
         )}
-        <aside
+        {!flat && <aside
           id="assets-panel"
           className={`asset-panel ${assetDrawerOpen ? "mobile-open" : ""}`}
           role={assetDrawerOpen ? "dialog" : undefined}
@@ -1834,7 +1944,7 @@ function App() {
               </div>
             </>
           )}
-        </aside>
+        </aside>}
         <main
           className="main-editor"
           id="editor"
@@ -1842,6 +1952,9 @@ function App() {
           inert={!!activeDrawer}
           aria-label="Design editor"
         >
+          {activePage.type === "doc" ? <DocEditor key={activePage.id} page={activePage} {...flatProps} />
+            : activePage.type === "sheet" ? <SheetEditor key={activePage.id} page={activePage} {...flatProps} onImport={(file) => void openCsv(file)} onPlace={(chart, page) => void placeChart(chart, page)} save={saveFile} />
+            : <>
           <div className="canvas-toolbar">
             <div className="toolbar-group">
               <IconButton
@@ -1970,6 +2083,8 @@ function App() {
               else if (image) void addImage(image, placement);
               else {
                 for (const file of e.dataTransfer.files) {
+                  if (/\.pdf$/i.test(file.name)) { openPdfFile(file); continue; }
+                  if (/\.(csv|tsv)$/i.test(file.name)) { void openCsv(file); continue; }
                   if (isVideo(file)) { void addVideoLayer(file, placement); continue; }
                   if (!file.type.startsWith("image/")) continue;
                   void addImage(file, placement);
@@ -2144,6 +2259,7 @@ function App() {
               {!board && <IconButton icon={Grid2X2} label="Fit all artboards" onClick={fitAll} />}
             </div>
           </div>
+          </>}
           <div className="artboard-bar">
             <div className="pages-label">
               <Layers size={15} />
@@ -2188,9 +2304,18 @@ function App() {
               <TooltipButton className="add-artboard" onClick={() => void newBoard()} title="Add whiteboard" aria-label="Add whiteboard">
                 <StickyNote size={16} />
               </TooltipButton>
+              <TooltipButton className="add-artboard" onClick={() => void startDoc()} title="Add document" aria-label="Add document">
+                <FileText size={16} />
+              </TooltipButton>
+              <TooltipButton className="add-artboard" onClick={() => void startSheet()} title="Add spreadsheet" aria-label="Add spreadsheet">
+                <Table2 size={16} />
+              </TooltipButton>
+              <TooltipButton className="add-artboard" onClick={() => pdfInput.current?.click()} title="Import a PDF or CSV" aria-label="Import a PDF or CSV">
+                <FileUp size={16} />
+              </TooltipButton>
             </div>
             <IconButton className="tooltip-up" icon={Grid2X2} label="Sort slides" onClick={() => { commit(); setModal("sort"); }} />
-            <IconButton
+            {!flat && <IconButton
               className="tooltip-up"
               icon={MoreHorizontal}
               label="Artboard options"
@@ -2201,10 +2326,10 @@ function App() {
                   "Edit the artboard name, dimensions, and background in the properties panel",
                 );
               }}
-            />
+            />}
           </div>
         </main>
-        <aside
+        {!flat && <aside
           id="properties-panel"
           className={`properties-panel ${propertiesDrawerOpen ? "mobile-open" : ""}`}
           role={propertiesDrawerOpen ? "dialog" : undefined}
@@ -2711,7 +2836,7 @@ function App() {
             <span>FrameLab design workspace</span>
             <Leaf size={13} />
           </div>
-        </aside>
+        </aside>}
       </div>
       <input
         type="file"
@@ -2721,6 +2846,18 @@ function App() {
         onChange={(e) => {
           const file = e.target.files?.[0];
           if (file) void addImage(file);
+          e.target.value = "";
+        }}
+      />
+      <input
+        type="file"
+        className="hidden-input"
+        ref={pdfInput}
+        aria-label="Choose a PDF or CSV file"
+        accept=".pdf,application/pdf,.csv,.tsv,text/csv"
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          if (file) { if (/\.pdf$/i.test(file.name) || file.type === "application/pdf") openPdfFile(file); else void openCsv(file); }
           e.target.value = "";
         }}
       />
@@ -2750,7 +2887,7 @@ function App() {
       {modal && (
         <div className="modal-backdrop" onClick={() => setModal(null)}>
           <div
-            className={`modal ${modal === "shortcuts" ? "shortcuts-modal" : modal === "preview" ? "preview-modal" : modal === "brand" ? "brand-modal" : modal === "sort" ? "sort-modal" : ""}`}
+            className={`modal ${modal === "shortcuts" ? "shortcuts-modal" : modal === "preview" ? "preview-modal" : modal === "brand" ? "brand-modal" : modal === "sort" ? "sort-modal" : modal === "pdf" ? "pdf-modal" : ""}`}
             role="dialog"
             aria-modal="true"
             aria-label={
@@ -2776,6 +2913,8 @@ function App() {
                           ? "Remove background"
                           : modal === "erase"
                           ? "Erase an object"
+                          : modal === "pdf"
+                          ? "Import a PDF"
                           : modal === "replace"
                           ? "Open another project"
                           : "Keyboard shortcuts"
@@ -2792,7 +2931,7 @@ function App() {
             {modal === "resize" ? (
               <ResizeDialog page={activePage} pageCount={project.pages.length} onDone={addResized} />
             ) : modal === "brand" && brandTarget ? (
-              <BrandDialog kit={brandTarget.kit} pages={project.pages} activeId={project.activeId}
+              <BrandDialog kit={brandTarget.kit} pages={project.pages.filter((page) => !isFlat(page))} activeId={project.activeId}
                 selectedIds={brandTarget.selectedIds}
                 onApply={(pages, kept) => {
                   keepFonts(kept);
@@ -2808,7 +2947,7 @@ function App() {
                   const changed = replaceFonts(project.pages, choices).filter((page, i) => page !== project.pages[i]);
                   if (!changed.length) return;
                   const pages: Page[] = [];
-                  for (const page of changed) pages.push({ ...page, json: await canonical(page) });
+                  for (const page of changed) pages.push(isFlat(page) ? page : { ...page, json: await canonical(page) });
                   replacePages(pages);
                   notify("Fonts replaced");
                 });
@@ -2835,6 +2974,12 @@ function App() {
               <EraseDialog image={selection} onApply={(retouch) => {
                 setModal(null);
                 editPhoto({ retouch }, "Object erased");
+              }} />
+            ) : modal === "pdf" && pdfFile ? (
+              <PdfDialog file={pdfFile} room={PAGE_LIMIT - project.pages.length} save={saveFile} notify={notify} onImport={(pages, kept) => {
+                keepFonts(kept);
+                setModal(null);
+                showPage(insertPages(pages), `${pages.length} ${pages.length === 1 ? "page" : "pages"} imported. Double-click text to change it.`);
               }} />
             ) : modal === "replace" && incoming ? (
               <>
@@ -2873,7 +3018,7 @@ function App() {
                   <div>
                     <strong>{activePage.name}</strong>
                     <span>
-                      {board ? boardSections.length ? "Whiteboard, or one of its sections" : "Whiteboard" : `${activePage.width} × ${activePage.height} px`}
+                      {flat ? pageKind : board ? boardSections.length ? "Whiteboard, or one of its sections" : "Whiteboard" : `${activePage.width} × ${activePage.height} px`}
                     </span>
                   </div>
                   <Check size={17} />
@@ -2902,7 +3047,7 @@ function App() {
                   <label className="modal-field modal-field-pages">
                     Pages
                     <select aria-label="Pages" value={pdfChoice} onChange={(e) => setPdfPages(e.target.value as PdfPages)}>
-                      <option value="one">This artboard only</option>
+                      <option value="one">{flat ? `This ${pageKind.toLowerCase()} only` : "This artboard only"}</option>
                       {sameSize.length > 1 && sameSize.length < project.pages.length &&
                         <option value="same">
                           {paperOf(activePage) ? `All ${paperOf(activePage)!.name} pages` : "All artboards this size"} ({sameSize.length})
@@ -2911,7 +3056,7 @@ function App() {
                     </select>
                   </label>
                 )}
-                {format === "PDF" && (
+                {format === "PDF" && !flat && (
                   <label className="modal-field modal-field-layout">
                     Layout
                     <select aria-label="Layout" value={pdfLayout} onChange={(e) => setPdfLayout(e.target.value as HandoutLayout | "full")}>
@@ -2971,6 +3116,8 @@ function App() {
                     ["While presenting: pause, notes", "P, N"],
                     ["On a whiteboard: note, section", "N, S"],
                     ["On a whiteboard: connect, draw", "C, D"],
+                    ["In a document: link, page break", "Ctrl / ⌘ K, Enter"],
+                    ["In a spreadsheet: edit a cell, fill down", "F2, Ctrl / ⌘ D"],
                     ["Save project", "Ctrl / ⌘ S"],
                     ["Delete selection", "Delete"],
                     ["Move selection", "↑ ↓ ← →"],

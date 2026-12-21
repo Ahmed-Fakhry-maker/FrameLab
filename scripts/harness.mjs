@@ -228,15 +228,18 @@ export async function waitForDownload(directory, before, extension, limit = 1200
   const deadline = Date.now() + limit;
   const isNew = (name) => !before.has(name) || (before instanceof Map &&
     before.get(name) !== fs.statSync(path.join(directory, name), { throwIfNoEntry: false })?.mtimeMs);
+  const sizeOf = (name) => fs.statSync(path.join(directory, name), { throwIfNoEntry: false })?.size;
   while (Date.now() < deadline) {
+    // Skip empty files. When a check moves a download before Chrome marks it as coming from the internet,
+    // Windows leaves an empty file with the old name, which would hide the next download.
     const file = fs
       .readdirSync(directory)
-      .find((name) => name.endsWith(extension) && isNew(name));
+      .find((name) => name.endsWith(extension) && isNew(name) && sizeOf(name));
     if (file) {
       // Chrome creates the final name before it finishes writing.
-      const full = path.join(directory, file), size = fs.statSync(full).size;
+      const size = sizeOf(file);
       await sleep(80);
-      if (size && fs.statSync(full).size === size) return full;
+      if (size && sizeOf(file) === size) return path.join(directory, file);
     }
     await sleep(100);
   }

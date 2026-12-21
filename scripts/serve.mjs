@@ -8,7 +8,7 @@ import { pathToFileURL } from "node:url";
 const types = {
   ".html": "text/html; charset=utf-8", ".txt": "text/plain; charset=utf-8", ".webmanifest": "application/manifest+json", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css",
   ".json": "application/json", ".svg": "image/svg+xml", ".jpg": "image/jpeg", ".png": "image/png",
-  ".webp": "image/webp", ".woff2": "font/woff2", ".ttf": "font/ttf", ".pdf": "application/pdf",
+  ".webp": "image/webp", ".woff2": "font/woff2", ".ttf": "font/ttf", ".pdf": "application/pdf", ".wasm": "application/wasm",
 };
 
 // Use the headers the live site sends, so a security rule that breaks a feature fails the checks here first.

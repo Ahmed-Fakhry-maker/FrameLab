@@ -1,4 +1,5 @@
 // What plays when in a presentation. No browser code, so Node checks can use it directly.
+import { isArtboard } from "./schema.ts";
 import type { Entrance, EntranceEffect, Page, SlideAudio, SlideSettings, Transition } from "./schema.ts";
 
 export const transitionNames: Record<Transition, string> = {
@@ -21,7 +22,7 @@ export function withSlide(page: Page, change: Partial<SlideSettings>): Page["met
 }
 
 /** The slides that play, in order. Skipped ones stay in the project. */
-export const playable = (pages: Page[]) => pages.filter((page) => page.type !== "board" && !slideOf(page).skip);
+export const playable = (pages: Page[]) => pages.filter((page) => isArtboard(page) && !slideOf(page).skip);
 
 type Animated = { id: string; entrance: Entrance };
 /** Layers in the order they appear. Layers nobody has ordered follow the layer list. */

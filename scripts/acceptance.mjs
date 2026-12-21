@@ -7,8 +7,10 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { launch, listDownloads, sleep, waitForDownload } from "./harness.mjs";
 import { cutouts, erasures } from "./photo-fixtures.mjs";
+import { lockedPdf, samplePdf } from "./pdf-fixtures.mjs";
 import { readPdf } from "./pdf.mjs";
 import { compare, decodePng } from "./pixels.mjs";
+import { calculate, parseCsv, readSheet } from "../src/sheet.ts";
 import { serve } from "./serve.mjs";
 
 const V1 = "framelab-project", V2 = "framelab-project-v2";
@@ -27,6 +29,10 @@ const sameLook = (a, b, label, limit = { mean: 1, clear: 0.005 }) => {
   assert.ok(difference.mean <= limit.mean && difference.clear <= limit.clear, `${label} differs: ${JSON.stringify(difference)}`);
   return difference;
 };
+
+/** The top left of a picture. Viewers round odd paper sizes differently by one pixel. */
+const crop = ({ width, channels, data }, wide, tall) => ({ width: wide, height: tall, channels,
+  data: Buffer.concat(Array.from({ length: tall }, (_, row) => Buffer.from(data.subarray(row * width * channels, (row * width + wide) * channels)))) });
 
 /** One clean browser profile with helpers for the editor. */
 async function session(url) {
@@ -2153,6 +2159,343 @@ const sections = {
     await s.reopen();
     assert.equal((await s.active()).json, saved.json, "lists and styles survive a reload unchanged");
     pass("Blocks build a CV from an empty page, match a template, and stop when the page is full");
+    await s.end();
+  },
+
+  async documents(url) {
+    const s = await session(url);
+    const doc = async () => JSON.parse((await s.active()).json), status = () => s.evaluate(`document.querySelector('.flat-status').textContent`);
+    const words = "Plants do not hurry, and neither should the person who looks after them. Water in the morning and look closely. ";
+    const insert = (text) => s.S("Input.insertText", { text });
+    const enter = async (modifiers = 0) => { for (const type of ["keyDown", "keyUp"]) await s.S("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, modifiers, ...(type === "keyDown" ? { text: "\r" } : {}) }); };
+    const settled = () => sleep(700);
+    /** Put the cursor in front of a block's text, or after it. */
+    const place = (text, after = false) => s.evaluate(`(() => { const walker = document.createTreeWalker(document.querySelector('.doc-text'), NodeFilter.SHOW_TEXT);
+      while (walker.nextNode()) if (walker.currentNode.data.startsWith(${JSON.stringify(text)})) { document.querySelector('.doc-text').focus(); getSelection().collapse(walker.currentNode, ${after} ? walker.currentNode.data.length : 0); return true; } return false; })()`);
+    await s.click('[aria-label="Add document"]');
+    await s.until(`!!document.querySelector('.doc-text')`, "document editor");
+    await s.evaluate(`document.querySelector('.doc-text').focus()`);
+    await insert("Garden handbook"); await enter();
+    for (let part = 1; part <= 13; part++) {
+      if (part % 4 === 1) { await insert("##"); await insert(" "); await insert(`Chapter ${(part + 3) / 4}`); await enter(); }
+      await insert(`Part ${part}. ${words.repeat(5)}`); await enter();
+    }
+    await insert("-"); await insert(" "); await insert("Watering can"); await enter(); await insert("Trowel");
+    await settled();
+    assert.match(await status(), /^3 pages/);
+    const { blocks } = await doc();
+    assert.deepEqual([blocks[0].kind, blocks[1].kind, blocks.at(-2).kind, blocks.at(-1).kind], ["title", "h2", "bullet", "bullet"]);
+    const before = await readPdf(await s.exportAs("PDF"));
+    assert.equal(before.length, 3);
+    const flat = (pages) => pages.map(({ text }) => text).join(" ").replace(/\s+/g, " ");
+    const at = (pages, part) => pages.findIndex(({ text }) => text.includes(`Part ${part}.`));
+    const order = (pages) => { const text = flat(pages); let last = -1; for (let part = 1; part <= 13; part++) { const found = text.indexOf(`Part ${part}.`); assert.ok(found > last, `part ${part} is in order`); last = found; } };
+    order(before);
+    assert.ok(flat(before).startsWith("Garden handbook Chapter 1 Part 1. Plants do not hurry, and neither should the person who looks after them."), "the text can be searched");
+    await s.look("document");
+    pass("A three-page document exports pages in order, with text that can be searched");
+
+    assert.ok(await place("Part 2."));
+    await insert(`New paragraph. ${words.repeat(14)}`); await enter();
+    await settled();
+    assert.match(await status(), /^4 pages/);
+    const after = await readPdf(await s.exportAs("PDF"));
+    assert.equal(after.length, 4);
+    order(after);
+    assert.ok(at(after, 5) > at(before, 5) || at(after, 6) > at(before, 6), "later text moved to later pages");
+    for (const { text } of after) assert.ok(!/Chapter \d\s*\d?\s*$/.test(text), "no heading is left alone at the end of a page");
+    const long = await s.active();
+    for (let tries = 0; tries < 6 && !(await status()).startsWith("3 pages"); tries++) { await s.evaluate(`document.querySelector('.doc-text').focus()`); await s.key("z", CTRL); await settled(); }
+    assert.match(await status(), /^3 pages/);
+    for (let tries = 0; tries < 6 && !await s.evaluate(`document.querySelector('[aria-label="Redo (Ctrl Shift Z)"]').disabled`); tries++) { await s.key("z", CTRL | SHIFT); await settled(); }
+    assert.match(await status(), /^4 pages/);
+    assert.equal((await s.active()).json, long.json, "redo is exact");
+    pass("Inserting a paragraph moves everything after it, and undo and redo follow");
+
+    // Styles, links, a picture, a page break, and typing around them.
+    assert.ok(await place("Trowel", true));
+    await enter(); await enter();
+    await insert("See "); await s.key("b", CTRL); await insert("the guide"); await s.key("b", CTRL); await insert(" for more.");
+    await s.evaluate(`(() => { const bold = [...document.querySelectorAll('.doc-text *')].filter((item) => item.textContent === 'the guide').at(-1); const range = document.createRange(); range.selectNodeContents(bold); getSelection().removeAllRanges(); getSelection().addRange(range); })()`);
+    await sleep(100);
+    await s.key("k", CTRL);
+    await s.until(`!!document.querySelector('[aria-label="Link address"]')`, "link form");
+    await s.fill('[aria-label="Link address"]', "example.com/guide");
+    await enter();
+    await sleep(200);
+    assert.ok(await place(" for more.", true));
+    await enter();
+    await s.setFiles('[aria-label="Choose pictures"]', [path.resolve("public/images/garden.jpg")]);
+    await s.until(`!!document.querySelector('.doc-text img')`, "picture");
+    await sleep(300);
+    await insert("Below the picture"); await enter(CTRL); await insert("On a new page");
+    await settled();
+    const rich = await doc(), tail = rich.blocks.slice(-5);
+    assert.deepEqual(tail.map(({ kind }) => kind), ["text", "image", "text", "break", "text"]);
+    assert.deepEqual(tail[0].spans, [{ text: "See " }, { text: "the guide", b: true, link: "example.com/guide" }, { text: " for more." }]);
+    const printed = await readPdf(await s.exportAs("PDF"));
+    assert.ok(printed.at(-1).text.trim().startsWith("On a new page") && !printed.at(-2).text.includes("On a new page"));
+    assert.ok(printed.some(({ links }) => links.some(({ url }) => url === "https://example.com/guide")), "links work in the PDF");
+    const archive = fs.readFileSync(await s.download(".zip", async () => { await s.clickText("Export"); await s.fill(".modal-field:nth-of-type(1) select", "PNG"); await s.clickText("Download PNG"); }));
+    assert.equal(archive.readUInt16LE(archive.length - 12), printed.length, "one picture for each page");
+    pass("Links, pictures, and page breaks reach the PDF, and pages download as pictures");
+
+    const paste = (html) => s.evaluate(`(() => { const data = new DataTransfer(); data.setData('text/html', ${JSON.stringify(html)}); data.setData('text/plain', 'plain'); document.querySelector('.doc-text').dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true })); })()`);
+    await paste(`<h1 onclick="alert(1)">Pasted heading</h1><script>window.pasted = true</script><p>With <b>bold</b> and <a href="javascript:alert(1)">a bad link</a></p><ul><li>One<li>Two</ul><img src=x onerror="window.pasted = true">`);
+    await settled();
+    const pasted = (await doc()).blocks.slice(-4);
+    assert.deepEqual(pasted.map(({ kind, spans }) => [kind, spans.map(({ text }) => text).join("")]), [["text", "On a new pagePasted heading"], ["text", "With bold and a bad link"], ["bullet", "One"], ["bullet", "Two"]].map((item, index) => index ? item : [pasted[0].kind, pasted[0].spans.map(({ text }) => text).join("")]));
+    assert.ok(!JSON.stringify(pasted).includes("javascript:") && !await s.evaluate(`!!window.pasted`), "pasted pages cannot run anything");
+    pass("Text pasted from a web page keeps its structure and nothing else");
+
+    const saved = await s.active(), file = await s.saveProject();
+    await s.reload();
+    await s.until(`!!document.querySelector('.doc-text')`, "document after a reload");
+    await settled();
+    assert.equal((await s.active()).json, saved.json, "a reload changes nothing");
+    const clean = await session(url);
+    await clean.setFiles('input[accept=".framelab,.json"]', [file]);
+    await clean.until(`!!document.querySelector('[data-replace-project]')`, "question before replacing");
+    await clean.click("[data-replace-project]");
+    await clean.until(`!!document.querySelector('.doc-text img')?.naturalWidth`, "the document and its picture open elsewhere", 300);
+    assert.equal((await clean.active()).json, saved.json);
+    await clean.end();
+    pass("A document survives a reload and opens from a project file");
+    await s.end();
+  },
+
+  async pdfimport(url) {
+    const s = await session(url);
+    const files = fs.mkdtempSync(path.join(downloadsRoot, "pdf-")), put = (name, data) => { const file = path.join(files, name); fs.writeFileSync(file, data); return file; };
+    const modal = () => s.evaluate(`document.querySelector('.modal').innerText`);
+    const pick = async (file) => { await s.setFiles('[aria-label="Choose a PDF or CSV file"]', [file]); await s.until(`!!document.querySelector('.modal h2') && !document.querySelector('.modal h2').textContent.startsWith('Opening')`, "PDF dialog", 300); };
+    const inspected = () => s.until(`!!document.querySelector('.pdf-pages li') && document.querySelector('.pdf-pages').getAttribute('aria-busy') === 'false'`, "pages are read", 300);
+    const sample = await samplePdf(), source = await readPdf(sample);
+    await pick(put("report.pdf", sample));
+    await inspected();
+    assert.deepEqual(await s.evaluate(`[...document.querySelectorAll('.pdf-kind')].map((item) => item.textContent)`), ["Editable", "Editable", "Scan", "Editable"]);
+    const report = await modal();
+    assert.match(report, /3 text boxes, 1 picture/);
+    assert.match(report, /1 piece of text stay/);
+    assert.match(report, /1 page is scanned/);
+    assert.match(report, /These fonts will be replaced[\s\S]*Helvetica/);
+    assert.equal((await s.saved()).pages.length, 1, "nothing is imported before it is confirmed");
+    await s.look("pdf-import");
+    const pictures = fs.readFileSync(await s.download(".zip", () => s.clickText("Download these pages as PNG")));
+    assert.equal(pictures.readUInt16LE(pictures.length - 12), 4);
+    await s.until(`!document.querySelector('.modal .modal-primary').disabled`, "drawing ends");
+    pass("A PDF says which pages are editable, scanned, and which fonts change, before anything is imported");
+
+    await s.click(".modal .modal-primary");
+    await s.waitPages(5);
+    await s.ready();
+    const pages = (await s.saved()).pages.slice(1);
+    assert.deepEqual(pages.map(({ name, width, height }) => [name, width, height]), [["report 1", 794, 1123], ["report 2", 794, 1123], ["report 3 (scan)", 794, 1123], ["report 4", 1280, 720]]);
+    for (const [index, page] of pages.entries()) {
+      await s.selectPage(page.id);
+      const png = decodePng(await s.exportAs("PNG"));
+      const wide = Math.min(png.width, source[index].width), tall = Math.min(png.height, source[index].height);
+      assert.ok(png.width - wide < 2 && png.height - tall < 2);
+      sameLook(crop(png, wide, tall), crop(source[index], wide, tall), `page ${index + 1}`, { mean: 3, clear: 0.03 });
+    }
+    assert.ok(!JSON.stringify(pages).includes("Secret"), "covered text does not come back");
+    assert.deepEqual(layersOf(pages[2]).map(({ type, layerName }) => [type, layerName]), [["Image", "Scanned page"]]);
+    assert.ok(layersOf(pages[0])[0].lockMovementX, "the background is locked");
+    pass("Imported pages look like the PDF in every size, and covered text stays hidden");
+
+    await s.selectPage(pages[0].id);
+    const [, heading, body, photo] = layersOf(pages[0]);
+    assert.ok(body.text.length > 150 && !body.text.includes("\n"), "a paragraph flows as one");
+    await s.typeInto(heading.id, "Corrected report");
+    await s.selectLayer(photo.id);
+    await s.setFiles("[data-replace-image]", [path.resolve("public/images/botanical.jpg")]);
+    await s.until(`JSON.parse(JSON.parse(localStorage.getItem('${V2}')).pages[1].json).objects.find(({ id }) => id === '${photo.id}').src !== '${photo.src}'`, "replaced picture");
+    const changed = (await s.active()), moved = layersOf(changed).find(({ id }) => id === photo.id);
+    assert.ok(Math.abs(moved.left - photo.left) < 1 && Math.abs(moved.top - photo.top) < 1, "the new picture takes the old one's place");
+    await s.look("pdf-corrected");
+    await s.clickText("Export");
+    await s.fill(".modal-field:nth-of-type(1) select", "PDF");
+    await s.evaluate(`document.querySelector('.modal select option[value="all"]').parentElement.dataset.scope = ''`);
+    await s.fill(".modal [data-scope]", "all");
+    await sleep(100);
+    const exported = await readPdf(fs.readFileSync(await s.download(".pdf", () => s.evaluate(`[...document.querySelectorAll('.modal button')].find((item) => /^Download/.test(item.textContent.trim())).click()`))));
+    assert.equal(exported.length, 5);
+    assert.ok(exported[1].text.includes("Corrected report") && exported[1].text.replace(/\s+/g, " ").includes("look closely, and write down") && !exported[1].text.includes("Garden report"));
+    assert.ok(exported[2].text.includes("Public sentence") && exported[4].text.includes("A wide page"));
+    assert.ok(exported[4].box[2] > exported[4].box[3] && exported[1].box[2] < exported[1].box[3], "page sizes stay mixed");
+    await s.undo(); await s.undo();
+    pass("Text can be corrected and a picture replaced, and the new PDF keeps order and searchable text");
+
+    await s.reopen();
+    const count = (await s.saved()).pages.length;
+    await pick(put("locked.pdf", lockedPdf("Hidden words", "plant")));
+    assert.match(await modal(), /needs a password/);
+    await s.fill(".modal input", "wrong one"); await s.click(".modal-primary");
+    await s.until(`document.querySelector('.modal').innerText.includes('does not open')`, "wrong password");
+    await s.fill(".modal input", "plant"); await s.click(".modal-primary");
+    await inspected();
+    await s.click(".modal .modal-primary");
+    await s.waitPages(count + 1); await s.ready();
+    assert.ok(layersOf(await s.active()).some(({ text }) => text === "Hidden words"));
+    assert.ok(!await s.evaluate(`JSON.stringify(localStorage).includes('plant"')`), "the password is not kept");
+    await pick(put("nocopy.pdf", lockedPdf("Look only", "", -64)));
+    await inspected();
+    assert.match(await modal(), /does not allow copying/);
+    await s.click(".modal .modal-primary");
+    await s.waitPages(count + 2); await s.ready();
+    assert.deepEqual(layersOf(await s.active()).map(({ type }) => type), ["Image"], "a file that forbids copying becomes a picture");
+    await pick(put("broken.pdf", "%PDF-1.4 nonsense"));
+    assert.match(await modal(), /could not be read/);
+    await s.key("Escape");
+    assert.equal((await s.saved()).pages.length, count + 2);
+    pass("Passwords, files that forbid copying, and damaged files are each handled");
+
+    await s.selectPage((await s.saved()).pages[0].id);
+    await s.clickText(`Layers ${layersOf(await s.active()).length}`, "document.querySelector('.panel-tabs')").catch(() => {});
+    await s.click('.layer-row [aria-label="Toggle layer lock"]');
+    await sleep(200);
+    await s.reopen();
+    assert.equal(layersOf(await s.active()).filter(({ lockMovementX }) => lockMovementX).length, 1, "locked layers stay locked after a reload");
+    const line = layersOf(await s.active()).find(({ text, lockMovementX }) => text?.startsWith("A little care") && !lockMovementX);
+    await s.typeInto(line.id, "A little water.");
+    assert.ok(!("lockMovementX" in layersOf(await s.active()).find(({ id }) => id === line.id)), "typing in text does not lock it");
+    await s.undo();
+
+    // Our own exports come back as text and pictures too.
+    await s.selectPage((await s.saved()).pages[0].id);
+    const own = await s.exportAs("PDF");
+    await pick(put("poster.pdf", own));
+    await inspected();
+    await s.click(".modal .modal-primary");
+    await s.waitPages(count + 3); await s.ready();
+    const copy = layersOf(await s.active());
+    // The heading uses a system font, which exports draw as a picture, so it stays in the background.
+    assert.ok(copy.some(({ text }) => text === "THE BOTANICAL EDIT") && copy.some(({ layerName }) => layerName === "Picture"), "text and pictures are editable again");
+    await s.look("pdf-own");
+    pass("A PDF made here can be opened and edited again");
+
+    // People start a long import and look at something else meanwhile. The browser then gives this tab no frames.
+    const other = await s.browser.openPage();
+    await other.S("Page.bringToFront");
+    await s.until("document.hidden", "another tab is in front");
+    await pick(put("meanwhile.pdf", sample));
+    await inspected();
+    await s.click(".modal .modal-primary");
+    await s.waitPages(count + 7);
+    assert.ok(await s.evaluate("document.hidden"), "the tab was in the background all along");
+    await other.close();
+    await s.S("Page.bringToFront");
+    await s.ready();
+    assert.deepEqual((await s.saved()).pages.slice(-4).map(({ name }) => name), ["meanwhile 1", "meanwhile 2", "meanwhile 3 (scan)", "meanwhile 4"]);
+    pass("A PDF is read and imported while its tab is in the background");
+    await s.end();
+  },
+
+  async spreadsheets(url) {
+    const s = await session(url);
+    const files = fs.mkdtempSync(path.join(downloadsRoot, "csv-"));
+    const sheet = async () => readSheet((await s.active()).json), values = async () => calculate(await sheet());
+    const cell = async (name) => { await s.evaluate(`(() => { const box = document.querySelector('.sheet-scroll'); box.focus(); box.scrollTop = ${Math.max(0, (Number(name.replace(/\D/g, "")) - 5) * 28)}; box.scrollLeft = ${Math.max(0, (name.charCodeAt(0) - 70) * 110)}; })()`); await s.until(`!!document.querySelector('#cell-${name}')`, name); await sleep(80);
+      const point = await s.evaluate(`(() => { const box = document.querySelector('#cell-${name}').getBoundingClientRect(); return { x: box.left + 20, y: box.top + box.height / 2 }; })()`);
+      for (const type of ["mousePressed", "mouseReleased"]) await s.S("Input.dispatchMouseEvent", { type, ...point, button: "left", clickCount: 1 }); await sleep(80); };
+    const shown = async (name) => { await cell(name); return s.evaluate(`document.querySelector('#cell-${name}').textContent`); };
+    const write = async (name, text) => { await cell(name);
+      const [first, ...rest] = text; await s.S("Input.dispatchKeyEvent", { type: "keyDown", key: first, text: first }); await s.S("Input.dispatchKeyEvent", { type: "keyUp", key: first });
+      if (rest.length) await s.S("Input.insertText", { text: rest.join("") }); await s.key("Enter"); await sleep(120); };
+    const total = (rows) => rows.reduce((sum, value) => sum + value, 0);
+
+    const amounts = Array.from({ length: 1000 }, (_, index) => (index * 7919) % 997), regions = ["North", "South, East", 'The "West"'];
+    const csv = ["Order,Region,Amount,Note", ...amounts.map((amount, index) => `${index + 1},${index % 3 ? `"${regions[index % 3].replaceAll('"', '""')}"` : "North"},${amount},${index === 4 ? '"=HYPERLINK(""http://example.com"")"' : index === 5 ? '"two\nlines"' : ""}`)].join("\r\n");
+    const source = path.join(files, "Orders.csv");
+    fs.writeFileSync(source, csv);
+    await s.setFiles('[aria-label="Choose a PDF or CSV file"]', [source]);
+    await s.until(`!!document.querySelector('.sheet-scroll')`, "spreadsheet editor");
+    await sleep(300);
+    const first = await sheet(), start = calculate(first);
+    assert.equal(first.rows.length, 1001);
+    assert.deepEqual([start(2, 1), start(3, 1), start(5, 3), start(6, 3)], ["South, East", 'The "West"', '=HYPERLINK("http://example.com")', "two\nlines"], "quoted fields and formula-like text stay text");
+    await write("F1", "Region"); await write("G1", "Total");
+    for (const [index, region] of ["North", "South, East", 'The "West"'].entries()) { await write(`F${index + 2}`, region); await write(`G${index + 2}`, `=SUMIF(B$2:B$1001,F${index + 2},C$2:C$1001)`); }
+    await write("F6", "=SUM(C2:C1001)"); await write("F7", "=AVERAGE(C2:C1001)"); await write("F8", "=COUNT(C2:C1001)");
+    const totals = async () => { const read = await values(); return [1, 2, 3].map((row) => read(row, 6)).concat(read(5, 5), read(6, 5), read(7, 5)); };
+    const expected = (list) => [0, 1, 2].map((region) => total(list.filter((_, index) => index % 3 === region))).concat(total(list), total(list) / 1000, 1000);
+    assert.deepEqual(await totals(), expected(amounts));
+    await cell("F2"); await s.click('[aria-label="Add a chart"]');
+    await s.until(`!!document.querySelector('[aria-label="Chart cells"]')`, "chart");
+    await s.fill('[aria-label="Chart cells"]', "F1:G4");
+    const [poster] = (await s.saved()).pages, home = (await s.active()).id;
+    await s.fill('[aria-label="Add chart to"]', poster.id);
+    await s.until(`JSON.parse(localStorage.getItem('${V2}')).activeId === '${poster.id}'`, "the poster opens");
+    await s.ready();
+    await s.look("sheet-chart");
+    pass("A thousand rows import with quoted fields intact, and formulas total them");
+
+    /** What the linked chart draws: its bars, as a share of the first one. */
+    const bars = async () => { const page = (await s.saved()).pages.find(({ id }) => id === poster.id), chart = layersOf(page).find((layer) => layer.chart);
+      assert.ok(chart, "the chart is on the poster");
+      const { charts } = readSheet((await s.saved()).pages.find(({ id }) => id === home).json), fill = chart.objects.filter(({ type, path: steps }) => type === "Path" && steps).map(({ height }) => height);
+      assert.equal(charts[0].range, "F1:G4");
+      return fill.slice(-3).map((height) => height / fill.at(-3)); };
+    const follows = async (label) => { const now = await totals(), found = await bars(); found.forEach((share, index) => assert.ok(Math.abs(share - now[index] / now[0]) < 0.02, `${label}: bar ${index} is ${share}, expected ${now[index] / now[0]}`)); };
+    const openSheet = async () => { await s.click(`.page-tab:nth-child(2)`); await s.until(`!!document.querySelector('.sheet-scroll')`, "spreadsheet"); await sleep(200); };
+    await openSheet();
+    await follows("at first");
+    const look = (await bars())[1];
+    await write("C3", "90000");
+    const edited = [...amounts]; edited[1] = 90000;
+    assert.deepEqual(await totals(), expected(edited));
+    await follows("after an edit");
+    assert.ok((await bars())[1] > look * 1.3, "the chart changed");
+    await cell("C2"); await s.click('[aria-label="Sort Z to A, or high to low"]'); await sleep(400);
+    const sorted = await values();
+    assert.equal(sorted(1, 2), 90000);
+    assert.ok(Array.from({ length: 999 }, (_, row) => sorted(row + 1, 2) >= sorted(row + 2, 2)).every(Boolean), "every row is in order");
+    assert.equal(sorted(1, 0), 2, "rows stay together");
+    assert.deepEqual(await totals(), expected(edited), "sorting keeps the totals");
+    await follows("after sorting");
+    const kept = await s.saved();
+    await s.reload();
+    await s.until(`!!document.querySelector('.sheet-scroll')`, "spreadsheet after a reload"); await sleep(400);
+    assert.deepEqual((await s.saved()).pages, kept.pages);
+    assert.deepEqual(await totals(), expected(edited));
+    assert.equal(await shown("F6"), String(total(edited)));
+    await follows("after a reload");
+    await s.look("spreadsheet");
+    pass("Editing a value and sorting keep totals and the linked chart right, also after a reload");
+
+    await cell("B2"); await s.click('[aria-label="Filter this column"]'); await s.fill('[aria-label="Filter rule"]', "is"); await s.fill('[aria-label="Filter value"]', "North"); await sleep(300);
+    assert.match(await s.evaluate(`document.querySelector('.flat-status').textContent`), /^1,001 rows, 335 shown/);
+    assert.deepEqual(await totals(), expected(edited), "hidden rows still count");
+    await s.clickText("Remove filter");
+    await write("I1", "=J1"); await write("J1", "=I1+1"); await write("K1", "=1/0");
+    assert.deepEqual([await shown("I1"), await shown("J1"), await shown("K1")], ["#CYCLE!", "#CYCLE!", "#DIV/0!"]);
+    await write("I1", "5");
+    assert.equal(await shown("J1"), "6", "breaking the circle repairs the rest");
+    pass("Filters hide rows without changing totals, and circular references are named");
+
+    const exported = fs.readFileSync(await s.download(".csv", () => s.click('[aria-label="Download as CSV"]')), "utf8"), back = parseCsv(exported);
+    const now = await values();
+    assert.equal(back.length, 1001);
+    assert.deepEqual([back[1][2], back[1][5], back[5][5]], ["90000", "North", String(total(edited))], "values are written, not formulas");
+    assert.ok(back.some((row) => row[1] === "South, East") && back.some((row) => row[1] === 'The "West"') && back.some((row) => row[3] === "two\nlines"));
+    assert.ok(!/(^|,)"?=/m.test(exported.replaceAll("'=", "")), "formula-like text cannot run in another spreadsheet");
+    assert.equal(now(0, 9), 6);
+    // Copying keeps formulas, and they follow to their new place.
+    await write("M1", "2"); await write("M2", "=M1*2"); await cell("M2");
+    await s.evaluate(`(() => { const box = document.querySelector('.sheet-scroll'), data = new DataTransfer(); box.dispatchEvent(new ClipboardEvent('copy', { clipboardData: data, bubbles: true, cancelable: true })); window.copied = data; })()`);
+    await cell("M3");
+    await s.evaluate(`document.querySelector('.sheet-scroll').dispatchEvent(new ClipboardEvent('paste', { clipboardData: window.copied, bubbles: true, cancelable: true }))`);
+    await sleep(150);
+    assert.equal(await shown("M3"), "8");
+    const handle = await s.evaluate(`(() => { const box = document.querySelector('[data-fill]').getBoundingClientRect(); return { x: box.x + box.width / 2, y: box.y + box.height / 2 }; })()`);
+    await s.S("Input.dispatchMouseEvent", { type: "mousePressed", ...handle, button: "left", clickCount: 1 });
+    for (const y of [20, 56]) await s.S("Input.dispatchMouseEvent", { type: "mouseMoved", x: handle.x - 20, y: handle.y + y, button: "left", buttons: 1 });
+    await s.S("Input.dispatchMouseEvent", { type: "mouseReleased", x: handle.x - 20, y: handle.y + 56, button: "left", clickCount: 1 });
+    await sleep(200);
+    assert.equal(await shown("M5"), "32", "dragging the corner fills formulas down");
+    await s.evaluate("document.querySelector('.sheet-scroll').focus()"); await s.key("z", CTRL); await sleep(200);
+    assert.equal(await shown("M5"), "");
+    pass("CSV files carry values only, and formulas follow when copied or filled");
     await s.end();
   },
 

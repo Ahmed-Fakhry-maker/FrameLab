@@ -1,10 +1,30 @@
-import fs from "node:fs";
-import path from "node:path";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
+import fs from "node:fs";
+import path from "node:path";
 import { defineConfig } from "vite";
 import type { Plugin } from "vite";
 
+/** Opening some PDFs needs character maps, standard fonts, and decoders. Browsers only load them when one does. */
+function pdfFiles(): Plugin {
+  // The decoders' WebAssembly versions are left out: the site's security rules do not allow them.
+  const root = path.resolve("node_modules/pdfjs-dist"), folders = ["cmaps", "standard_fonts", "wasm"];
+  return {
+    name: "framelab-pdf-files",
+    generateBundle() {
+      for (const folder of folders) for (const name of fs.readdirSync(path.join(root, folder)).filter((file) => !file.endsWith(".wasm")))
+        this.emitFile({ type: "asset", fileName: `pdf/${folder}/${name}`, source: fs.readFileSync(path.join(root, folder, name)) });
+    },
+    configureServer(server) {
+      server.middlewares.use("/pdf/", (request, response, next) => {
+        const file = path.join(root, path.normalize(decodeURIComponent((request.url ?? "").split("?")[0])));
+        if (!folders.some((folder) => file.startsWith(path.join(root, folder) + path.sep)) || !fs.existsSync(file)) { next(); return; }
+        response.setHeader("Content-Type", file.endsWith(".wasm") ? "application/wasm" : file.endsWith(".js") ? "text/javascript" : "application/octet-stream");
+        fs.createReadStream(file).pipe(response);
+      });
+    },
+  };
+}
 const { version } = JSON.parse(fs.readFileSync("package.json", "utf8")) as { version: string };
 // Link previews need full addresses. Vercel gives the production domain to each build.
 const host = process.env.VERCEL_PROJECT_PRODUCTION_URL;
@@ -56,7 +76,7 @@ export default defineConfig({
   // Keep the development overlay from covering touch controls in the editor.
   devtools: process.env.FRAMELAB_DEVTOOLS === "1" ? { apply: "serve" } : false,
   define: { __APP_VERSION__: JSON.stringify(version) },
-  plugins: [react(), tailwindcss(), sharing(), licenses()],
+  plugins: [react(), tailwindcss(), sharing(), licenses(), pdfFiles()],
   build: {
     rolldownOptions: {
       output: {
