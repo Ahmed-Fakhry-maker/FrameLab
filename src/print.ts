@@ -1,8 +1,11 @@
 // Turns any page of a project into artboards to draw: a whiteboard into one that fits it, a document
-// into its pages, and a spreadsheet into tables on paper. Every picture and export starts here.
+// or a CV into its pages, and a spreadsheet into tables on paper. Every picture and export starts here.
 import { boardPage } from "./board.ts";
 import { chartGroup, drawChart } from "./chartLayers.ts";
 import { CHART_SIZE } from "./chart.ts";
+import { readCv } from "./cv.ts";
+import { plainCv } from "./cvPlain.ts";
+import { writeDoc } from "./doc.ts";
 import { layoutDoc } from "./docLayout.ts";
 import type { PrintPage } from "./docLayout.ts";
 import { cellName, columnName } from "./formula.ts";
@@ -91,6 +94,7 @@ async function sheetPicture(page: Page): Promise<PrintPage> {
 export async function printPages(page: Page): Promise<PrintPage[]> {
   if (page.type === "doc") return layoutDoc(page);
   if (page.type === "sheet") return sheetPages(page);
+  if (page.type === "cv") return layoutDoc({ ...page, type: "doc", json: writeDoc(plainCv(readCv(page.json))) });
   return [page.type === "board" ? boardPage(page) : page];
 }
 /** One artboard that stands for the whole page in previews. */

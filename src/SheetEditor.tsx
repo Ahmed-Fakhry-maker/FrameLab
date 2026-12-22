@@ -312,7 +312,7 @@ export function SheetEditor({ page, pages, pendingRef, onChange, onPage, onTrave
     tryCommit(() => resizeSheet(sheet, axis, place === "after" ? at + size : at, place === "remove" ? -(axis === "row" ? lines : wide) : size));
     back();
   };
-  const targets = pages.filter((item) => item.type !== "sheet");
+  const targets = pages.filter((item) => item.type !== "sheet" && item.type !== "cv");
   return <>
     <div className="flat-toolbar" role="toolbar" aria-label="Spreadsheet tools">
       <ToolButton label="Undo (Ctrl Z)" icon={Undo2} onRun={() => { finish(); onTravel(-1); }} disabled={!canUndo} />

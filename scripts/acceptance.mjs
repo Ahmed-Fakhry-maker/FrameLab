@@ -10,6 +10,8 @@ import { cutouts, erasures } from "./photo-fixtures.mjs";
 import { lockedPdf, samplePdf } from "./pdf-fixtures.mjs";
 import { readPdf } from "./pdf.mjs";
 import { compare, decodePng } from "./pixels.mjs";
+import { readCv, writeCv } from "../src/cv.ts";
+import { sampleCv } from "../src/cvSamples.ts";
 import { calculate, parseCsv, readSheet } from "../src/sheet.ts";
 import { serve } from "./serve.mjs";
 
@@ -82,7 +84,8 @@ async function session(url) {
     },
     menu: async (text) => { await click('[aria-label="Project menu"]'); await sleep(150); await clickText(text, "document.querySelector('#project-menu')"); },
     saveProject: (limit) => download(".framelab", () => self.menu("Download project"), limit),
-    openProject: async (file) => { await setFiles('input[accept=".framelab,.json"]', [file]);
+    /** A CV has no canvas to wait for. */
+    openProject: async (file, canvas = true) => { await setFiles('input[accept=".framelab,.json"]', [file]);
       await until(`!!document.querySelector('[data-replace-project]')`, "question before replacing", 900);
       await click("[data-replace-project]");
       const { version, name, pages } = read(file);
@@ -91,7 +94,7 @@ async function session(url) {
       const media = [...new Set(JSON.stringify(pages).match(/asset:[a-f0-9]{64}/g) ?? [])].sort().join();
       await until(`(() => { const project = JSON.parse(localStorage.getItem('${V2}')); return project.name === ${JSON.stringify(name)} && project.pages.map(({ id }) => id).join() === ${JSON.stringify(pages.map(({ id }) => id).join())}
         && (${version === 1} || [...new Set(JSON.stringify(project.pages).match(/asset:[a-f0-9]{64}/g) ?? [])].sort().join() === '${media}'); })()`, "project opens", 900);
-      await sleep(300); await ready(); },
+      await sleep(300); if (canvas) await ready(); },
     exportAs: async (format, scale = 1) => {
       await clickText("Export");
       await fill(".modal-field:nth-of-type(1) select", format);
@@ -2210,6 +2213,50 @@ const sections = {
     await s.end();
   },
 
+  async cvdata(url) {
+    const s = await session(url), id = createHash("sha256").update(fs.readFileSync("public/templates/media/portrait-sage.jpg")).digest("hex");
+    const sample = sampleCv("cv-portrait"), jobs = sample.sections.find(({ kind }) => kind === "experience");
+    sample.person.photo = { src: `asset:${id}`, width: 1200, height: 1400 };
+    // Enough work for four pages, with one job that must stay private.
+    jobs.entries = [...Array.from({ length: 5 }, (_, round) => jobs.entries.map((entry) => ({ ...entry, id: `${entry.id}-${round}`, place: `${entry.place} ${round + 1}` }))).flat(),
+      { id: "secret", title: "Private job", hidden: true }];
+    const poster = { id: "poster", name: "Poster", type: "artboard", width: 540, height: 700, json: null }, json = writeCv(sample);
+    const file = path.join(s.downloads, "job-search.framelab");
+    fs.writeFileSync(file, JSON.stringify({ version: 2, name: "Job search", activeId: "cv", pages: [{ id: "cv", name: "Lina CV", type: "cv", width: 794, height: 1123, json }, poster],
+      assets: { [id]: `data:image/jpeg;base64,${fs.readFileSync("public/templates/media/portrait-sage.jpg").toString("base64")}` } }));
+    const shown = () => s.until(`document.querySelectorAll('.cv-sheets img').length === 4`, "all CV pages");
+    await s.openProject(file, false);
+    await shown();
+    assert.equal((await s.active()).json, json, "the CV is saved as it was written");
+    await s.reload(); await shown();
+    assert.equal((await s.active()).json, json, "and reopens the same");
+    pass("A CV opens, saves, and is still there after reloading");
+
+    await s.look("cv-page");
+    const pages = await readPdf(await s.exportAs("PDF")), text = pages.map((item) => item.text).join(" ").replace(/\s+/g, " ");
+    assert.equal(pages.length, 4, "a long CV continues on new pages");
+    const order = ["Lina Haddad", "Marketing lead", "lina@haddad.example", "Profile", "Experience", "Marketing Lead, Casa Norte 1", "2022 – Present", "Campaign Manager, Ridge & Trail 5", "Education", "Skills", "Languages", "Arabic: native", "Interests"];
+    const places = order.map((words) => text.indexOf(words));
+    assert.ok(places.every((place, index) => place > (index ? places[index - 1] : -1)), `reading order: ${places}\n${text}`);
+    assert.ok(!text.includes("Private job"), "hidden parts are not exported");
+    assert.ok(pages[0].links.some(({ url }) => url === "mailto:lina@haddad.example"), "the email address opens");
+    pass("A CV exports to PDF in reading order, on as many pages as it needs, without hidden parts");
+
+    await s.clickText("Duplicate"); await s.waitPages(3);
+    assert.equal((await s.active()).json, json);
+    await s.undo(); await s.waitPages(2); await s.redo(); await s.waitPages(3); await s.undo(); await s.waitPages(2);
+    pass("Copying a CV undoes and redoes in one step");
+
+    const kept = await s.saveProject(), saved = read(kept), cv = saved.pages.find(({ type }) => type === "cv");
+    assert.deepEqual([readCv(cv.json), Object.keys(saved.assets)], [readCv(json), [id]], "a download holds the words and the photo");
+    await s.end();
+    const other = await session(url);
+    await other.openProject(kept, false);
+    await other.until(`document.querySelectorAll('.cv-sheets img').length === 4`, "the CV in another browser");
+    assert.equal((await other.active()).json, json);
+    pass("A downloaded CV opens in another browser with nothing missing");
+    await other.end();
+  },
   async documents(url) {
     const s = await session(url);
     const doc = async () => JSON.parse((await s.active()).json), status = () => s.evaluate(`document.querySelector('.flat-status').textContent`);

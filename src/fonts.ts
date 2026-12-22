@@ -18,6 +18,7 @@ import playfairBold from "@fontsource/playfair-display/files/playfair-display-la
 import spaceRegular from "@fontsource/space-grotesk/files/space-grotesk-latin-400-normal.woff2?url";
 import spaceBold from "@fontsource/space-grotesk/files/space-grotesk-latin-700-normal.woff2?url";
 import { readDoc } from "./doc.ts";
+import { readCv } from "./cv.ts";
 import { isFlat, walkLayers } from "./schema.ts";
 import type { CanvasJson, Page } from "./schema.ts";
 
@@ -87,6 +88,7 @@ export function fontAvailable(family: string) {
 export function missingFonts(pages: Page[]) {
   const families = new Set(pages.flatMap((page) =>
     page.type === "doc" ? [readDoc(page.json).look].flatMap(({ heading, body }) => [heading, body])
+      : page.type === "cv" ? Object.values(readCv(page.json).look.fonts ?? {})
       : page.json && !isFlat(page) ? [...fontsIn(JSON.parse(page.json) as CanvasJson)] : []));
   return [...families].filter((family) => !fontAvailable(family)).sort();
 }

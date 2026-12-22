@@ -1,3 +1,6 @@
+import { contacts } from "../../src/cv.ts";
+import type { Person } from "../../src/cv.ts";
+import { sampleCv } from "../../src/cvSamples.ts";
 import type { Definition, Paint, Studio, TextStyle } from "./dsl.ts";
 import { Column, cvs, letter as letterSize } from "./cvs.ts";
 
@@ -5,7 +8,6 @@ import { Column, cvs, letter as letterSize } from "./cvs.ts";
 // header, so the pair looks like one application. The template check makes sure
 // both carry the same name and point at each other.
 
-type Person = { name: string; headline: string; contact: [text: string, link?: string][] };
 type Styles = { name?: Partial<TextStyle>; headline?: Partial<TextStyle>; contact?: Partial<TextStyle> };
 /** How the CV's header looks. */
 type Head = Styles & (
@@ -14,16 +16,17 @@ type Head = Styles & (
   | { kind: "side"; fill: Paint; width: number; light?: Paint; photo?: string; title?: Partial<TextStyle> }
   | { kind: "split"; rule: Paint }
 );
-type Spec = { cv: string; person: Person; head: Head; to: string; greeting: string; body: string[] };
+type Spec = { cv: string; head: Head; to: string; greeting: string; body: string[] };
 
 const nameStyle: TextStyle = { size: 40, font: "heading", weight: "700", color: "primary", line: 1.1 };
 const headlineStyle: TextStyle = { size: 17, color: "accent", line: 1.25 };
 const contactStyle: TextStyle = { size: 14, line: 1.45 };
 
 /** Draws the header and returns where the letter's text goes. */
-function header(s: Studio, { name, headline, contact }: Person, head: Head) {
+function header(s: Studio, person: Person, head: Head) {
+  const { name, headline } = person, contact = contacts(person);
   const W = s.width, H = s.height;
-  const link = contact.find(([, url]) => url)?.[1];
+  const link = contact.find((item) => item.link)?.link;
   const tint = (light?: Paint) => (light ? { color: light } : {});
   if (head.kind === "plain") {
     const x = head.x ?? 60, width = W - 2 * x, align = head.center ? "center" as const : "left" as const;
@@ -31,7 +34,7 @@ function header(s: Studio, { name, headline, contact }: Person, head: Head) {
     const column = new Column(s, x, head.top ?? (head.bar ? 46 : 52), width)
       .text(name, "Name", { ...nameStyle, align, ...head.name })
       .text(headline, "Headline", { ...headlineStyle, align, ...head.headline }, 4)
-      .text(contact.map(([text]) => text).join(head.join ?? "   ·   "), "Contact", { ...contactStyle, align, link, ...head.contact }, 10);
+      .text(contact.map(({ text }) => text).join(head.join ?? "   ·   "), "Contact", { ...contactStyle, align, link, ...head.contact }, 10);
     const rule = head.rule === undefined ? "secondary" : head.rule;
     if (rule) s.rule(x, column.y + 16, width, rule);
     return { x, y: column.y + 17, width };
@@ -45,9 +48,9 @@ function header(s: Studio, { name, headline, contact }: Person, head: Head) {
       .text(name, "Name", { ...nameStyle, ...light, ...head.name })
       .text(headline, "Headline", { ...headlineStyle, ...light, ...head.headline }, 4);
     if (head.stacked)
-      contact.forEach(([text, url], index) => s.text(text, W - x - 236, 44 + index * 22, 236,
+      contact.forEach(({ text, link: url }, index) => s.text(text, W - x - 236, 44 + index * 22, 236,
         { ...contactStyle, size: 13.5, align: "right", ...light, ...head.contact, name: "Contact", link: url }));
-    else column.text(contact.map(([text]) => text).join("   ·   "), "Contact", { ...contactStyle, ...light, link, ...head.contact }, 8);
+    else column.text(contact.map(({ text }) => text).join("   ·   "), "Contact", { ...contactStyle, ...light, link, ...head.contact }, 8);
     return { x, y: head.height + 4, width };
   }
   if (head.kind === "side") {
@@ -56,7 +59,7 @@ function header(s: Studio, { name, headline, contact }: Person, head: Head) {
     if (head.photo) s.image(head.photo, (head.width - 160) / 2, 54, 160, 160, { circle: true, name: "Photo" });
     const side = new Column(s, 32, head.photo ? 250 : 60, head.width - 64, { title: { size: 15.5, ...light, ...head.title }, details: { size: 13, ...light } })
       .title("Contact", true);
-    contact.forEach(([text, url], index) => side.details(text, url ? { link: url } : {}, index ? 3 : 11));
+    contact.forEach(({ text, link: url }, index) => side.details(text, url ? { link: url } : {}, index ? 3 : 11));
     const x = head.width + 36, width = W - x - 52;
     const column = new Column(s, x, 56, width)
       .text(name, "Name", { ...nameStyle, ...head.name })
@@ -66,15 +69,16 @@ function header(s: Studio, { name, headline, contact }: Person, head: Head) {
   new Column(s, 54, 50, 446)
     .text(name, "Name", { ...nameStyle, ...head.name })
     .text(headline, "Headline", { ...headlineStyle, ...head.headline }, 2);
-  contact.forEach(([text, url], index) => s.text(text, W - 274, 56 + index * 21, 220,
+  contact.forEach(({ text, link: url }, index) => s.text(text, W - 274, 56 + index * 21, 220,
     { ...contactStyle, size: 13.5, align: "right", ...head.contact, name: "Contact", link: url }));
   s.rule(54, 134, W - 108, head.rule, 3);
   return { x: 54, y: 140, width: W - 108 };
 }
 
-function make({ cv: id, person, head, to, greeting, body }: Spec): Definition {
+function make({ cv: id, head, to, greeting, body }: Spec): Definition {
   const cv = cvs.find((item) => item.id === id);
   if (!cv?.cv) throw new Error(`No CV called ${id}`);
+  const { person } = sampleCv(id);
   const us = cv.size?.width === letterSize.width;
   const formal = /^Dear (hiring|recruiting|recruitment) team/i.test(greeting);
   return {
@@ -102,7 +106,6 @@ const small = { headline: { size: 16 }, contact: { size: 13.5 } };
 const specs: Spec[] = [
   {
     cv: "cv-classic", head: plain(),
-    person: { name: "Maya Holloway", headline: "Operations manager", contact: [["maya@holloway.example", "maya@holloway.example"], ["020 5550 0131"], ["Leeds, UK"]] },
     to: "Hiring team\nRidge & Trail\n12 Example Street, Leeds", greeting: "Dear hiring team,",
     body: [
       "I am applying for the regional operations role you advertised this month. For the past five years I have run two warehouses for Fern & Field, where my team cut late deliveries from 12% to 3%.",
@@ -113,7 +116,6 @@ const specs: Spec[] = [
   },
   {
     cv: "cv-sidebar", head: { kind: "side", fill: "#eef3f7", width: 254, name: { size: 38, spacing: -15 }, headline: { size: 16 } },
-    person: { name: "Daniel Okoro", headline: "Senior product designer", contact: [["daniel@okoro.example", "daniel@okoro.example"], ["020 5550 0148", "02055500148"], ["okoro.example", "okoro.example"], ["Bristol, UK"]] },
     to: "Design team\nCity Transport Authority\n40 Example Way, Bristol", greeting: "Dear Ms Patel,",
     body: [
       "I am applying for the lead service designer role. For eight years I have designed public services that people can finish on the first try. At Harbour Health, my redesign of appointment booking raised completed bookings by 31%.",
@@ -125,7 +127,6 @@ const specs: Spec[] = [
     cv: "cv-portrait",
     head: { kind: "side", fill: "primary", width: 262, light: "background", photo: "portrait-sage", title: { size: 19, weight: "400" },
       name: { size: 46, weight: "400", line: 1.05 }, headline: { color: "#a85a22" } },
-    person: { name: "Lina Haddad", headline: "Marketing lead", contact: [["lina@haddad.example", "lina@haddad.example"], ["020 5550 0162", "02055500162"], ["Manchester, UK"]] },
     to: "Hiring team\nNorthern Lights Festival\n5 Example Square, Manchester", greeting: "Dear hiring team,",
     body: [
       "I am writing to apply for the head of marketing role. At Casa Norte I grew our newsletter from 8,000 readers to 52,000 and launched two store openings that sold out their first weekend, on a budget that stayed on plan.",
@@ -135,7 +136,6 @@ const specs: Spec[] = [
   },
   {
     cv: "cv-minimal", head: plain({ x: 64, join: "   |   ", name: { size: 32, spacing: -20 }, headline: { size: 15 }, contact: { size: 13.5 } }),
-    person: { name: "Samuel Reyes", headline: "Financial analyst", contact: [["samuel@reyes.example", "samuel@reyes.example"], ["020 5550 0177"], ["Birmingham, UK"]] },
     to: "Finance team\nCanalside Water\n8 Example Row, Birmingham", greeting: "Dear Mr Okafor,",
     body: [
       "I am applying for the senior financial analyst role. At Meridian Transit I built the fare forecast behind a £48 million yearly budget and cut month-end reporting from nine days to four.",
@@ -145,7 +145,6 @@ const specs: Spec[] = [
   },
   {
     cv: "cv-executive", head: plain({ x: 66, center: true, bar: 10, ...small }),
-    person: { name: "Eleanor Whitcombe", headline: "Chief operating officer", contact: [["eleanor@whitcombe.example", "eleanor@whitcombe.example"], ["555 0119"], ["Portland, Oregon"]] },
     to: "Board of Directors\nNorthwest Precision Group\n200 Example Avenue, Portland, Oregon", greeting: "Dear Ms. Alvarez,",
     body: [
       "I am writing about the chief executive role at Northwest Precision Group. In five years as chief operating officer at Cascade Tool Works, I grew yearly revenue from $80 million to $210 million and opened two plants on budget.",
@@ -155,7 +154,6 @@ const specs: Spec[] = [
   },
   {
     cv: "cv-first-job", head: { kind: "band", fill: "#e6f3ef", height: 148, top: 34, stacked: true, name: { size: 42 } },
-    person: { name: "Priya Nair", headline: "Computer science graduate", contact: [["priya@nair.example", "priya@nair.example"], ["555 0184", "5550184"], ["nair.example/projects", "nair.example/projects"]] },
     to: "Engineering team\nOpenRoute Maps\n77 Example Street, Columbus, Ohio", greeting: "Dear hiring team,",
     body: [
       "I am applying for the junior software engineer role. I graduated in computer science this year and have already shipped two apps that people use every day, including Bus Buddy, which shows live bus arrivals to 2,300 students a week.",
@@ -167,7 +165,6 @@ const specs: Spec[] = [
     cv: "cv-creative",
     head: { kind: "band", fill: "primary", height: 206, x: 56, top: 46, light: "background", photo: "portrait-amber",
       name: { size: 46, spacing: -25, line: 1.05 }, headline: { size: 18 }, contact: { size: 13.5 } },
-    person: { name: "Jonah Ekström", headline: "Illustrator and art director", contact: [["jonah@ekstrom.example", "jonah@ekstrom.example"], ["020 5550 0193"], ["Glasgow, UK"]] },
     to: "Creative team\nHollow Oak Books\n3 Example Lane, Edinburgh", greeting: "Dear Ms Grant,",
     body: [
       "I would like to be considered for the role of art director at Hollow Oak Books. At Paper Lantern Press I have commissioned covers for 64 titles, five of which went on to win awards.",
@@ -177,7 +174,6 @@ const specs: Spec[] = [
   },
   {
     cv: "cv-tech", head: { kind: "split", rule: "primary", name: { spacing: -20 } },
-    person: { name: "Amina Vale", headline: "Platform engineer", contact: [["amina@vale.example", "amina@vale.example"], ["vale.example", "vale.example"], ["Remote, based in Cardiff"]] },
     to: "Engineering team\nStillwater Systems\nRemote", greeting: "Dear hiring team,",
     body: [
       "I am applying for the staff platform engineer role. At Harbourline I cut average build time from 22 minutes to 6 and moved 40 services onto one deployment path with no planned downtime.",
@@ -187,7 +183,6 @@ const specs: Spec[] = [
   },
   {
     cv: "cv-academic", head: plain({ x: 70, name: { size: 34, line: 1.15 }, ...small }),
-    person: { name: "Dr. Tomás Arriaga", headline: "Lecturer in coastal ecology", contact: [["tomas@arriaga.example", "tomas@arriaga.example"], ["020 5550 0155"], ["Plymouth, UK"]] },
     to: "Search committee\nSchool of Ocean Sciences\nUniversity of the North Coast", greeting: "Dear Professor Hughes,",
     body: [
       "I am writing to apply for the post of senior lecturer in coastal ecology. My research follows how restored salt marshes recover over many years, and I lead a group of three doctoral students at the Southwest Marine Institute.",
@@ -197,7 +192,6 @@ const specs: Spec[] = [
   },
   {
     cv: "cv-graduate", head: plain({ top: 50, name: { size: 36, spacing: -15 }, ...small }),
-    person: { name: "Grace Adeyemi", headline: "Economics graduate", contact: [["grace@adeyemi.example", "grace@adeyemi.example"], ["555 0126"], ["Chicago, Illinois"]] },
     to: "Recruiting team\nNorthpoint Advisory\n100 Example Plaza, Chicago, Illinois", greeting: "Dear recruiting team,",
     body: [
       "I am applying for the business analyst program starting this fall. Last summer I interned with your strategy team, where I built a market sizing model that went into a retail client's board pack.",
@@ -207,7 +201,6 @@ const specs: Spec[] = [
   },
   {
     cv: "cv-software", head: plain({ top: 54, name: { size: 36, spacing: -20 }, ...small }),
-    person: { name: "Mateo Ferreira", headline: "Senior software engineer", contact: [["mateo@ferreira.example", "mateo@ferreira.example"], ["020 5550 0112"], ["ferreira.example"], ["London, UK"]] },
     to: "Engineering team\nCoinbridge Payments\n20 Example Street, London", greeting: "Dear hiring team,",
     body: [
       "I am applying for the principal engineer role on your payments platform. At Ledgerly I led the rebuild of card payments, which now handles 4 million transactions a day, and cut failed payouts by 38%.",
@@ -217,7 +210,6 @@ const specs: Spec[] = [
   },
   {
     cv: "cv-nurse", head: plain({ top: 54, name: { size: 38, spacing: -15 }, ...small }),
-    person: { name: "Hannah Mbeki", headline: "Registered adult nurse", contact: [["hannah@mbeki.example", "hannah@mbeki.example"], ["020 5550 0138"], ["Nottingham, UK"]] },
     to: "Recruitment team\nCity Hospital\nExample Road, Nottingham", greeting: "Dear Ms Adebayo,",
     body: [
       "I am applying for the post of senior staff nurse on your acute medical unit. I have worked on busy medical and surgical wards for seven years, and I currently care for up to eight patients a shift on a 32-bed unit.",
@@ -227,7 +219,6 @@ const specs: Spec[] = [
   },
   {
     cv: "cv-legal", head: plain({ x: 66, top: 54, name: { size: 36 }, ...small }),
-    person: { name: "Charlotte Fenwick", headline: "Senior associate, employment law", contact: [["charlotte@fenwick.example", "charlotte@fenwick.example"], ["020 5550 0174"], ["London, UK"]] },
     to: "Recruitment partner\nLangford Hale LLP\n1 Example Court, London", greeting: "Dear Mr Ashworth,",
     body: [
       "I am applying for the role of legal director in your employment team. At Hartley Rowe LLP I run a caseload of 35 tribunal claims and recently advised a retailer with 6,000 staff on a national restructure.",
@@ -237,7 +228,6 @@ const specs: Spec[] = [
   },
   {
     cv: "cv-sales", head: plain({ bar: 8, name: { size: 38, spacing: -20 }, ...small }),
-    person: { name: "Marcus Bell", headline: "Account executive", contact: [["marcus@bell.example", "marcus@bell.example"], ["555 0143"], ["Denver, Colorado"]] },
     to: "Sales leadership\nBrightline Software\n500 Example Boulevard, Denver, Colorado", greeting: "Dear Ms. Chen,",
     body: [
       "I am applying for the senior account executive role. At Summit Cloud I closed $2.4 million in new business last year, 128% of quota, and shortened our average sales cycle from 94 days to 61.",
@@ -247,7 +237,6 @@ const specs: Spec[] = [
   },
   {
     cv: "cv-finance-director", head: plain({ x: 66, top: 44, center: true, bar: 10, name: { size: 38 }, ...small }),
-    person: { name: "Victoria Osei", headline: "Chief financial officer", contact: [["victoria@osei.example", "victoria@osei.example"], ["555 0167"], ["Atlanta, Georgia"]] },
     to: "Chair of the Board\nMagnolia Health Partners\n900 Example Parkway, Atlanta, Georgia", greeting: "Dear Mr. Whitfield,",
     body: [
       "I am writing about the chief financial officer position at Magnolia Health Partners. In five years at Brookfield Care Group I raised $350 million to open 14 new clinics and led the sale of the company to a national provider.",
@@ -257,7 +246,6 @@ const specs: Spec[] = [
   },
   {
     cv: "cv-career-change", head: plain({ name: { size: 38, spacing: -20 }, ...small }),
-    person: { name: "Owen Price", headline: "Teacher moving into learning design", contact: [["owen@price.example", "owen@price.example"], ["020 5550 0186"], ["price.example/portfolio"], ["Cardiff, UK"]] },
     to: "People team\nGreenleaf Energy\n14 Example Quay, Cardiff", greeting: "Dear hiring team,",
     body: [
       "I am applying for the learning designer role. After eight years teaching science I am moving into workplace learning, and I have already built a six-module online course that 92% of the teachers at my school finished in its first month.",
@@ -267,7 +255,6 @@ const specs: Spec[] = [
   },
   {
     cv: "cv-engineer", head: plain({ top: 54, ...small }),
-    person: { name: "Ravi Chandran", headline: "Chartered civil engineer", contact: [["ravi@chandran.example", "ravi@chandran.example"], ["020 5550 0129"], ["Glasgow, UK"]] },
     to: "Recruitment team\nForthright Engineering\n2 Example Wharf, Edinburgh", greeting: "Dear Mr Campbell,",
     body: [
       "I am applying for the post of principal flood engineer. I am a chartered civil engineer and lead the design of a £14 million flood scheme that will protect 600 homes.",
@@ -277,7 +264,6 @@ const specs: Spec[] = [
   },
   {
     cv: "cv-project-manager", head: plain({ x: 64, join: "   |   ", name: { size: 34, spacing: -20 }, headline: { size: 15 }, contact: { size: 13.5 } }),
-    person: { name: "Daniela Ruiz", headline: "Senior project manager", contact: [["daniela@ruiz.example", "daniela@ruiz.example"], ["555 0158"], ["Austin, Texas"]] },
     to: "Hiring team\nRedbud Medical Center\n300 Example Drive, Austin, Texas", greeting: "Dear Mr. Patel,",
     body: [
       "I am applying for the program manager role for your new hospital wing. At Lonestar Health Systems I moved 1,800 staff to a new $25 million campus two weeks ahead of schedule.",
@@ -287,7 +273,6 @@ const specs: Spec[] = [
   },
   {
     cv: "cv-teacher", head: plain({ x: 62, top: 56, name: { size: 44, weight: "400", line: 1.05 } }),
-    person: { name: "Fiona Lennox", headline: "Primary school teacher", contact: [["fiona@lennox.example", "fiona@lennox.example"], ["020 5550 0191"], ["Edinburgh, UK"]] },
     to: "Head Teacher\nArthur's Seat Primary\nExample Road, Edinburgh", greeting: "Dear Mrs Murray,",
     body: [
       "I am applying for the post of principal teacher for literacy. I lead reading at Leith Walk Primary, where the share of pupils meeting their reading targets rose from 64% to 81% in two years.",
@@ -297,7 +282,6 @@ const specs: Spec[] = [
   },
   {
     cv: "cv-hospitality", head: { kind: "band", fill: "#f7ecec", height: 150, top: 34, name: { size: 42, weight: "400", line: 1.05 }, contact: { size: 13.5 } },
-    person: { name: "Sofia Marino", headline: "Restaurant manager", contact: [["sofia@marino.example", "sofia@marino.example"], ["555 0172"], ["San Diego, California"]] },
     to: "General Manager\nThe Lantern Hotel\n45 Example Street, San Diego, California", greeting: "Dear Mr. Navarro,",
     body: [
       "I am applying for the food and beverage manager role at The Lantern Hotel. For the past four years I have run Harbor & Vine, a 140-seat restaurant with 38 staff and $4.2 million in yearly sales.",
@@ -308,7 +292,6 @@ const specs: Spec[] = [
   {
     cv: "cv-consultant",
     head: { kind: "band", fill: "primary", height: 150, x: 56, top: 34, light: "background", name: { spacing: -20 }, headline: { color: "#e9c46a" }, contact: { size: 13.5 } },
-    person: { name: "Henrik Aalto", headline: "Management consultant", contact: [["henrik@aalto.example", "henrik@aalto.example"], ["020 5550 0107"], ["London, UK"]] },
     to: "Partner\nAlder & Finch\n9 Example Place, London", greeting: "Dear Ms Lindgren,",
     body: [
       "I am writing to apply for the director role in your financial services practice. At Bridgewater Partners I lead teams of four to eight, and I recently helped a regional bank save £40 million in 18 months without closing a branch.",
@@ -319,7 +302,6 @@ const specs: Spec[] = [
   {
     cv: "cv-data",
     head: { kind: "band", fill: "primary", height: 170, x: 48, top: 40, light: "background", name: { size: 42, spacing: -25 }, headline: { size: 18, color: "#d9d4ff" }, contact: { size: 13.5 } },
-    person: { name: "Zara Qureshi", headline: "Data analyst", contact: [["zara@qureshi.example", "zara@qureshi.example"], ["020 5550 0115"], ["Manchester, UK"]] },
     to: "Data team\nPocketful Bank\n6 Example Street, Manchester", greeting: "Dear hiring team,",
     body: [
       "I am applying for the senior data analyst role. At Basketful I built the weekly sales dashboard read by 200 staff and designed 40 A/B tests, including one that raised checkouts by 6%.",

@@ -1,13 +1,14 @@
 // Project file formats. This module has no browser dependencies so that Node
 // checks can exercise parsing and migration directly.
+import { parseCv } from "./cv.ts";
 import { parseDoc } from "./doc.ts";
 import { linkAddress } from "./paper.ts";
 import { parseSheet } from "./sheet.ts";
 
-/** A board has no edges. Its width and height are only there for older versions. A document's are its paper size. */
-export type PageType = "artboard" | "slide" | "board" | "doc" | "sheet";
-/** Documents and spreadsheets have their own contents instead of a canvas with layers. */
-export const isFlat = ({ type }: { type: PageType }) => type === "doc" || type === "sheet";
+/** A board has no edges. Its width and height are only there for older versions. A document's or a CV's are its paper size. */
+export type PageType = "artboard" | "slide" | "board" | "doc" | "sheet" | "cv";
+/** Documents, spreadsheets, and CVs have their own contents instead of a canvas with layers. */
+export const isFlat = ({ type }: { type: PageType }) => type === "doc" || type === "sheet" || type === "cv";
 /** Pages that share the workspace and play as slides. */
 export const isArtboard = ({ type }: { type: PageType }) => type === "artboard" || type === "slide";
 export type PaletteRole = "primary" | "secondary" | "accent" | "background" | "text";
@@ -115,7 +116,7 @@ export type Page = {
   id: string;
   name: string;
   type: PageType;
-  /** Serialized Fabric canvas, or the contents of a document or spreadsheet. Images point at `asset:<id>`. */
+  /** Serialized Fabric canvas, or the contents of a document, spreadsheet, or CV. Images point at `asset:<id>`. */
   json: string | null;
   width: number;
   height: number;
@@ -401,7 +402,8 @@ function parsePages(candidate: Record<string, unknown>) {
 /** Check the contents of a page according to its type, changing the text only when something was wrong. */
 function checkJson(json: string, type: PageType) {
   if (!isFlat({ type })) return normalizeCanvas(json).json;
-  return JSON.stringify(type === "doc" ? parseDoc(JSON.parse(json)) : parseSheet(JSON.parse(json)));
+  const parse = type === "doc" ? parseDoc : type === "cv" ? parseCv : parseSheet;
+  return JSON.stringify(parse(JSON.parse(json)));
 }
 export function parseProject(value: unknown): Project {
   if (!isObject(value) || value.version !== 2) fail("Invalid project");
@@ -409,7 +411,7 @@ export function parseProject(value: unknown): Project {
   return {
     version: 2, name, activeId,
     pages: pages.map((page) => {
-      const meta = parseMeta(page.meta), type = oneOf(page.type, ["slide", "board", "doc", "sheet"] as const) ?? "artboard";
+      const meta = parseMeta(page.meta), type = oneOf(page.type, ["slide", "board", "doc", "sheet", "cv"] as const) ?? "artboard";
       return {
         id: page.id, name: page.name, type,
         width: page.width, height: page.height,

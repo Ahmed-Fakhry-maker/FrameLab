@@ -68,6 +68,7 @@ import { latestBackup } from "./assets";
 import { CHART_FONT, CHART_SIZE } from "./chart";
 import { chartLayer, drawChart, refreshCharts } from "./chartLayers";
 import { readDoc, textOf, writeDoc, parseDoc } from "./doc";
+import { CvView } from "./CvView";
 import { DocEditor } from "./DocEditor";
 import { SheetEditor } from "./SheetEditor";
 import { readSheet, sheetFromCsv } from "./sheet";
@@ -1027,7 +1028,7 @@ function App() {
     setLeftOpen(false);
     notify("New whiteboard. Add a note with N.");
   });
-  const pageKind = board ? "Whiteboard" : activePage.type === "doc" ? "Document" : activePage.type === "sheet" ? "Spreadsheet" : "Artboard";
+  const pageKind = board ? "Whiteboard" : activePage.type === "doc" ? "Document" : activePage.type === "sheet" ? "Spreadsheet" : activePage.type === "cv" ? "CV" : "Artboard";
   const startDoc = () => tryCommand(() => { addDoc(); notify("New document. Start typing."); });
   const startSheet = () => tryCommand(() => { addSheet(); notify("New spreadsheet. Choose a cell and type."); });
   const openCsv = (file: File) => tryCommand(async () => {
@@ -1954,6 +1955,7 @@ function App() {
         >
           {activePage.type === "doc" ? <DocEditor key={activePage.id} page={activePage} {...flatProps} />
             : activePage.type === "sheet" ? <SheetEditor key={activePage.id} page={activePage} {...flatProps} onImport={(file) => void openCsv(file)} onPlace={(chart, page) => void placeChart(chart, page)} save={saveFile} />
+            : activePage.type === "cv" ? <CvView key={activePage.id} page={activePage} {...flatProps} />
             : <>
           <div className="canvas-toolbar">
             <div className="toolbar-group">
@@ -3047,7 +3049,7 @@ function App() {
                   <label className="modal-field modal-field-pages">
                     Pages
                     <select aria-label="Pages" value={pdfChoice} onChange={(e) => setPdfPages(e.target.value as PdfPages)}>
-                      <option value="one">{flat ? `This ${pageKind.toLowerCase()} only` : "This artboard only"}</option>
+                      <option value="one">{flat ? `This ${pageKind === "CV" ? pageKind : pageKind.toLowerCase()} only` : "This artboard only"}</option>
                       {sameSize.length > 1 && sameSize.length < project.pages.length &&
                         <option value="same">
                           {paperOf(activePage) ? `All ${paperOf(activePage)!.name} pages` : "All artboards this size"} ({sameSize.length})
