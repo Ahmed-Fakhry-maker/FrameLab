@@ -1,4 +1,4 @@
-// The words of every CV template: made-up people, kept apart from the drawings in scripts/templates/cvs.ts.
+// The words of the CV templates: made-up people, kept apart from the designs in src/cvDesigns.ts.
 // Sections are in the order a person would read them, whatever column a template puts them in.
 import { newLook } from "./cv.ts";
 import type { Body, Cv, Entry, Person, Section, SectionKind } from "./cv.ts";
@@ -410,6 +410,55 @@ const samples: Record<string, Sample> = {
       skills("SQL and Python\nDashboards and reports\nA/B testing\nData cleaning\nStatistics"),
       custom("Tools", "BigQuery and dbt\nLooker and Power BI\nGit and Airflow", "bullet"),
       languages("English: native\nUrdu: fluent"),
+    ],
+  },
+
+  // Two pages each, for people with a long record.
+  "cv-senior": {
+    person: { name: "Margaret Osei", headline: "Chief operating officer", email: "margaret@osei.example", phone: "020 5550 0199", city: "Birmingham, UK", links: [{ address: "osei.example" }] },
+    sections: [
+      profile("Operations executive with 24 years in transport, energy, and public services. I take over organizations that have outgrown how they work, and leave them calmer, safer, and easier to run. Used to regulated settings, union partnership, and boards that ask hard questions."),
+      titled("Highlights", custom("Highlights", "Turned a yearly loss of £11 million into a surplus of £4 million within three years\nBrought serious injuries at work down by 62% across 40 depots\nLed 3,100 people through a merger with no strike days\nWon a ten-year regional rail contract worth £780 million", "bullet")),
+      experience([
+        ["Chief Operating Officer", "Meridian Transit Group", "2019 – present", "Run daily service for 1.4 million passengers a week, with a budget of £310 million\nMerged two control rooms and cut the time to restore service after a fault from 48 to 19 minutes\nReplaced 260 diesel buses with electric ones, on time and £6 million under budget\nSet up a weekly meeting where depot staff put problems straight to the board"],
+        ["Director of Operations", "Northern Grid Services", "2014 – 2019", "Led 1,200 engineers and planners who keep power on for 2 million homes\nBrought emergency repairs back in house and saved £3.5 million a year\nRebuilt storm planning after the 2015 floods, which halved the time homes spent without power\nAgreed a five-year deal on hours and pay with three unions"],
+        ["Head of Service Delivery", "Calder City Council", "2009 – 2014", "Ran waste, roads, and parks for 480,000 residents\nMoved to collection routes planned by data and cut fuel use by a fifth\nKept every library open through a 14% budget cut by sharing buildings with health clinics"],
+        ["Depot General Manager", "Meridian Buses", "2004 – 2009", "Managed 340 drivers, mechanics, and planners at the busiest depot in the region\nRaised on-time departures from 81% to 95%\nStarted an apprenticeship that has since trained 120 mechanics"],
+        ["Operations Graduate", "Meridian Buses", "2001 – 2004", "Worked in every department, from the wash bay to timetable planning"],
+      ]),
+      custom("Board roles", "Trustee, Midlands Transport Museum, since 2021\nNon-executive director, Brightwater Housing, 2017 – 2023\nGovernor, Eastfield Technical College, 2012 – 2018", "bullet"),
+      education([
+        ["Executive MBA", "Ashdown Business School", "2011 – 2013", "Distinction. Dissertation on handing decisions to front-line teams."],
+        ["BEng Mechanical Engineering", "University of Birmingham", "1998 – 2001", "First class."],
+      ]),
+      certificates("Chartered engineer, since 2008\nDirector certificate in company direction, 2016\nCertificate in occupational safety, 2006", "bullet"),
+      awards("Operations leader of the year, Transport Forum, 2022\nSafety award for large employers, 2020", "bullet"),
+      languages("English: native\nTwi: fluent\nFrench: conversational"),
+    ],
+  },
+  "cv-scholar": {
+    person: { name: "Dr. Ingrid Solheim", headline: "Reader in environmental history", email: "ingrid@solheim.example", phone: "020 5550 0204", city: "Edinburgh, UK", links: [{ address: "solheim.example/research" }] },
+    sections: [
+      custom("Research interests", "How fishing towns in the North Atlantic understood and argued about changing seas between 1750 and 1950. I work with harbor logs, church records, and letters, and I build open data sets that other historians can check and reuse."),
+      titled("Positions", experience([
+        ["Reader in Environmental History", "University of Lothian", "2019 – present", "Lead a group of four researchers and five doctoral students\nDirect the master's program in environmental history"],
+        ["Lecturer in Modern History", "University of Lothian", "2013 – 2019", "Designed and taught six new courses for undergraduates\nSet up the harbor records project with three regional archives"],
+        ["Research Fellow", "Bergen Maritime Institute", "2010 – 2013", "Transcribed and published 11,000 harbor log entries as open data"],
+      ])),
+      education([
+        ["PhD History", "University of Bergen", "2006 – 2010", "Thesis: Cold water, warm rooms. Weather talk in Norwegian fishing towns, 1780 – 1880."],
+        ["MA History", "University of Bergen", "2004 – 2006", "Awarded with distinction."],
+        ["BA History and Geography", "University of Tromsø", "2001 – 2004", "First class."],
+      ]),
+      publications("Solheim, I. (2023). The Year the Herring Left. Example University Press.\nSolheim, I. and Reid, C. (2022). Counting storms in parish records. Example Journal of Climate History, 9, 112–139.\nSolheim, I. (2021). Who owns a harbor log? Example Archives Review, 44, 20–37.\nSolheim, I., Bakke, T. and Moreau, L. (2019). Open data for small archives. Example Digital History, 6, 1–24.\nSolheim, I. (2018). Talking about ice in Shetland, 1816 – 1840. Example Northern Studies, 31, 55–81.\nSolheim, I. (2016). Letters from the fish market. Example Journal of Everyday History, 12, 201–226.\nReid, C. and Solheim, I. (2015). Wind words. Example Language and Place, 3, 77–95.\nSolheim, I. (2012). Weather and worship on the west coast. Example Church History, 28, 140–163."),
+      titled("Grants", projects([
+        ["Harbor Records Online", "Example Humanities Council", "2020 – 2024", "£640,000 as principal investigator, with archives in Bergen, Lerwick, and Tórshavn"],
+        ["Small Seas Network", "Nordic Research Fund", "2016 – 2018", "£85,000 for workshops that brought together 40 historians and ocean scientists"],
+      ])),
+      custom("Teaching", "Environmental history since 1700, for second-year students\nReading old handwriting, for master's students\nHistory with data, a summer school open to the public\nEight doctoral students supervised to completion", "bullet"),
+      custom("Service", "Editor, Example Journal of Climate History, since 2021\nExternal examiner at two universities\nOrganizer of the yearly Coasts and Archives meeting, 2014 – 2019", "bullet"),
+      titled("Awards and fellowships", awards("Prize for a first book in northern history, 2023\nVisiting fellow, Reykjavik Center for the Sea, 2017", "bullet")),
+      languages("Norwegian: native\nEnglish: fluent\nDanish: fluent\nIcelandic: reading"),
     ],
   },
 };

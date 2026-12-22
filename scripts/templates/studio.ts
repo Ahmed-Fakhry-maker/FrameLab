@@ -8,6 +8,7 @@ import { refreshIds } from "../../src/schema.ts";
 import { cards } from "./cards.ts";
 import { Studio } from "./dsl.ts";
 import type { Definition, Media } from "./dsl.ts";
+import { checkCvs, drawCv } from "./cvCheck.ts";
 import { cvs } from "./cvs.ts";
 import { letters } from "./letters.ts";
 import { invitations } from "./invitations.ts";
@@ -83,4 +84,4 @@ async function build(files: MediaFile[]) {
   }
   return entries;
 }
-Object.assign(window, { rasterize, buildTemplates: build });
+Object.assign(window, { rasterize, buildTemplates: build, checkCvs, drawCv });

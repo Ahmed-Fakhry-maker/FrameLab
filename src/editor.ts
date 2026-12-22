@@ -14,7 +14,7 @@ import { addAsset, assetUrl } from "./assets.ts";
 import { fontAvailable, loadFonts } from "./fonts.ts";
 import type { BrandLink, ChartLink, ConnectorLink, Entrance, LayerVideo, LayoutHints, ListKind, Panel, PhotoAdjust, PhotoCutout, PhotoPatch } from "./schema.ts";
 import "./text.ts";
-FabricObject.customProperties = ["id", "layerName", "iconName", "brand", "layout", "link", "list", "adjust", "cutout", "retouch", "entrance", "video", "panel", "connector", "chart"];
+FabricObject.customProperties = ["id", "layerName", "iconName", "brand", "layout", "link", "list", "listStart", "adjust", "cutout", "retouch", "entrance", "video", "panel", "connector", "chart"];
 Object.assign(FabricObject.ownDefaults, { originX: "left", originY: "top" });
 // Fabric leaves locks out of saved layers. Write them only when they are on, so other layers stay the same.
 const lockKeys = ["lockMovementX", "lockMovementY", "lockScalingX", "lockScalingY", "lockRotation"] as const, toObject = FabricObject.prototype.toObject;
@@ -47,6 +47,8 @@ export type DesignObject = FabricObject & {
   link?: string;
   /** Marks every line of a text layer as a list item. */
   list?: ListKind;
+  /** The number a numbered list starts from, when that is not 1. */
+  listStart?: number;
 };
 export const palette = [
   "#234b37",

@@ -1,13 +1,14 @@
 import { useEffect, useState } from "react";
 import { Redo2, Settings2, Undo2 } from "lucide-react";
+import { CvDesignPanel } from "./CvDesignPanel";
 import type { FlatProps } from "./DocEditor";
 import { PageFields } from "./PageFields";
 import { printPages } from "./print";
 import { withSurface } from "./render";
 import { ToolButton } from "./ToolButton";
 
-/** Shows a CV's pages as they export. Its words are not edited here. */
-export function CvView({ page, pages, onTravel, canUndo, canRedo, onPage, onCopy, onDelete, onExport }: FlatProps) {
+/** Shows a CV's pages as they export, and changes how it looks. Its words are not edited here. */
+export function CvView({ page, pages, onTravel, canUndo, canRedo, onPage, onCopy, onDelete, onExport, onChange, notify }: FlatProps) {
   const [sheets, setSheets] = useState<{ id: string; url: string }[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [panel, setPanel] = useState(false);
@@ -37,6 +38,7 @@ export function CvView({ page, pages, onTravel, canUndo, canRedo, onPage, onCopy
       </div>
       <aside className={`flat-panel ${panel ? "open" : ""}`} aria-label="CV settings">
         <PageFields page={page} kind="CV" onlyPage={pages.length < 2} onPage={onPage} onCopy={onCopy} onDelete={onDelete} onExport={onExport} />
+        <CvDesignPanel page={page} count={sheets?.length ?? null} onChange={onChange} notify={notify} />
       </aside>
     </div>
     <div className="flat-status">

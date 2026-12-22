@@ -165,6 +165,7 @@ export type Layer = Record<string, unknown> & {
   chart?: ChartLink;
   link?: string;
   list?: ListKind;
+  listStart?: number;
 };
 export type CanvasJson = { objects: Layer[]; background?: unknown; version?: string };
 

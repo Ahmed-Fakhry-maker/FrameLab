@@ -2213,18 +2213,64 @@ const sections = {
     await s.end();
   },
 
+  async cvlooks(url) {
+    const s = await session(url), id = createHash("sha256").update(fs.readFileSync("public/templates/media/portrait-sage.jpg")).digest("hex");
+    const cv = sampleCv("cv-classic"), jobs = cv.sections.find(({ kind }) => kind === "experience");
+    cv.person.photo = { src: `asset:${id}`, width: 1200, height: 1400 };
+    cv.person.links = [{ address: "https://holloway.example/work", label: "Portfolio" }];
+    jobs.entries.push(...jobs.entries.slice(0, 2).map((entry) => ({ ...entry, id: `${entry.id}-b`, title: `Acting ${entry.title}` })));
+    const json = writeCv(cv), file = path.join(s.downloads, "looks.framelab");
+    fs.writeFileSync(file, JSON.stringify({ version: 2, name: "Looks", activeId: "cv", pages: [{ id: "cv", name: "Maya CV", type: "cv", width: 794, height: 1123, json }],
+      assets: { [id]: `data:image/jpeg;base64,${fs.readFileSync("public/templates/media/portrait-sage.jpg").toString("base64")}` } }));
+    await s.openProject(file, false);
+    const sheets = (count) => s.until(`document.querySelectorAll('.cv-sheets img').length === ${count}`, `${count} CV pages`);
+    const choose = async (name) => { await s.evaluate(`[...document.querySelectorAll('.cv-design')].find((card) => card.querySelector('strong').textContent === ${JSON.stringify(name)}).click()`);
+      await s.until(`document.querySelector('.cv-design[aria-pressed="true"] strong')?.textContent === ${JSON.stringify(name)}`, name); await sleep(700); };
+    await sheets(2);
+    await s.until(`document.querySelectorAll('.cv-design img').length >= 2`, "previews of this CV", 300);
+    await s.clickText("Fit to one page"); await sheets(1); await sleep(700);
+    const fitted = readCv((await s.active()).json);
+    assert.ok(fitted.look.size * 14 >= 12, "text stays readable");
+    assert.deepEqual([fitted.person, fitted.sections], [cv.person, cv.sections]);
+    await s.undo(); await sheets(2); await sleep(700);
+    assert.equal((await s.active()).json, json);
+    pass("Fitting a CV on one page keeps every word readable, and undoes in one step");
+
+    const flat = (pages) => pages.map(({ text }) => text).join(" ").replace(/\s+/g, " ");
+    // Every sentence is there, and in the order someone would read it.
+    const order = { Classic: ["Maya Holloway", "Portfolio", "Profile", "Experience", "Operations Manager, Fern & Field", "Cut late deliveries", "Acting Operations Manager", "Education", "Skills", "Languages"] };
+    order["Side headings"] = order["Dates first"] = order["Photo and one column"] = order.Classic;
+    order["Right panel"] = ["Maya Holloway", "Profile", "Experience", "Operations Manager, Fern & Field", "Cut late deliveries", "Education"];
+    for (const [name, expected] of Object.entries(order)) {
+      if (name !== "Classic") await choose(name);
+      const now = readCv((await s.active()).json);
+      assert.deepEqual([now.person, now.sections], [cv.person, cv.sections], `${name} changes no words`);
+      const pages = await readPdf(await s.exportAs("PDF")), text = flat(pages), places = expected.map((words) => text.indexOf(words));
+      assert.ok(places.every((place, index) => place > (index ? places[index - 1] : -1)), `${name} reading order: ${places}\n${text}`);
+      const links = pages.flatMap((page) => page.links.map(({ url }) => url));
+      for (const address of ["mailto:maya@holloway.example", "tel:02055500131", "https://holloway.example/work"]) assert.ok(links.includes(address), `${name} opens ${address}`);
+      if (pages.length > 1) assert.ok(pages[1].text.replace(/\s+/g, " ").includes(`Page 2 of ${pages.length}`), name);
+    }
+    pass("Changing the template keeps the words, their order, and every link");
+    for (let step = 0; step < 4; step++) await s.undo();
+    await sleep(700);
+    assert.equal((await s.active()).json, json, "each change is one step");
+    pass("Each template change undoes in one step");
+    await s.end();
+  },
+
   async cvdata(url) {
     const s = await session(url), id = createHash("sha256").update(fs.readFileSync("public/templates/media/portrait-sage.jpg")).digest("hex");
     const sample = sampleCv("cv-portrait"), jobs = sample.sections.find(({ kind }) => kind === "experience");
     sample.person.photo = { src: `asset:${id}`, width: 1200, height: 1400 };
-    // Enough work for four pages, with one job that must stay private.
+    // Enough work for several pages, with one job that must stay private.
     jobs.entries = [...Array.from({ length: 5 }, (_, round) => jobs.entries.map((entry) => ({ ...entry, id: `${entry.id}-${round}`, place: `${entry.place} ${round + 1}` }))).flat(),
       { id: "secret", title: "Private job", hidden: true }];
     const poster = { id: "poster", name: "Poster", type: "artboard", width: 540, height: 700, json: null }, json = writeCv(sample);
     const file = path.join(s.downloads, "job-search.framelab");
     fs.writeFileSync(file, JSON.stringify({ version: 2, name: "Job search", activeId: "cv", pages: [{ id: "cv", name: "Lina CV", type: "cv", width: 794, height: 1123, json }, poster],
       assets: { [id]: `data:image/jpeg;base64,${fs.readFileSync("public/templates/media/portrait-sage.jpg").toString("base64")}` } }));
-    const shown = () => s.until(`document.querySelectorAll('.cv-sheets img').length === 4`, "all CV pages");
+    const shown = () => s.until(`document.querySelectorAll('.cv-sheets img').length > 1`, "all CV pages");
     await s.openProject(file, false);
     await shown();
     assert.equal((await s.active()).json, json, "the CV is saved as it was written");
@@ -2233,9 +2279,10 @@ const sections = {
     pass("A CV opens, saves, and is still there after reloading");
 
     await s.look("cv-page");
+    const count = await s.evaluate(`document.querySelectorAll('.cv-sheets img').length`);
     const pages = await readPdf(await s.exportAs("PDF")), text = pages.map((item) => item.text).join(" ").replace(/\s+/g, " ");
-    assert.equal(pages.length, 4, "a long CV continues on new pages");
-    const order = ["Lina Haddad", "Marketing lead", "lina@haddad.example", "Profile", "Experience", "Marketing Lead, Casa Norte 1", "2022 – Present", "Campaign Manager, Ridge & Trail 5", "Education", "Skills", "Languages", "Arabic: native", "Interests"];
+    assert.equal(pages.length, count, "the PDF has the pages shown on screen");
+    const order = ["Contact", "lina@haddad.example", "Skills", "Languages", "Arabic: native", "Interests", "Lina Haddad", "Marketing lead", "Profile", "Experience", "Marketing Lead, Casa Norte 1", "2022 – Present", "Campaign Manager, Ridge & Trail 5", "Education", `Page ${count} of ${count}`];
     const places = order.map((words) => text.indexOf(words));
     assert.ok(places.every((place, index) => place > (index ? places[index - 1] : -1)), `reading order: ${places}\n${text}`);
     assert.ok(!text.includes("Private job"), "hidden parts are not exported");
@@ -2252,7 +2299,7 @@ const sections = {
     await s.end();
     const other = await session(url);
     await other.openProject(kept, false);
-    await other.until(`document.querySelectorAll('.cv-sheets img').length === 4`, "the CV in another browser");
+    await other.until(`document.querySelectorAll('.cv-sheets img').length === ${count}`, "the CV in another browser");
     assert.equal((await other.active()).json, json);
     pass("A downloaded CV opens in another browser with nothing missing");
     await other.end();

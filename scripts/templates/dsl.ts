@@ -1,24 +1,14 @@
 // A small layout toolkit for template authors. Objects are real editor objects,
 // so text is measured with the same fonts and line breaks people will edit.
-import { Circle, FabricImage, Line, Path, Polygon, Rect, StaticCanvas, Textbox } from "fabric";
+import { Circle, FabricImage, Path, Polygon, StaticCanvas } from "fabric";
 import type { FabricObject } from "fabric";
-import { named } from "../../src/editor.ts";
-import type { DesignObject } from "../../src/editor.ts";
+import { drawBox, drawPhoto, drawRule, drawText, finish, isRole } from "../../src/draw.ts";
+import type { Common, Paint, PhotoStyle, ShapeStyle, TextStyle, Theme } from "../../src/draw.ts";
 import { makeIcon } from "../../src/icons.ts";
-import { coverImage } from "../../src/resize.ts";
-import { paletteRoles } from "../../src/schema.ts";
-import type { BrandLink, FontRole, LayoutHints, ListKind, PaletteRole } from "../../src/schema.ts";
+import type { BrandLink, PaletteRole } from "../../src/schema.ts";
 import type { CvInfo } from "../../src/cvInfo.ts";
 
-export type Theme = Record<PaletteRole | FontRole, string>;
-export type Paint = PaletteRole | `#${string}`;
-type Common = LayoutHints & { opacity?: number; angle?: number; name?: string };
-export type TextStyle = Common & {
-  size: number; color?: Paint; font?: FontRole | (string & {}); weight?: "400" | "700";
-  align?: "left" | "center" | "right"; spacing?: number; line?: number; width?: number;
-  list?: ListKind; link?: string;
-};
-type ShapeStyle = Common & { round?: number; stroke?: Paint; strokeWidth?: number };
+export type { Paint, TextStyle, Theme } from "../../src/draw.ts";
 type StackItem = [string, TextStyle & { gap?: number }] | { rule: number; color?: Paint; weight?: number; gap?: number };
 export type Definition = {
   id: string; name: string; tags: string[]; theme: Theme; size?: { width: number; height: number };
@@ -28,7 +18,6 @@ export type Definition = {
 };
 
 export type Media = { id: string; element: HTMLImageElement; src: string; credit: string; file: string };
-const isRole = (paint: Paint): paint is PaletteRole => paletteRoles.includes(paint as PaletteRole);
 
 export class Studio {
   readonly canvas: StaticCanvas;
@@ -48,14 +37,17 @@ export class Studio {
   }
   private hex = (paint: Paint) => (isRole(paint) ? this.theme[paint] : paint);
   private add<T extends FabricObject>(object: T, fallback: string, style: Common, brand: BrandLink): T {
-    const { h, v, minFont, maxFont, focal, opacity = 1, angle = 0, name } = style;
-    object.set({ opacity, angle });
-    const link = Object.fromEntries(Object.entries(brand).filter(([, value]) => value)) as BrandLink;
-    named(object, name ?? fallback, Object.keys(link).length ? link : undefined);
-    const layout = Object.fromEntries(Object.entries({ h, v, minFont, maxFont, focal }).filter(([, value]) => value !== undefined));
-    if (Object.keys(layout).length) (object as DesignObject).layout = layout as LayoutHints;
-    this.canvas.add(object);
+    this.canvas.add(finish(object, fallback, style, brand));
     return object;
+  }
+  /** Add layers drawn elsewhere, such as a page of a CV. */
+  adopt(objects: FabricObject[]) { this.canvas.add(...objects); }
+  /** A picture from the library, noted so the template credits it. */
+  use(name: string) {
+    const media = this.library[name];
+    if (!media) throw new Error(`Unknown image ${name}`);
+    this.media.set(name, media);
+    return media;
   }
   /** Set the artboard background. */
   fill(paint: Paint) {
@@ -63,14 +55,10 @@ export class Studio {
     this.background = isRole(paint) ? paint : null;
   }
   text(value: string, left: number, top: number, width: number, style: TextStyle) {
-    const { size, color = "text", font = "body", weight = "400", align = "left", spacing = 0, line = 1.16, list, link } = style;
-    const role = font === "heading" || font === "body" ? font : undefined;
-    const object = new Textbox(value, {
-      left, top, width, fontSize: size, fill: this.hex(color), fontFamily: role ? this.theme[role] : font,
-      fontWeight: weight, textAlign: align, charSpacing: spacing, lineHeight: line, ...(list ? { list } : {}), ...(link ? { link } : {}),
-    });
+    const object = drawText(this.theme, value, { left, top, width }, style);
     if (object.width > width + 0.5) throw new Error(`"${value.slice(0, 40)}" needs ${Math.ceil(object.width)} px, not ${width}`);
-    return this.add(object, value.replace(/\s+/g, " ").slice(0, 40), style, { color: isRole(color) ? color : undefined, font: role });
+    this.canvas.add(object);
+    return object;
   }
   /** Lay out text and rules one under another. `top`, `middle`, or `bottom` names what `y` refers to. */
   stack(x: number, y: number, width: number, items: StackItem[], place: "top" | "middle" | "bottom" = "top", align: "left" | "center" | "right" = "left") {
@@ -96,17 +84,15 @@ export class Studio {
     return { top: top - total, bottom: top, height: total };
   }
   box(left: number, top: number, width: number, height: number, color: Paint | null, style: ShapeStyle = {}) {
-    const { round = 0, stroke, strokeWidth = stroke ? 2 : 0 } = style;
-    const link = color ?? stroke;
-    return this.add(new Rect({
-      left, top, width: width - strokeWidth, height: height - strokeWidth, rx: round, ry: round,
-      fill: color ? this.hex(color) : "transparent", stroke: stroke ? this.hex(stroke) : null, strokeWidth,
-    }), "Panel", style, { color: link && isRole(link) ? link : undefined });
+    const object = drawBox(this.theme, { left, top, width, height }, color, style);
+    this.canvas.add(object);
+    return object;
   }
   /** A thin line under a section title. */
   rule(left: number, top: number, width: number, color: Paint, thickness = 1) {
-    return this.add(new Line([0, 0, width, 0], { left, top, stroke: this.hex(color), fill: this.hex(color), strokeWidth: thickness }),
-      "Section rule", {}, { color: isRole(color) ? color : undefined });
+    const object = drawRule(this.theme, { left, top, width }, color, thickness);
+    this.canvas.add(object);
+    return object;
   }
   circle(x: number, y: number, radius: number, color: Paint | null, style: ShapeStyle = {}) {
     const { stroke, strokeWidth = stroke ? 2 : 0 } = style;
@@ -140,21 +126,10 @@ export class Studio {
     object.set({ left: x - object.width / 2, top: y - object.height / 2 });
     return this.add(object, "Burst", style, { color: isRole(color) ? color : undefined });
   }
-  image(name: string, left: number, top: number, width: number, height: number, style: Common & { blend?: GlobalCompositeOperation; arch?: boolean; circle?: boolean; round?: number } = {}) {
-    const media = this.library[name];
-    if (!media) throw new Error(`Unknown image ${name}`);
-    this.media.set(name, media);
-    const object = new FabricImage(media.element, { globalCompositeOperation: style.blend ?? "source-over" });
-    coverImage(object, { left, top, width, height }, style.focal);
-    const scale = object.scaleX, w = object.width, h = object.height;
-    const shape = { left: -w / 2, top: -h / 2 };
-    if (style.arch) {
-      const r = w / 2;
-      object.clipPath = new Path(`M0 ${h}L0 ${r}A${r} ${r} 0 0 1 ${w} ${r}L${w} ${h}Z`, shape);
-    }
-    if (style.circle) object.clipPath = new Circle({ ...shape, radius: w / 2 });
-    if (style.round) object.clipPath = new Rect({ ...shape, width: w, height: h, rx: style.round / scale, ry: style.round / scale });
-    return this.add(object, "Picture", style, {});
+  image(name: string, left: number, top: number, width: number, height: number, style: PhotoStyle = {}) {
+    const object = drawPhoto(this.use(name).element, { left, top, width, height }, style);
+    this.canvas.add(object);
+    return object;
   }
   /** A replaceable logo slot that brand kits fill. */
   logo(left: number, top: number, size: number, style: Common & { light?: boolean } = {}) {

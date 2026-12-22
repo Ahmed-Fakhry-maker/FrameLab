@@ -1,17 +1,19 @@
 // Turns any page of a project into artboards to draw: a whiteboard into one that fits it, a document
 // or a CV into its pages, and a spreadsheet into tables on paper. Every picture and export starts here.
+import { assetUrl, dehydrate } from "./assets.ts";
 import { boardPage } from "./board.ts";
 import { chartGroup, drawChart } from "./chartLayers.ts";
 import { CHART_SIZE } from "./chart.ts";
 import { readCv } from "./cv.ts";
-import { plainCv } from "./cvPlain.ts";
-import { writeDoc } from "./doc.ts";
+import type { Cv } from "./cv.ts";
+import { cvTheme, layoutCv } from "./cvLayout.ts";
 import { layoutDoc } from "./docLayout.ts";
 import type { PrintPage } from "./docLayout.ts";
 import { cellName, columnName } from "./formula.ts";
 import { loadFonts } from "./fonts.ts";
 import { paperSizes } from "./paper.ts";
-import type { Layer, Page } from "./schema.ts";
+import { ASSET } from "./schema.ts";
+import type { CanvasJson, Layer, Page } from "./schema.ts";
 import { calculate, COLUMN_WIDTH, formatValue, hiddenRows, readSheet, styleAt, widthOf } from "./sheet.ts";
 
 const ROW = 24, EDGE = 44, SIZE = 12, FONT = "DM Sans", INK = "#26302b";
@@ -90,11 +92,28 @@ async function sheetPicture(page: Page): Promise<PrintPage> {
   return { ...first, width, height, json: JSON.stringify({ background: "#ffffff", objects: [box(0, 0, width, 26, "#e9eeec"), ...canvas.objects.map((layer) => ({ ...layer, top: (layer.top as number) - EDGE + 28 }))] }) };
 }
 
+/** The photo in a CV, ready to draw. */
+export async function cvPhoto({ person: { photo } }: Cv): Promise<HTMLImageElement | undefined> {
+  if (!photo) return undefined;
+  const image = new Image();
+  image.src = assetUrl(photo.src.slice(ASSET.length));
+  await image.decode();
+  return image;
+}
+/** A CV on paper, in its template. */
+async function cvPages(page: Page): Promise<PrintPage[]> {
+  const cv = readCv(page.json), pages = await layoutCv(cv, page, { photo: await cvPhoto(cv) });
+  return pages.map(({ objects, links }, index) => ({
+    id: `${page.id}-${index + 1}`, type: "artboard", name: page.name, width: page.width, height: page.height, links,
+    json: JSON.stringify(dehydrate({ background: cvTheme(cv).background, objects: objects.map((object) => object.toObject() as Layer) } as CanvasJson)),
+  }));
+}
+
 /** The artboards to export for a page, in order. */
 export async function printPages(page: Page): Promise<PrintPage[]> {
   if (page.type === "doc") return layoutDoc(page);
   if (page.type === "sheet") return sheetPages(page);
-  if (page.type === "cv") return layoutDoc({ ...page, type: "doc", json: writeDoc(plainCv(readCv(page.json))) });
+  if (page.type === "cv") return cvPages(page);
   return [page.type === "board" ? boardPage(page) : page];
 }
 /** One artboard that stands for the whole page in previews. */

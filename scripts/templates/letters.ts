@@ -2,7 +2,9 @@ import { contacts } from "../../src/cv.ts";
 import type { Person } from "../../src/cv.ts";
 import { sampleCv } from "../../src/cvSamples.ts";
 import type { Definition, Paint, Studio, TextStyle } from "./dsl.ts";
-import { Column, cvs, letter as letterSize } from "./cvs.ts";
+import { letter as letterSize } from "../../src/cvDesigns.ts";
+import { Column } from "./column.ts";
+import { cvs } from "./cvs.ts";
 
 // A cover letter for every CV. Each one takes its CV's size, colors, fonts, and
 // header, so the pair looks like one application. The template check makes sure

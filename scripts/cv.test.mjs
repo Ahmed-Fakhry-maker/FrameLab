@@ -1,13 +1,12 @@
-// Checks for what a CV says: reading and repairing saved CVs, sample words, and the plain layout.
+// Checks for what a CV says: reading and repairing saved CVs, sample words, and the designs.
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { replaceFonts } from "../src/brand.ts";
-import { contacts, entryDates, newCv, parseCv, readCv, sampleLeft, sectionKinds, sectionTitle, sectionTitles, shownSections, writeCv } from "../src/cv.ts";
-import { isStandardHeading } from "../src/cvInfo.ts";
-import { plainCv } from "../src/cvPlain.ts";
+import { contacts, entryDates, newCv, newLook, parseCv, readCv, sampleLeft, sectionKinds, sectionTitle, sectionTitles, shownSections, writeCv } from "../src/cv.ts";
+import { industries, isStandardHeading, levels } from "../src/cvInfo.ts";
+import { cvDesign, cvDesigns, families, tighter } from "../src/cvDesigns.ts";
 import { sampleCv, sampleIds, samplePhoto } from "../src/cvSamples.ts";
-import { parseDoc, textOf } from "../src/doc.ts";
 import { record, startHistory, step } from "../src/history.ts";
 import { assetsIn, isArtboard, isFlat, parseBundle, parseProject } from "../src/schema.ts";
 
@@ -27,7 +26,7 @@ test("a saved CV reopens exactly, with everything a CV can hold", () => {
       { id: "l", kind: "languages", entries: [{ id: "l1", title: "Welsh", level: "fluent" }] },
       { id: "c", kind: "custom", title: "Talks", hidden: true, text: { list: "number", lines: [line("Logs, 2022")] } },
     ],
-    look: { template: "cv-tech", colors: { primary: "#112233" }, fonts: { body: "Inter" }, size: 1.1, spacing: 0.9, margin: "narrow" },
+    look: { template: "cv-tech", colors: { primary: "#112233" }, fonts: { body: "Inter" }, size: 1.1, spacing: 0.9, margin: "narrow", unnumbered: true },
     sample: "cv-tech",
   };
   assert.deepEqual(readCv(writeCv(cv)), cv);
@@ -91,10 +90,10 @@ test("every usual section title is one that tracking systems know", () => {
 
 test("every CV template has sample words that match its drawing", () => {
   const { templates } = JSON.parse(fs.readFileSync("public/templates/catalog.json", "utf8")), cvs = templates.filter(({ category }) => category === "CVs");
-  assert.deepEqual([...sampleIds].sort(), cvs.map(({ id }) => id).sort());
+  assert.deepEqual(cvDesigns.filter(({ info }) => info.pair).map(({ id }) => id).sort(), cvs.map(({ id }) => id).sort(), "the library has every design with a letter");
+  for (const id of sampleIds) assert.deepEqual(parseCv(JSON.parse(writeCv(sampleCv(id)))), sampleCv(id), `${id} is a valid CV`);
   for (const { id, media, width, height } of cvs) {
     const cv = sampleCv(id);
-    assert.deepEqual(parseCv(JSON.parse(writeCv(cv))), cv, `${id} is a valid CV`);
     assert.equal(parseProject(project([page(cv, { width, height })])).pages[0].json, writeCv(cv));
     assert.deepEqual([cv.sample, cv.look.template], [id, id]);
     assert.equal(!!samplePhoto(id), media.length > 0, `${id} photo`);
@@ -141,13 +140,26 @@ test("a font that is missing can be replaced", () => {
   assert.equal(replaceFonts([plain], { Gone: "Lora" })[0], plain);
 });
 
-test("the plain layout says everything once, in order", () => {
-  for (const id of sampleIds) {
-    const cv = sampleCv(id), { blocks } = parseDoc(plainCv(cv)), text = blocks.map(textOf);
-    assert.equal(new Set(plainCv(cv).blocks.map((block) => block.id)).size, plainCv(cv).blocks.length, "IDs are unique");
-    assert.equal(text[0], cv.person.name);
-    const titles = blocks.filter(({ kind }) => kind === "h1").map(textOf);
-    assert.deepEqual(titles, cv.sections.map(sectionTitle));
+test("every design has sample words or borrows them, fits its paper, and says what it is for", () => {
+  assert.equal(new Set(cvDesigns.map(({ id }) => id)).size, cvDesigns.length, "IDs are unique");
+  for (const { id, name, size, info, family, header, main, side, theme } of cvDesigns) {
+    assert.ok(name && families.includes(family) && industries.includes(info.industry) && levels.includes(info.level), id);
+    for (const place of [header, main, ...(side ? [side] : [])]) assert.ok([place.left, place.right, place.width].filter((value) => value !== undefined).length === 2, `${id}: two edges place a column`);
+    assert.ok(size.width - main.left - main.right >= 360, `${id}: dates fit beside job titles`);
+    if (info.ats) assert.ok(!side && !header.photo && !main.look.aside && !main.look.gutter, `${id}: one column without pictures`);
+    if (info.pair) assert.ok(sampleIds.includes(id), `${id}: the library needs its words`);
+    for (const color of Object.values(theme).slice(0, 5)) assert.match(color, /^#[0-9a-f]{6}$/, id);
   }
-  assert.ok(parseDoc(plainCv(newCv())).blocks.length, "an empty CV is an empty page");
+  assert.ok(sampleIds.every((id) => cvDesign(id).id === id), "every sample has a design");
+  assert.equal(cvDesign("from-the-future").id, "cv-classic");
+});
+
+test("making a CV shorter tightens it a little at a time, and never past readable", () => {
+  for (const { id } of cvDesigns) {
+    const steps = tighter(newLook(id)), [first, last] = [steps[0], steps.at(-1)];
+    assert.deepEqual(first, newLook(id), "nothing changes unless it has to");
+    steps.slice(1).forEach((look, index) => assert.ok(look.size <= steps[index].size && look.spacing <= steps[index].spacing, id));
+    assert.ok(last.size * (cvDesign(id).main.look.details?.size ?? 14) >= 12, `${id}: words stay at 9 points or more`);
+  }
+  assert.equal(tighter({ ...newLook(), size: 0.8, spacing: 0.7 }).at(-1).size, 0.8, "small text is not made bigger");
 });

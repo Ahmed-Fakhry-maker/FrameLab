@@ -12,7 +12,7 @@ Built with React, TypeScript, Fabric.js 7, Zustand, Tailwind CSS, and Vite.
 - **ATS-friendly templates** are marked in the library and can be shown on their own. The build checks that each one really is: a single column, no pictures or groups, section titles that tracking systems recognise (listed in `src/cvInfo.ts`), and both Experience and Education sections. The other CVs use sidebars, colour panels, and photos for applications that people read first.
 - PDFs keep CV text as real, selectable text in reading order, with working email and web links.
 
-To add a CV, put its words in `src/cvSamples.ts` and its layout in `scripts/templates/cvs.ts`, with its `cv` details (industry, career stage, ATS, and the ID of its letter), add the letter to `scripts/templates/letters.ts`, then run `npm run templates`. The build fails if a CV has no matching letter, if the names on the two differ, or if a CV marked ATS-friendly breaks one of the rules above.
+To add a CV, put its words in `src/cvSamples.ts` and its design in `src/cvDesigns.ts`, with its details (industry, career stage, ATS, and the ID of its letter), add the letter to `scripts/templates/letters.ts`, then run `npm run templates`. The build fails if a CV has no matching letter, if the names on the two differ, or if a CV marked ATS-friendly breaks one of the rules above.
 
 ## Run locally
 
@@ -113,6 +113,7 @@ These checks run the production build in a clean headless browser, so build firs
 ```sh
 npm run build
 npm test                  # Geometry, saved files, brand kits, and template checks
+npm run test:cvs          # Every CV design with short, long, and awkward CVs, in a browser
 npm run test:browser      # Editing, phones, touch, themes, and exports
 npm run test:acceptance   # Old projects, recovery, PDFs, CVs, documents, spreadsheets, photo editing, templates, brand kits, and resizing
 ```
@@ -140,7 +141,7 @@ The smoke test launches an isolated headless Chromium profile and checks 16 resp
 - `src/formula.ts`, `src/sheet.ts`: formulas, and cells, sorting, filters, and CSV files. `src/SheetEditor.tsx` is the editor.
 - `src/chart.ts`, `src/chartLayers.ts`: drawing charts, and keeping them in step with their spreadsheet.
 - `src/pdfRead.ts`, `src/pdfImport.ts`, `src/PdfDialog.tsx`: what in a PDF can be edited, turning it into artboards, and the report before importing.
-- `src/cv.ts`, `src/cvSamples.ts`, `src/cvPlain.ts`: what a CV says, kept apart from its look; the sample words of every CV template; and a plain layout for CV pages. `src/CvView.tsx` shows them. Nothing in the editor creates CV pages yet: see `docs/CV-PLAN.md`.
+- `src/cv.ts`, `src/cvSamples.ts`: what a CV says, kept apart from its look, and sample words. `src/cvDesigns.ts` describes every CV template as measurements and styles, and `src/cvLayout.ts` draws any CV in any of them, on as many pages as it needs. `src/CvView.tsx` and `src/CvDesignPanel.tsx` show CV pages and change their template. Nothing in the editor creates CV pages yet: see `docs/CV-PLAN.md`.
 - `src/print.ts`, `src/zip.ts`: the pages of a document, spreadsheet, or CV for exports, and several pictures in one file.
 - `src/media.ts`, `src/handout.ts`: adding sound and video files, and printed handouts.
 - `src/templates.ts`, `src/brand.ts`, `src/resize.ts`, `src/layout.ts`: templates, brand kits, and resizing. `src/cvInfo.ts` lists the CV industries, career stages, and the section titles ATS-friendly templates may use.

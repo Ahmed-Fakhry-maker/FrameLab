@@ -50,6 +50,8 @@ export type CvLook = {
   size: number;
   spacing: number;
   margin: DocLook["margin"];
+  /** Leaves out the name and page number at the foot of later pages. */
+  unnumbered?: true;
 };
 export type Cv = { person: Person; sections: Section[]; look: CvLook; /** The sample this started from. */ sample?: string };
 
@@ -169,6 +171,7 @@ function parseLook(value: unknown): CvLook {
     ...(colors.length ? { colors: Object.fromEntries(colors) } : {}), ...(fonts.length ? { fonts: Object.fromEntries(fonts) } : {}),
     size: within(value.size, sizeRange), spacing: within(value.spacing, spacingRange),
     margin: oneOf(margin, ["narrow", "normal", "wide"] as const) ?? plain.margin,
+    ...(value.unnumbered === true ? { unnumbered: true } : {}),
   };
 }
 /** Check a saved CV. Small mistakes are put right, and anything that is not a CV is refused. */

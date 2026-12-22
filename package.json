@@ -7,6 +7,7 @@
     "dev": "vite",
     "build": "tsc -b && node scripts/check-templates.mjs && vite build",
     "lint": "oxlint",
+    "test:cvs": "node scripts/check-cv-layouts.mjs",
     "templates": "node scripts/build-templates.mjs",
     "test": "node scripts/geometry.test.mjs && node --test scripts/document.test.mjs scripts/slides.test.mjs scripts/board.test.mjs scripts/doc.test.mjs scripts/sheet.test.mjs scripts/pdfread.test.mjs scripts/cv.test.mjs",
     "test:geometry": "node scripts/geometry.test.mjs",

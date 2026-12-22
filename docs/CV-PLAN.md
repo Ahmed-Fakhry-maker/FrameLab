@@ -51,7 +51,7 @@ Size is relative: S, M, or L.
 
 Everything else depends on this.
 
-**Status: built on 22 December 2026, on the branch `cv-data`. Not released.** Checks: `scripts/cv.test.mjs` and `acceptance.mjs cvdata`. Nothing in the editor creates a CV page yet; that comes with modules 2 and 3. Until then, a CV page opens in a plain one-column layout that runs onto new pages and exports to PDF, without its photo.
+**Status: built on 22 December 2026, on the branch `cv-data`. Not released.** Checks: `scripts/cv.test.mjs` and `acceptance.mjs cvdata`. Nothing in the editor creates a CV page yet; that comes with module 3.
 
 - **1.1 Content model** (`src/cv.ts`, no browser code)
   - 1.1.1 Person: name, headline, email, phone, city, links, optional photo
@@ -74,6 +74,14 @@ Everything else depends on this.
 **Done when** a CV saves, reopens, undoes, and survives a file download, and old fixtures still pass.
 
 ### Module 2 · Layout engine and templates (L)
+
+**Status: built on 22 December 2026, on the branch `cv-data`. Not released.** Any CV can be drawn in any of 28 templates. Checks: `npm run test:cvs` and `acceptance.mjs cvlooks`.
+
+- The library's 22 CVs come from the same designs, and their files did not change.
+- 2.3.3: the one-column templates are now variations of one shared layout. All of them stay in the library, because each has a matching letter.
+- 2.4: six new designs: Side headings, Dates first, Right panel, Photo and one column, Two-page senior, and Full academic. They appear only when changing the template of a CV page. They are not in the library yet, because they have no letters.
+- "Fit to one page" never goes under 9 points for descriptions. When that is not enough, it says so and changes nothing.
+- A photo is kept when a template has no place for it, and comes back in one that does.
 
 - **2.1 Engine**
   - 2.1.1 Move `Column` from `scripts/templates` into `src`

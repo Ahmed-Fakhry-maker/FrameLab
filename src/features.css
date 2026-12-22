@@ -1867,3 +1867,79 @@
   background: #fff;
   box-shadow: 0 2px 12px rgb(0 0 0 / 12%);
 }
+.cv-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  margin-top: 6px;
+  color: var(--ink);
+  font-size: 12px;
+}
+.cv-check input {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  accent-color: var(--accent);
+}
+.cv-design-hint {
+  margin: 0 0 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.cv-design-family {
+  margin: 14px 0 8px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+.cv-designs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px 10px;
+}
+.cv-design {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.cv-design-picture {
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  width: 100%;
+  margin-bottom: 4px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: #fff;
+}
+.cv-design-picture small {
+  color: #59645f;
+}
+.cv-design-picture img {
+  display: block;
+  width: 100%;
+}
+.cv-design:hover .cv-design-picture {
+  border-color: var(--accent);
+}
+.cv-design[aria-pressed="true"] .cv-design-picture {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent);
+}
+.cv-design strong {
+  font-size: 12px;
+  font-weight: 600;
+}
+.cv-design > small {
+  color: var(--muted);
+  font-size: 11px;
+}

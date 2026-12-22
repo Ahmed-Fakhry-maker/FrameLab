@@ -11,7 +11,7 @@ type Style = Record<string, unknown> & { fontSize: number };
 export type Marker = { row: number; y: number; glyphs: { text: string; x: number }[]; end: number; style: Style };
 /** Fabric internals that lay text out and draw it. */
 type Laid = Textbox & {
-  list?: ListKind; panel?: Panel;
+  list?: ListKind; listStart?: number; panel?: Panel;
   __charBounds: unknown[][]; _styleMap: Record<number, { line: number; offset: number }>; _textLines: string[][];
   _fontSizeFraction: number; dynamicMinWidth: number; _forceClearCache: boolean;
   _getLineLeftOffset(row: number): number;
@@ -24,12 +24,14 @@ type Laid = Textbox & {
 };
 const laid = (text: Textbox) => text as unknown as Laid;
 const paragraphs = (text: Textbox) => text.text.split("\n");
+/** The number of the first item, for a list that goes on from an earlier page. */
+const firstNumber = (text: Laid) => text.listStart ?? 1;
 
 /** The room kept for markers beside every line. */
 export function listIndent(text: Textbox) {
   const { list } = laid(text);
   if (!list) return 0;
-  return text.fontSize * (list === "bullet" ? 1.15 : 0.65 + 0.65 * String(paragraphs(text).length).length);
+  return text.fontSize * (list === "bullet" ? 1.15 : 0.65 + 0.65 * String(paragraphs(text).length + firstNumber(laid(text)) - 1).length);
 }
 const padding = (text: Laid) => text.panel ? PADDING[text.panel.kind] : 0;
 /** The width that words cannot use. */
@@ -39,7 +41,7 @@ export function listMarkers(source: Textbox): Marker[] {
   const text = laid(source), indent = listIndent(source);
   if (!indent) return [];
   const items = paragraphs(source), markers: Marker[] = [];
-  let top = text._getTopOffset(), number = 0;
+  let top = text._getTopOffset(), number = firstNumber(text) - 1;
   text._textLines.forEach((_, row) => {
     const height = text.getHeightOfLine(row), { line, offset } = text._styleMap[row];
     if (!offset && text._styleMap[row - 1]?.line !== line && (items[line]?.trim() || text.isEditing)) {
@@ -126,8 +128,24 @@ extend<(this: Laid) => { textTop: number }>("_getSVGLeftTopOffsets", (original) 
   return { ...original.call(this), textTop: this._getTopOffset() };
 });
 const lists = Textbox as unknown as { textLayoutProperties: string[]; cacheProperties: string[] };
-lists.textLayoutProperties = [...lists.textLayoutProperties, "list", "panel"];
-lists.cacheProperties = [...lists.cacheProperties, "list", "panel"];
+lists.textLayoutProperties = [...lists.textLayoutProperties, "list", "listStart", "panel"];
+lists.cacheProperties = [...lists.cacheProperties, "list", "listStart", "panel"];
+
+/** One line as it is drawn, measured from the top left of an unscaled layer. */
+export type Row = {
+  /** The paragraph it belongs to, and where in it the line starts. */ line: number; offset: number;
+  top: number; /** Without the space under it. */ height: number; /** Where every letter starts and ends. */ letters: { left: number; right: number }[];
+};
+export function textRows(source: Textbox): Row[] {
+  const text = laid(source);
+  let top = 0;
+  return text._textLines.map((letters, row) => {
+    const full = text.getHeightOfLine(row), left = text._getLineLeftOffset(row), bounds = text.__charBounds[row] as { left: number; width: number }[];
+    const result = { ...text._styleMap[row], top, height: full / text.lineHeight, letters: letters.map((_, index) => ({ left: left + bounds[index].left, right: left + bounds[index].left + bounds[index].width })) };
+    top += full;
+    return result;
+  });
+}
 
 /** Turn a list on or off, replacing markers that were typed by hand. */
 export function setList(text: Textbox, list: ListKind | undefined) {
@@ -147,7 +165,7 @@ export function setList(text: Textbox, list: ListKind | undefined) {
       text.selectionStart = text.selectionEnd = Math.min(text.selectionEnd, text.graphemeSplit(text.text).length);
     }
   }
-  text.set({ list });
+  text.set({ list, listStart: undefined });
 }
 
 /** Properties that can differ from word to word. */
