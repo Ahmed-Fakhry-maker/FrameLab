@@ -2,6 +2,1092 @@
  "version": 1,
  "templates": [
   {
+   "id": "cv-classic",
+   "name": "Classic",
+   "category": "CVs",
+   "tags": [
+    "cv",
+    "resume",
+    "simple",
+    "one column"
+   ],
+   "width": 794,
+   "height": 1123,
+   "cv": {
+    "industry": "Operations",
+    "level": "Mid-career",
+    "ats": true,
+    "pair": "cv-letter"
+   },
+   "type": "artboard",
+   "media": [],
+   "preview": "templates/previews/cv-classic.webp",
+   "data": "templates/layouts/cv-classic.json"
+  },
+  {
+   "id": "cv-sidebar",
+   "name": "Quiet sidebar",
+   "category": "CVs",
+   "tags": [
+    "cv",
+    "resume",
+    "modern",
+    "two columns"
+   ],
+   "width": 794,
+   "height": 1123,
+   "cv": {
+    "industry": "Creative and design",
+    "level": "Senior",
+    "ats": false,
+    "pair": "letter-sidebar"
+   },
+   "type": "artboard",
+   "media": [],
+   "preview": "templates/previews/cv-sidebar.webp",
+   "data": "templates/layouts/cv-sidebar.json"
+  },
+  {
+   "id": "cv-portrait",
+   "name": "Portrait panel",
+   "category": "CVs",
+   "tags": [
+    "cv",
+    "resume",
+    "photo",
+    "two columns"
+   ],
+   "width": 794,
+   "height": 1123,
+   "cv": {
+    "industry": "Sales and marketing",
+    "level": "Mid-career",
+    "ats": false,
+    "pair": "letter-portrait"
+   },
+   "type": "artboard",
+   "media": [
+    {
+     "id": "4754a44b48626a64e5f639d5a3346b04b38246a934023ad3db50a1b685277074",
+     "file": "templates/media/portrait-sage.jpg",
+     "credit": "Original artwork by FrameLab"
+    }
+   ],
+   "preview": "templates/previews/cv-portrait.webp",
+   "data": "templates/layouts/cv-portrait.json"
+  },
+  {
+   "id": "cv-minimal",
+   "name": "Plain and clear",
+   "category": "CVs",
+   "tags": [
+    "cv",
+    "resume",
+    "minimal",
+    "ats",
+    "black"
+   ],
+   "width": 794,
+   "height": 1123,
+   "cv": {
+    "industry": "Finance",
+    "level": "Mid-career",
+    "ats": true,
+    "pair": "letter-minimal"
+   },
+   "type": "artboard",
+   "media": [],
+   "preview": "templates/previews/cv-minimal.webp",
+   "data": "templates/layouts/cv-minimal.json"
+  },
+  {
+   "id": "cv-executive",
+   "name": "Executive",
+   "category": "CVs",
+   "tags": [
+    "cv",
+    "resume",
+    "letter size",
+    "leadership",
+    "formal"
+   ],
+   "width": 816,
+   "height": 1056,
+   "cv": {
+    "industry": "Operations",
+    "level": "Executive",
+    "ats": true,
+    "pair": "letter-executive"
+   },
+   "type": "artboard",
+   "media": [],
+   "preview": "templates/previews/cv-executive.webp",
+   "data": "templates/layouts/cv-executive.json"
+  },
+  {
+   "id": "cv-first-job",
+   "name": "First job",
+   "category": "CVs",
+   "tags": [
+    "cv",
+    "resume",
+    "letter size",
+    "student",
+    "graduate"
+   ],
+   "width": 816,
+   "height": 1056,
+   "cv": {
+    "industry": "Technology",
+    "level": "Student and graduate",
+    "ats": false,
+    "pair": "letter-first-job"
+   },
+   "type": "artboard",
+   "media": [],
+   "preview": "templates/previews/cv-first-job.webp",
+   "data": "templates/layouts/cv-first-job.json"
+  },
+  {
+   "id": "cv-creative",
+   "name": "Bold header",
+   "category": "CVs",
+   "tags": [
+    "cv",
+    "resume",
+    "creative",
+    "photo",
+    "color"
+   ],
+   "width": 794,
+   "height": 1123,
+   "cv": {
+    "industry": "Creative and design",
+    "level": "Mid-career",
+    "ats": false,
+    "pair": "letter-creative"
+   },
+   "type": "artboard",
+   "media": [
+    {
+     "id": "962879ad0125906e430be597702c535067b62df44513d261f579ff40727936d1",
+     "file": "templates/media/portrait-amber.jpg",
+     "credit": "Original artwork by FrameLab"
+    }
+   ],
+   "preview": "templates/previews/cv-creative.webp",
+   "data": "templates/layouts/cv-creative.json"
+  },
+  {
+   "id": "cv-tech",
+   "name": "Engineer",
+   "category": "CVs",
+   "tags": [
+    "cv",
+    "resume",
+    "tech",
+    "developer",
+    "two columns"
+   ],
+   "width": 794,
+   "height": 1123,
+   "cv": {
+    "industry": "Technology",
+    "level": "Senior",
+    "ats": false,
+    "pair": "letter-tech"
+   },
+   "type": "artboard",
+   "media": [],
+   "preview": "templates/previews/cv-tech.webp",
+   "data": "templates/layouts/cv-tech.json"
+  },
+  {
+   "id": "cv-academic",
+   "name": "Academic",
+   "category": "CVs",
+   "tags": [
+    "cv",
+    "resume",
+    "research",
+    "teaching",
+    "publications"
+   ],
+   "width": 794,
+   "height": 1123,
+   "cv": {
+    "industry": "Education and research",
+    "level": "Mid-career",
+    "ats": false,
+    "pair": "letter-academic"
+   },
+   "type": "artboard",
+   "media": [],
+   "preview": "templates/previews/cv-academic.webp",
+   "data": "templates/layouts/cv-academic.json"
+  },
+  {
+   "id": "cv-graduate",
+   "name": "Graduate",
+   "category": "CVs",
+   "tags": [
+    "cv",
+    "resume",
+    "graduate",
+    "student",
+    "internship",
+    "letter size"
+   ],
+   "width": 816,
+   "height": 1056,
+   "cv": {
+    "industry": "Business and consulting",
+    "level": "Student and graduate",
+    "ats": true,
+    "pair": "letter-graduate"
+   },
+   "type": "artboard",
+   "media": [],
+   "preview": "templates/previews/cv-graduate.webp",
+   "data": "templates/layouts/cv-graduate.json"
+  },
+  {
+   "id": "cv-software",
+   "name": "Software engineer",
+   "category": "CVs",
+   "tags": [
+    "cv",
+    "resume",
+    "developer",
+    "engineer",
+    "backend"
+   ],
+   "width": 794,
+   "height": 1123,
+   "cv": {
+    "industry": "Technology",
+    "level": "Senior",
+    "ats": true,
+    "pair": "letter-software"
+   },
+   "type": "artboard",
+   "media": [],
+   "preview": "templates/previews/cv-software.webp",
+   "data": "templates/layouts/cv-software.json"
+  },
+  {
+   "id": "cv-nurse",
+   "name": "Nurse",
+   "category": "CVs",
+   "tags": [
+    "cv",
+    "resume",
+    "nurse",
+    "nhs",
+    "clinical",
+    "hospital"
+   ],
+   "width": 794,
+   "height": 1123,
+   "cv": {
+    "industry": "Healthcare",
+    "level": "Mid-career",
+    "ats": true,
+    "pair": "letter-nurse"
+   },
+   "type": "artboard",
+   "media": [],
+   "preview": "templates/previews/cv-nurse.webp",
+   "data": "templates/layouts/cv-nurse.json"
+  },
+  {
+   "id": "cv-legal",
+   "name": "Solicitor",
+   "category": "CVs",
+   "tags": [
+    "cv",
+    "resume",
+    "lawyer",
+    "solicitor",
+    "attorney",
+    "formal"
+   ],
+   "width": 794,
+   "height": 1123,
+   "cv": {
+    "industry": "Legal",
+    "level": "Senior",
+    "ats": true,
+    "pair": "letter-legal"
+   },
+   "type": "artboard",
+   "media": [],
+   "preview": "templates/previews/cv-legal.webp",
+   "data": "templates/layouts/cv-legal.json"
+  },
+  {
+   "id": "cv-sales",
+   "name": "Sales",
+   "category": "CVs",
+   "tags": [
+    "cv",
+    "resume",
+    "sales",
+    "account executive",
+    "letter size"
+   ],
+   "width": 816,
+   "height": 1056,
+   "cv": {
+    "industry": "Sales and marketing",
+    "level": "Mid-career",
+    "ats": true,
+    "pair": "letter-sales"
+   },
+   "type": "artboard",
+   "media": [],
+   "preview": "templates/previews/cv-sales.webp",
+   "data": "templates/layouts/cv-sales.json"
+  },
+  {
+   "id": "cv-finance-director",
+   "name": "Finance director",
+   "category": "CVs",
+   "tags": [
+    "cv",
+    "resume",
+    "cfo",
+    "finance",
+    "board",
+    "letter size"
+   ],
+   "width": 816,
+   "height": 1056,
+   "cv": {
+    "industry": "Finance",
+    "level": "Executive",
+    "ats": true,
+    "pair": "letter-finance-director"
+   },
+   "type": "artboard",
+   "media": [],
+   "preview": "templates/previews/cv-finance-director.webp",
+   "data": "templates/layouts/cv-finance-director.json"
+  },
+  {
+   "id": "cv-career-change",
+   "name": "Career change",
+   "category": "CVs",
+   "tags": [
+    "cv",
+    "resume",
+    "career change",
+    "transferable skills",
+    "teacher"
+   ],
+   "width": 794,
+   "height": 1123,
+   "cv": {
+    "industry": "Education and research",
+    "level": "Career change",
+    "ats": true,
+    "pair": "letter-career-change"
+   },
+   "type": "artboard",
+   "media": [],
+   "preview": "templates/previews/cv-career-change.webp",
+   "data": "templates/layouts/cv-career-change.json"
+  },
+  {
+   "id": "cv-engineer",
+   "name": "Civil engineer",
+   "category": "CVs",
+   "tags": [
+    "cv",
+    "resume",
+    "engineer",
+    "chartered",
+    "construction"
+   ],
+   "width": 794,
+   "height": 1123,
+   "cv": {
+    "industry": "Engineering",
+    "level": "Mid-career",
+    "ats": true,
+    "pair": "letter-engineer"
+   },
+   "type": "artboard",
+   "media": [],
+   "preview": "templates/previews/cv-engineer.webp",
+   "data": "templates/layouts/cv-engineer.json"
+  },
+  {
+   "id": "cv-project-manager",
+   "name": "Project manager",
+   "category": "CVs",
+   "tags": [
+    "cv",
+    "resume",
+    "project manager",
+    "pmp",
+    "delivery",
+    "letter size"
+   ],
+   "width": 816,
+   "height": 1056,
+   "cv": {
+    "industry": "Operations",
+    "level": "Senior",
+    "ats": true,
+    "pair": "letter-project-manager"
+   },
+   "type": "artboard",
+   "media": [],
+   "preview": "templates/previews/cv-project-manager.webp",
+   "data": "templates/layouts/cv-project-manager.json"
+  },
+  {
+   "id": "cv-teacher",
+   "name": "Teacher",
+   "category": "CVs",
+   "tags": [
+    "cv",
+    "resume",
+    "teacher",
+    "school",
+    "primary"
+   ],
+   "width": 794,
+   "height": 1123,
+   "cv": {
+    "industry": "Education and research",
+    "level": "Mid-career",
+    "ats": true,
+    "pair": "letter-teacher"
+   },
+   "type": "artboard",
+   "media": [],
+   "preview": "templates/previews/cv-teacher.webp",
+   "data": "templates/layouts/cv-teacher.json"
+  },
+  {
+   "id": "cv-hospitality",
+   "name": "Restaurant manager",
+   "category": "CVs",
+   "tags": [
+    "cv",
+    "resume",
+    "hospitality",
+    "restaurant",
+    "hotel",
+    "letter size"
+   ],
+   "width": 816,
+   "height": 1056,
+   "cv": {
+    "industry": "Hospitality",
+    "level": "Mid-career",
+    "ats": true,
+    "pair": "letter-hospitality"
+   },
+   "type": "artboard",
+   "media": [],
+   "preview": "templates/previews/cv-hospitality.webp",
+   "data": "templates/layouts/cv-hospitality.json"
+  },
+  {
+   "id": "cv-consultant",
+   "name": "Consultant",
+   "category": "CVs",
+   "tags": [
+    "cv",
+    "resume",
+    "consulting",
+    "strategy",
+    "two columns"
+   ],
+   "width": 794,
+   "height": 1123,
+   "cv": {
+    "industry": "Business and consulting",
+    "level": "Senior",
+    "ats": false,
+    "pair": "letter-consultant"
+   },
+   "type": "artboard",
+   "media": [],
+   "preview": "templates/previews/cv-consultant.webp",
+   "data": "templates/layouts/cv-consultant.json"
+  },
+  {
+   "id": "cv-data",
+   "name": "Data analyst",
+   "category": "CVs",
+   "tags": [
+    "cv",
+    "resume",
+    "data",
+    "analyst",
+    "two columns"
+   ],
+   "width": 794,
+   "height": 1123,
+   "cv": {
+    "industry": "Technology",
+    "level": "Mid-career",
+    "ats": false,
+    "pair": "letter-data"
+   },
+   "type": "artboard",
+   "media": [],
+   "preview": "templates/previews/cv-data.webp",
+   "data": "templates/layouts/cv-data.json"
+  },
+  {
+   "id": "cv-letter",
+   "name": "Classic letter",
+   "category": "Cover letters",
+   "tags": [
+    "cover letter",
+    "application",
+    "simple",
+    "one column"
+   ],
+   "width": 794,
+   "height": 1123,
+   "cv": {
+    "industry": "Operations",
+    "level": "Mid-career",
+    "ats": true,
+    "pair": "cv-classic"
+   },
+   "type": "artboard",
+   "media": [],
+   "preview": "templates/previews/cv-letter.webp",
+   "data": "templates/layouts/cv-letter.json"
+  },
+  {
+   "id": "letter-sidebar",
+   "name": "Quiet sidebar letter",
+   "category": "Cover letters",
+   "tags": [
+    "cover letter",
+    "application",
+    "modern",
+    "two columns"
+   ],
+   "width": 794,
+   "height": 1123,
+   "cv": {
+    "industry": "Creative and design",
+    "level": "Senior",
+    "ats": false,
+    "pair": "cv-sidebar"
+   },
+   "type": "artboard",
+   "media": [],
+   "preview": "templates/previews/letter-sidebar.webp",
+   "data": "templates/layouts/letter-sidebar.json"
+  },
+  {
+   "id": "letter-portrait",
+   "name": "Portrait panel letter",
+   "category": "Cover letters",
+   "tags": [
+    "cover letter",
+    "application",
+    "photo",
+    "two columns"
+   ],
+   "width": 794,
+   "height": 1123,
+   "cv": {
+    "industry": "Sales and marketing",
+    "level": "Mid-career",
+    "ats": false,
+    "pair": "cv-portrait"
+   },
+   "type": "artboard",
+   "media": [
+    {
+     "id": "4754a44b48626a64e5f639d5a3346b04b38246a934023ad3db50a1b685277074",
+     "file": "templates/media/portrait-sage.jpg",
+     "credit": "Original artwork by FrameLab"
+    }
+   ],
+   "preview": "templates/previews/letter-portrait.webp",
+   "data": "templates/layouts/letter-portrait.json"
+  },
+  {
+   "id": "letter-minimal",
+   "name": "Plain and clear letter",
+   "category": "Cover letters",
+   "tags": [
+    "cover letter",
+    "application",
+    "minimal",
+    "ats",
+    "black"
+   ],
+   "width": 794,
+   "height": 1123,
+   "cv": {
+    "industry": "Finance",
+    "level": "Mid-career",
+    "ats": true,
+    "pair": "cv-minimal"
+   },
+   "type": "artboard",
+   "media": [],
+   "preview": "templates/previews/letter-minimal.webp",
+   "data": "templates/layouts/letter-minimal.json"
+  },
+  {
+   "id": "letter-executive",
+   "name": "Executive letter",
+   "category": "Cover letters",
+   "tags": [
+    "cover letter",
+    "application",
+    "letter size",
+    "leadership",
+    "formal"
+   ],
+   "width": 816,
+   "height": 1056,
+   "cv": {
+    "industry": "Operations",
+    "level": "Executive",
+    "ats": true,
+    "pair": "cv-executive"
+   },
+   "type": "artboard",
+   "media": [],
+   "preview": "templates/previews/letter-executive.webp",
+   "data": "templates/layouts/letter-executive.json"
+  },
+  {
+   "id": "letter-first-job",
+   "name": "First job letter",
+   "category": "Cover letters",
+   "tags": [
+    "cover letter",
+    "application",
+    "letter size",
+    "student",
+    "graduate"
+   ],
+   "width": 816,
+   "height": 1056,
+   "cv": {
+    "industry": "Technology",
+    "level": "Student and graduate",
+    "ats": false,
+    "pair": "cv-first-job"
+   },
+   "type": "artboard",
+   "media": [],
+   "preview": "templates/previews/letter-first-job.webp",
+   "data": "templates/layouts/letter-first-job.json"
+  },
+  {
+   "id": "letter-creative",
+   "name": "Bold header letter",
+   "category": "Cover letters",
+   "tags": [
+    "cover letter",
+    "application",
+    "creative",
+    "photo",
+    "color"
+   ],
+   "width": 794,
+   "height": 1123,
+   "cv": {
+    "industry": "Creative and design",
+    "level": "Mid-career",
+    "ats": false,
+    "pair": "cv-creative"
+   },
+   "type": "artboard",
+   "media": [
+    {
+     "id": "962879ad0125906e430be597702c535067b62df44513d261f579ff40727936d1",
+     "file": "templates/media/portrait-amber.jpg",
+     "credit": "Original artwork by FrameLab"
+    }
+   ],
+   "preview": "templates/previews/letter-creative.webp",
+   "data": "templates/layouts/letter-creative.json"
+  },
+  {
+   "id": "letter-tech",
+   "name": "Engineer letter",
+   "category": "Cover letters",
+   "tags": [
+    "cover letter",
+    "application",
+    "tech",
+    "developer",
+    "two columns"
+   ],
+   "width": 794,
+   "height": 1123,
+   "cv": {
+    "industry": "Technology",
+    "level": "Senior",
+    "ats": false,
+    "pair": "cv-tech"
+   },
+   "type": "artboard",
+   "media": [],
+   "preview": "templates/previews/letter-tech.webp",
+   "data": "templates/layouts/letter-tech.json"
+  },
+  {
+   "id": "letter-academic",
+   "name": "Academic letter",
+   "category": "Cover letters",
+   "tags": [
+    "cover letter",
+    "application",
+    "research",
+    "teaching",
+    "publications"
+   ],
+   "width": 794,
+   "height": 1123,
+   "cv": {
+    "industry": "Education and research",
+    "level": "Mid-career",
+    "ats": false,
+    "pair": "cv-academic"
+   },
+   "type": "artboard",
+   "media": [],
+   "preview": "templates/previews/letter-academic.webp",
+   "data": "templates/layouts/letter-academic.json"
+  },
+  {
+   "id": "letter-graduate",
+   "name": "Graduate letter",
+   "category": "Cover letters",
+   "tags": [
+    "cover letter",
+    "application",
+    "graduate",
+    "student",
+    "internship",
+    "letter size"
+   ],
+   "width": 816,
+   "height": 1056,
+   "cv": {
+    "industry": "Business and consulting",
+    "level": "Student and graduate",
+    "ats": true,
+    "pair": "cv-graduate"
+   },
+   "type": "artboard",
+   "media": [],
+   "preview": "templates/previews/letter-graduate.webp",
+   "data": "templates/layouts/letter-graduate.json"
+  },
+  {
+   "id": "letter-software",
+   "name": "Software engineer letter",
+   "category": "Cover letters",
+   "tags": [
+    "cover letter",
+    "application",
+    "developer",
+    "engineer",
+    "backend"
+   ],
+   "width": 794,
+   "height": 1123,
+   "cv": {
+    "industry": "Technology",
+    "level": "Senior",
+    "ats": true,
+    "pair": "cv-software"
+   },
+   "type": "artboard",
+   "media": [],
+   "preview": "templates/previews/letter-software.webp",
+   "data": "templates/layouts/letter-software.json"
+  },
+  {
+   "id": "letter-nurse",
+   "name": "Nurse letter",
+   "category": "Cover letters",
+   "tags": [
+    "cover letter",
+    "application",
+    "nurse",
+    "nhs",
+    "clinical",
+    "hospital"
+   ],
+   "width": 794,
+   "height": 1123,
+   "cv": {
+    "industry": "Healthcare",
+    "level": "Mid-career",
+    "ats": true,
+    "pair": "cv-nurse"
+   },
+   "type": "artboard",
+   "media": [],
+   "preview": "templates/previews/letter-nurse.webp",
+   "data": "templates/layouts/letter-nurse.json"
+  },
+  {
+   "id": "letter-legal",
+   "name": "Solicitor letter",
+   "category": "Cover letters",
+   "tags": [
+    "cover letter",
+    "application",
+    "lawyer",
+    "solicitor",
+    "attorney",
+    "formal"
+   ],
+   "width": 794,
+   "height": 1123,
+   "cv": {
+    "industry": "Legal",
+    "level": "Senior",
+    "ats": true,
+    "pair": "cv-legal"
+   },
+   "type": "artboard",
+   "media": [],
+   "preview": "templates/previews/letter-legal.webp",
+   "data": "templates/layouts/letter-legal.json"
+  },
+  {
+   "id": "letter-sales",
+   "name": "Sales letter",
+   "category": "Cover letters",
+   "tags": [
+    "cover letter",
+    "application",
+    "sales",
+    "account executive",
+    "letter size"
+   ],
+   "width": 816,
+   "height": 1056,
+   "cv": {
+    "industry": "Sales and marketing",
+    "level": "Mid-career",
+    "ats": true,
+    "pair": "cv-sales"
+   },
+   "type": "artboard",
+   "media": [],
+   "preview": "templates/previews/letter-sales.webp",
+   "data": "templates/layouts/letter-sales.json"
+  },
+  {
+   "id": "letter-finance-director",
+   "name": "Finance director letter",
+   "category": "Cover letters",
+   "tags": [
+    "cover letter",
+    "application",
+    "cfo",
+    "finance",
+    "board",
+    "letter size"
+   ],
+   "width": 816,
+   "height": 1056,
+   "cv": {
+    "industry": "Finance",
+    "level": "Executive",
+    "ats": true,
+    "pair": "cv-finance-director"
+   },
+   "type": "artboard",
+   "media": [],
+   "preview": "templates/previews/letter-finance-director.webp",
+   "data": "templates/layouts/letter-finance-director.json"
+  },
+  {
+   "id": "letter-career-change",
+   "name": "Career change letter",
+   "category": "Cover letters",
+   "tags": [
+    "cover letter",
+    "application",
+    "career change",
+    "transferable skills",
+    "teacher"
+   ],
+   "width": 794,
+   "height": 1123,
+   "cv": {
+    "industry": "Education and research",
+    "level": "Career change",
+    "ats": true,
+    "pair": "cv-career-change"
+   },
+   "type": "artboard",
+   "media": [],
+   "preview": "templates/previews/letter-career-change.webp",
+   "data": "templates/layouts/letter-career-change.json"
+  },
+  {
+   "id": "letter-engineer",
+   "name": "Civil engineer letter",
+   "category": "Cover letters",
+   "tags": [
+    "cover letter",
+    "application",
+    "engineer",
+    "chartered",
+    "construction"
+   ],
+   "width": 794,
+   "height": 1123,
+   "cv": {
+    "industry": "Engineering",
+    "level": "Mid-career",
+    "ats": true,
+    "pair": "cv-engineer"
+   },
+   "type": "artboard",
+   "media": [],
+   "preview": "templates/previews/letter-engineer.webp",
+   "data": "templates/layouts/letter-engineer.json"
+  },
+  {
+   "id": "letter-project-manager",
+   "name": "Project manager letter",
+   "category": "Cover letters",
+   "tags": [
+    "cover letter",
+    "application",
+    "project manager",
+    "pmp",
+    "delivery",
+    "letter size"
+   ],
+   "width": 816,
+   "height": 1056,
+   "cv": {
+    "industry": "Operations",
+    "level": "Senior",
+    "ats": true,
+    "pair": "cv-project-manager"
+   },
+   "type": "artboard",
+   "media": [],
+   "preview": "templates/previews/letter-project-manager.webp",
+   "data": "templates/layouts/letter-project-manager.json"
+  },
+  {
+   "id": "letter-teacher",
+   "name": "Teacher letter",
+   "category": "Cover letters",
+   "tags": [
+    "cover letter",
+    "application",
+    "teacher",
+    "school",
+    "primary"
+   ],
+   "width": 794,
+   "height": 1123,
+   "cv": {
+    "industry": "Education and research",
+    "level": "Mid-career",
+    "ats": true,
+    "pair": "cv-teacher"
+   },
+   "type": "artboard",
+   "media": [],
+   "preview": "templates/previews/letter-teacher.webp",
+   "data": "templates/layouts/letter-teacher.json"
+  },
+  {
+   "id": "letter-hospitality",
+   "name": "Restaurant manager letter",
+   "category": "Cover letters",
+   "tags": [
+    "cover letter",
+    "application",
+    "hospitality",
+    "restaurant",
+    "hotel",
+    "letter size"
+   ],
+   "width": 816,
+   "height": 1056,
+   "cv": {
+    "industry": "Hospitality",
+    "level": "Mid-career",
+    "ats": true,
+    "pair": "cv-hospitality"
+   },
+   "type": "artboard",
+   "media": [],
+   "preview": "templates/previews/letter-hospitality.webp",
+   "data": "templates/layouts/letter-hospitality.json"
+  },
+  {
+   "id": "letter-consultant",
+   "name": "Consultant letter",
+   "category": "Cover letters",
+   "tags": [
+    "cover letter",
+    "application",
+    "consulting",
+    "strategy",
+    "two columns"
+   ],
+   "width": 794,
+   "height": 1123,
+   "cv": {
+    "industry": "Business and consulting",
+    "level": "Senior",
+    "ats": false,
+    "pair": "cv-consultant"
+   },
+   "type": "artboard",
+   "media": [],
+   "preview": "templates/previews/letter-consultant.webp",
+   "data": "templates/layouts/letter-consultant.json"
+  },
+  {
+   "id": "letter-data",
+   "name": "Data analyst letter",
+   "category": "Cover letters",
+   "tags": [
+    "cover letter",
+    "application",
+    "data",
+    "analyst",
+    "two columns"
+   ],
+   "width": 794,
+   "height": 1123,
+   "cv": {
+    "industry": "Technology",
+    "level": "Mid-career",
+    "ats": false,
+    "pair": "cv-data"
+   },
+   "type": "artboard",
+   "media": [],
+   "preview": "templates/previews/letter-data.webp",
+   "data": "templates/layouts/letter-data.json"
+  },
+  {
    "id": "post-grow",
    "name": "Room to grow",
    "category": "Posts",
@@ -1256,194 +2342,6 @@
    ],
    "preview": "templates/previews/slide-thanks.webp",
    "data": "templates/layouts/slide-thanks.json"
-  },
-  {
-   "id": "cv-classic",
-   "name": "Classic",
-   "category": "CVs",
-   "tags": [
-    "cv",
-    "resume",
-    "simple",
-    "one column"
-   ],
-   "width": 794,
-   "height": 1123,
-   "type": "artboard",
-   "media": [],
-   "preview": "templates/previews/cv-classic.webp",
-   "data": "templates/layouts/cv-classic.json"
-  },
-  {
-   "id": "cv-sidebar",
-   "name": "Quiet sidebar",
-   "category": "CVs",
-   "tags": [
-    "cv",
-    "resume",
-    "modern",
-    "two columns"
-   ],
-   "width": 794,
-   "height": 1123,
-   "type": "artboard",
-   "media": [],
-   "preview": "templates/previews/cv-sidebar.webp",
-   "data": "templates/layouts/cv-sidebar.json"
-  },
-  {
-   "id": "cv-portrait",
-   "name": "Portrait panel",
-   "category": "CVs",
-   "tags": [
-    "cv",
-    "resume",
-    "photo",
-    "two columns"
-   ],
-   "width": 794,
-   "height": 1123,
-   "type": "artboard",
-   "media": [
-    {
-     "id": "4754a44b48626a64e5f639d5a3346b04b38246a934023ad3db50a1b685277074",
-     "file": "templates/media/portrait-sage.jpg",
-     "credit": "Original artwork by FrameLab"
-    }
-   ],
-   "preview": "templates/previews/cv-portrait.webp",
-   "data": "templates/layouts/cv-portrait.json"
-  },
-  {
-   "id": "cv-minimal",
-   "name": "Plain and clear",
-   "category": "CVs",
-   "tags": [
-    "cv",
-    "resume",
-    "minimal",
-    "ats",
-    "black"
-   ],
-   "width": 794,
-   "height": 1123,
-   "type": "artboard",
-   "media": [],
-   "preview": "templates/previews/cv-minimal.webp",
-   "data": "templates/layouts/cv-minimal.json"
-  },
-  {
-   "id": "cv-executive",
-   "name": "Executive",
-   "category": "CVs",
-   "tags": [
-    "cv",
-    "resume",
-    "letter size",
-    "leadership",
-    "formal"
-   ],
-   "width": 816,
-   "height": 1056,
-   "type": "artboard",
-   "media": [],
-   "preview": "templates/previews/cv-executive.webp",
-   "data": "templates/layouts/cv-executive.json"
-  },
-  {
-   "id": "cv-first-job",
-   "name": "First job",
-   "category": "CVs",
-   "tags": [
-    "cv",
-    "resume",
-    "letter size",
-    "student",
-    "graduate"
-   ],
-   "width": 816,
-   "height": 1056,
-   "type": "artboard",
-   "media": [],
-   "preview": "templates/previews/cv-first-job.webp",
-   "data": "templates/layouts/cv-first-job.json"
-  },
-  {
-   "id": "cv-creative",
-   "name": "Bold header",
-   "category": "CVs",
-   "tags": [
-    "cv",
-    "resume",
-    "creative",
-    "photo",
-    "color"
-   ],
-   "width": 794,
-   "height": 1123,
-   "type": "artboard",
-   "media": [
-    {
-     "id": "962879ad0125906e430be597702c535067b62df44513d261f579ff40727936d1",
-     "file": "templates/media/portrait-amber.jpg",
-     "credit": "Original artwork by FrameLab"
-    }
-   ],
-   "preview": "templates/previews/cv-creative.webp",
-   "data": "templates/layouts/cv-creative.json"
-  },
-  {
-   "id": "cv-tech",
-   "name": "Engineer",
-   "category": "CVs",
-   "tags": [
-    "cv",
-    "resume",
-    "tech",
-    "developer",
-    "two columns"
-   ],
-   "width": 794,
-   "height": 1123,
-   "type": "artboard",
-   "media": [],
-   "preview": "templates/previews/cv-tech.webp",
-   "data": "templates/layouts/cv-tech.json"
-  },
-  {
-   "id": "cv-academic",
-   "name": "Academic",
-   "category": "CVs",
-   "tags": [
-    "cv",
-    "resume",
-    "research",
-    "teaching",
-    "publications"
-   ],
-   "width": 794,
-   "height": 1123,
-   "type": "artboard",
-   "media": [],
-   "preview": "templates/previews/cv-academic.webp",
-   "data": "templates/layouts/cv-academic.json"
-  },
-  {
-   "id": "cv-letter",
-   "name": "Cover letter",
-   "category": "CVs",
-   "tags": [
-    "cover letter",
-    "cv",
-    "application",
-    "simple"
-   ],
-   "width": 794,
-   "height": 1123,
-   "type": "artboard",
-   "media": [],
-   "preview": "templates/previews/cv-letter.webp",
-   "data": "templates/layouts/cv-letter.json"
   }
  ]
 }

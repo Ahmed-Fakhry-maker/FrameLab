@@ -1,7 +1,7 @@
 {
   "name": "FrameLab",
   "short_name": "FrameLab",
-  "description": "Design editor in your browser",
+  "description": "Professional CV templates in your browser",
   "start_url": "/",
   "display": "browser",
   "background_color": "#ffffff",

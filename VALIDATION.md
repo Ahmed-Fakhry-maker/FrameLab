@@ -70,7 +70,7 @@ The editor implementation passes its production build, TypeScript checks, Oxlint
 
 `npm run test:browser` uses a fresh Chromium profile and a separate download directory for every run. The latest run checked the current combined source, including the responsive-panel changes.
 
-1. Starter poster contains eight editable layers.
+1. New visitors start with the Classic CV, whose layers are all editable.
 2. Add a shape.
 3. Undo and redo.
 4. Duplicate a selection.

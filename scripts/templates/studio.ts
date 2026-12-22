@@ -9,15 +9,17 @@ import { cards } from "./cards.ts";
 import { Studio } from "./dsl.ts";
 import type { Definition, Media } from "./dsl.ts";
 import { cvs } from "./cvs.ts";
+import { letters } from "./letters.ts";
 import { invitations } from "./invitations.ts";
 import { posters } from "./posters.ts";
 import { posts } from "./posts.ts";
 import { slides } from "./slides.ts";
 import { stories } from "./stories.ts";
 
+// CVs come first: they are what FrameLab is for.
 const catalog: [string, Definition[]][] = [
-  ["Posts", posts], ["Stories", stories], ["Posters", posters],
-  ["Invitations", invitations], ["Business cards", cards], ["Slides", slides], ["CVs", cvs],
+  ["CVs", cvs], ["Cover letters", letters], ["Posts", posts], ["Stories", stories], ["Posters", posters],
+  ["Invitations", invitations], ["Business cards", cards], ["Slides", slides],
 ];
 type MediaFile = { name: string; file: string; credit: string };
 
@@ -73,6 +75,7 @@ async function build(files: MediaFile[]) {
     const preview = await withSurface({ json, width, height }, thumbnail);
     entries.push({
       id: definition.id, name: definition.name, category, tags: definition.tags, width, height,
+      ...(definition.cv ? { cv: definition.cv } : {}),
       type: category === "Slides" ? "slide" : "artboard", json, preview, media, problems,
       background: studio.background, credits: [...new Set(media.map(({ credit }) => credit))],
     });

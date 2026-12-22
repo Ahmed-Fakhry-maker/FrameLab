@@ -1,6 +1,18 @@
 # FrameLab
 
-A browser design editor built with React, TypeScript, Fabric.js 7, Zustand, Tailwind CSS, and Vite. Start with an editable botanical poster or create a blank artboard.
+FrameLab makes professional CVs and matching cover letters in the browser. New visitors start with an editable CV and can pick from 22 CV templates, filtered by industry, career stage, and whether applicant tracking systems (ATS) can read them. Every CV has a matching cover letter. Posters, slides, whiteboards, documents, and spreadsheets are still there for everything else.
+
+Built with React, TypeScript, Fabric.js 7, Zustand, Tailwind CSS, and Vite.
+
+## CV templates
+
+- **22 CVs and 22 matching cover letters**, in A4 and US Letter. Each letter shares its CV's name, header, colors, and fonts, and the **Matching letter** button under each CV adds it in one step.
+- **Industries:** business and consulting, creative and design, education and research, engineering, finance, healthcare, hospitality, legal, operations, sales and marketing, and technology.
+- **Career stages:** student and graduate, mid-career, senior, executive, and career change.
+- **ATS-friendly templates** are marked in the library and can be shown on their own. The build checks that each one really is: a single column, no pictures or groups, section titles that tracking systems recognise (listed in `src/cvInfo.ts`), and both Experience and Education sections. The other CVs use sidebars, colour panels, and photos for applications that people read first.
+- PDFs keep CV text as real, selectable text in reading order, with working email and web links.
+
+To add a CV, write it in `scripts/templates/cvs.ts` with its `cv` details (industry, career stage, ATS, and the ID of its letter), add the letter to `scripts/templates/letters.ts`, then run `npm run templates`. The build fails if a CV has no matching letter, if the names on the two differ, or if a CV marked ATS-friendly breaks one of the rules above.
 
 ## Run locally
 
@@ -35,7 +47,7 @@ The security headers only allow files from the site itself. Adding analytics, st
 ## Editor features
 
 - Edit multiple named artboards side by side on one infinite workspace. Pan, zoom, focus an artboard, or fit all artboards to the screen.
-- Start from 70 editable templates: posts, stories, posters, invitations, business cards, slides, and CVs with a matching cover letter. Search them or filter by category. Adding one is a single undo step.
+- Start from 104 editable templates: CVs, cover letters, posts, stories, posters, invitations, business cards, and slides. Search them or filter by category, and filter CVs by industry, career stage, and ATS. Adding one is a single undo step.
 - Save brand kits with logos, five color roles, and heading and body fonts. Preview a kit on the selection, one artboard, or the whole project before applying it. Layers you styled by hand keep their look unless you include them.
 - Use **Resize and copy** to turn one design into several sizes at once. Text rewraps, pictures crop around their focal point, and anything that needs attention is listed for review.
 - Edit photos without changing the original: eight filters, sliders for exposure, contrast, saturation, warmth, and sharpness, and cropping with free or fixed shapes. Exports use the full-size picture.
@@ -130,7 +142,7 @@ The smoke test launches an isolated headless Chromium profile and checks 16 resp
 - `src/pdfRead.ts`, `src/pdfImport.ts`, `src/PdfDialog.tsx`: what in a PDF can be edited, turning it into artboards, and the report before importing.
 - `src/print.ts`, `src/zip.ts`: the pages of a document or spreadsheet for exports, and several pictures in one file.
 - `src/media.ts`, `src/handout.ts`: adding sound and video files, and printed handouts.
-- `src/templates.ts`, `src/brand.ts`, `src/resize.ts`, `src/layout.ts`: templates, brand kits, and resizing.
+- `src/templates.ts`, `src/brand.ts`, `src/resize.ts`, `src/layout.ts`: templates, brand kits, and resizing. `src/cvInfo.ts` lists the CV industries, career stages, and the section titles ATS-friendly templates may use.
 - `scripts/templates/`: source of the template library. Run `npm run templates` to redraw `public/templates`.
 - `src/App.tsx`: editor layout, interaction handlers, properties panels, and dialogs.
 - `src/editor.ts`: Fabric object defaults, starter design, shape factory, embedded images, and SVG export.

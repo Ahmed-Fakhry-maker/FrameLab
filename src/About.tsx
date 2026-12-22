@@ -10,7 +10,7 @@ export function About({ onDownload, onShortcuts }: { onDownload: () => void; onS
   return <>
     <div className="modal-icon"><Flower size={26} /></div>
     <h2>About FrameLab</h2>
-    <p>Version {__APP_VERSION__}. A design editor that runs in your browser, with no account.</p>
+    <p>Version {__APP_VERSION__}. Professional CVs and cover letters, made in your browser with no account. Posters, slides, and other designs are here too.</p>
     <div className="about-note">
       <strong>Your work is saved only in this browser.</strong>
       <p>Nothing you make is uploaded. Clearing this site's data deletes your project, so download a copy of anything you want to keep or move to another device.</p>

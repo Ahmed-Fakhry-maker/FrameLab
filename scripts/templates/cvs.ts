@@ -1,9 +1,11 @@
 import type { Definition, Paint, Studio, TextStyle, Theme } from "./dsl.ts";
 
-// CVs and a matching letter at printed size, 96 pixels per inch. Layer names match
-// the parts in src/blocks.ts, so blocks added later copy the template's own style.
-const a4 = { width: 794, height: 1123 }, letter = { width: 816, height: 1056 };
-const theme = (primary: string, secondary: string, accent: string, text: string, heading: string, body: string): Theme =>
+// CVs at printed size, 96 pixels per inch. Layer names match the parts in
+// src/blocks.ts, so blocks added later copy the template's own style. Every CV has
+// a matching cover letter in letters.ts. Templates marked `ats` must pass the
+// applicant tracking checks in scripts/check-templates.mjs.
+export const a4 = { width: 794, height: 1123 }, letter = { width: 816, height: 1056 };
+export const theme = (primary: string, secondary: string, accent: string, text: string, heading: string, body: string): Theme =>
   ({ primary, secondary, accent, background: "#ffffff", text, heading, body });
 
 type Look = {
@@ -11,10 +13,10 @@ type Look = {
   /** Line under section titles, or null for none. */
   rule?: Paint | null; gap?: number; upper?: boolean;
 };
-type Job = [title: string, dates: string, points: string];
+export type Job = [title: string, dates: string, points: string];
 
 /** Writes one column from top to bottom, using the real height of every text. */
-class Column {
+export class Column {
   private at = 0;
   private s: Studio;
   private x: number;
@@ -59,6 +61,7 @@ class Column {
 export const cvs: Definition[] = [
   {
     id: "cv-classic", name: "Classic", size: a4, tags: ["cv", "resume", "simple", "one column"],
+    cv: { industry: "Operations", level: "Mid-career", ats: true, pair: "cv-letter" },
     theme: theme("#1f3a2e", "#b9c6aa", "#7a5a34", "#2b332e", "Lora", "DM Sans"),
     draw(s) {
       new Column(s, 60, 52, 674)
@@ -83,6 +86,7 @@ export const cvs: Definition[] = [
   },
   {
     id: "cv-sidebar", name: "Quiet sidebar", size: a4, tags: ["cv", "resume", "modern", "two columns"],
+    cv: { industry: "Creative and design", level: "Senior", ats: false, pair: "letter-sidebar" },
     theme: theme("#1d3f5e", "#c9d6e2", "#b3552f", "#26323d", "Montserrat", "Inter"),
     draw(s) {
       s.box(0, 0, 254, a4.height, "#eef3f7", { name: "Sidebar panel" });
@@ -115,6 +119,7 @@ export const cvs: Definition[] = [
   },
   {
     id: "cv-portrait", name: "Portrait panel", size: a4, tags: ["cv", "resume", "photo", "two columns"],
+    cv: { industry: "Sales and marketing", level: "Mid-career", ats: false, pair: "letter-portrait" },
     theme: theme("#23483f", "#9fc0b0", "#d98a4e", "#26332f", "DM Serif Display", "DM Sans"),
     draw(s) {
       s.box(0, 0, 262, a4.height, "primary", { name: "Sidebar panel" });
@@ -148,6 +153,7 @@ export const cvs: Definition[] = [
   },
   {
     id: "cv-minimal", name: "Plain and clear", size: a4, tags: ["cv", "resume", "minimal", "ats", "black"],
+    cv: { industry: "Finance", level: "Mid-career", ats: true, pair: "letter-minimal" },
     theme: theme("#111111", "#c8c8c8", "#555555", "#222222", "Inter", "Inter"),
     draw(s) {
       new Column(s, 64, 58, 666, { upper: true, title: { size: 13.5, spacing: 90 }, gap: 34 })
@@ -174,6 +180,7 @@ export const cvs: Definition[] = [
   },
   {
     id: "cv-executive", name: "Executive", size: letter, tags: ["cv", "resume", "letter size", "leadership", "formal"],
+    cv: { industry: "Operations", level: "Executive", ats: true, pair: "letter-executive" },
     theme: theme("#1c2a44", "#a9b4c6", "#8d6a2f", "#2a3140", "Playfair Display", "Lora"),
     draw(s) {
       s.box(0, 0, letter.width, 10, "primary", { name: "Top bar" });
@@ -194,12 +201,15 @@ export const cvs: Definition[] = [
           ["MBA, Oregon Graduate School of Business", "2006 – 2008", "Focus on manufacturing strategy."],
           ["BS Industrial Engineering, Cascadia University", "1999 – 2003", "Graduated with honors."],
         ])
-        .title("Boards and awards")
-        .details("Board member, Pacific Apprenticeship Fund, since 2020\nRegional Manufacturer of the Year, 2022", { list: "bullet" });
+        .title("Board roles")
+        .details("Board member, Pacific Apprenticeship Fund, since 2020\nTrustee, Portland Makers Trust, 2016 – 2021", { list: "bullet" })
+        .title("Awards")
+        .details("Regional Manufacturer of the Year, 2022");
     },
   },
   {
     id: "cv-first-job", name: "First job", size: letter, tags: ["cv", "resume", "letter size", "student", "graduate"],
+    cv: { industry: "Technology", level: "Student and graduate", ats: false, pair: "letter-first-job" },
     theme: theme("#0c5a5e", "#a9d3c9", "#c4592b", "#1f3536", "Space Grotesk", "DM Sans"),
     draw(s) {
       s.box(0, 0, letter.width, 148, "#e6f3ef", { name: "Header panel" });
@@ -228,6 +238,7 @@ export const cvs: Definition[] = [
   },
   {
     id: "cv-creative", name: "Bold header", size: a4, tags: ["cv", "resume", "creative", "photo", "color"],
+    cv: { industry: "Creative and design", level: "Mid-career", ats: false, pair: "letter-creative" },
     theme: theme("#b5362a", "#f1b7a6", "#1d3f5e", "#2b1d1a", "Montserrat", "DM Sans"),
     draw(s) {
       s.box(0, 0, a4.width, 206, "primary", { name: "Header panel" });
@@ -259,6 +270,7 @@ export const cvs: Definition[] = [
   },
   {
     id: "cv-tech", name: "Engineer", size: a4, tags: ["cv", "resume", "tech", "developer", "two columns"],
+    cv: { industry: "Technology", level: "Senior", ats: false, pair: "letter-tech" },
     theme: theme("#2433b8", "#c5cbf5", "#b8452a", "#1b2140", "Space Grotesk", "Inter"),
     draw(s) {
       new Column(s, 54, 50, 446)
@@ -292,6 +304,7 @@ export const cvs: Definition[] = [
   },
   {
     id: "cv-academic", name: "Academic", size: a4, tags: ["cv", "resume", "research", "teaching", "publications"],
+    cv: { industry: "Education and research", level: "Mid-career", ats: false, pair: "letter-academic" },
     theme: theme("#4a2f3f", "#cdbcc5", "#7a4b2a", "#33282e", "Lora", "Lora"),
     draw(s) {
       new Column(s, 70, 54, 654, { title: { size: 17 }, details: { size: 13.5 }, gap: 24 })
@@ -318,26 +331,362 @@ export const cvs: Definition[] = [
         .details("Spanish: native\nEnglish: fluent\nGalician: fluent");
     },
   },
+  // Applicant tracking friendly: one column, no pictures, standard section titles.
   {
-    id: "cv-letter", name: "Cover letter", size: a4, tags: ["cover letter", "cv", "application", "simple"],
-    theme: theme("#1f3a2e", "#b9c6aa", "#7a5a34", "#2b332e", "Lora", "DM Sans"),
+    id: "cv-graduate", name: "Graduate", size: letter, tags: ["cv", "resume", "graduate", "student", "internship", "letter size"],
+    cv: { industry: "Business and consulting", level: "Student and graduate", ats: true, pair: "letter-graduate" },
+    theme: theme("#22404f", "#b7c8d1", "#9a4d1f", "#1f2b31", "Montserrat", "Inter"),
     draw(s) {
-      const column = new Column(s, 60, 52, 674, { details: { size: 15, line: 1.6 } })
-        .text("Maya Holloway", "Name", { size: 40, font: "heading", weight: "700", color: "primary", line: 1.1 })
-        .text("Operations manager", "Headline", { size: 17, color: "accent", line: 1.25 }, 4)
-        .text("maya@holloway.example   ·   020 5550 0131   ·   Leeds, UK", "Contact", { size: 14, line: 1.45, link: "maya@holloway.example" }, 10);
-      s.rule(60, column.y + 16, 674, "secondary");
-      column.y += 16;
-      column
-        .details("14 January 2027", {}, 30)
-        .details("Hiring team\nRidge & Trail\n12 Example Street, Leeds", {}, 18)
-        .details("Dear hiring team,", {}, 26)
-        .details("I am applying for the regional operations role you advertised this month. For the past five years I have run two warehouses for Fern & Field, where my team cut late deliveries from 12% to 3%.", {}, 14)
-        .details("What drew me to Ridge & Trail is your plan to open four stores without adding a third depot. I have done something similar: we absorbed 30% more orders by changing when routes were planned, not by hiring more drivers. I would enjoy working through the same problem with you.", {}, 14)
-        .details("I also care about how people are treated while things change. Every supervisor on my team started on the warehouse floor, and most are still with us.", {}, 14)
-        .details("My CV is attached. I would be glad to talk whenever suits you.", {}, 14)
-        .details("Yours faithfully,", {}, 26)
-        .text("Maya Holloway", "Signature", { size: 22, font: "heading", color: "primary", line: 1.2 }, 12);
+      new Column(s, 60, 50, 696, { gap: 26, title: { size: 17 }, details: { size: 13.5 } })
+        .text("Grace Adeyemi", "Name", { size: 36, font: "heading", weight: "700", color: "primary", line: 1.1, spacing: -15 })
+        .text("Economics graduate", "Headline", { size: 16, color: "accent", line: 1.25 }, 4)
+        .text("grace@adeyemi.example   ·   555 0126   ·   Chicago, Illinois", "Contact", { size: 13.5, line: 1.45, link: "grace@adeyemi.example" }, 8)
+        .title("Profile")
+        .details("Economics graduate who enjoys turning messy data into a clear recommendation. I am looking for an analyst role where I can learn from experienced consultants and work with clients early.")
+        .title("Education")
+        .jobs([["BA Economics, Lakeshore University", "2022 – 2026", "Grade average of 3.8 and on the dean's list every semester\nFinal project: pricing a bike share scheme for students"]])
+        .title("Experience")
+        .jobs([
+          ["Strategy Intern, Northpoint Advisory", "Summer 2025", "Built a market sizing model used in a retail client's board pack\nInterviewed 25 store managers and summarized what they needed"],
+          ["Student Ambassador, Lakeshore University", "2023 – 2026", "Led campus tours for 1,200 visiting families\nTrained eight new ambassadors each fall"],
+        ])
+        .title("Projects")
+        .jobs([["Midwest Business Challenge, case competition", "2025", "Second place out of 40 teams with a delivery plan for a regional grocer."]])
+        .title("Skills")
+        .details("Excel models and pivot tables\nSQL and Tableau\nResearch interviews\nPresenting to small groups", { list: "bullet" })
+        .title("Volunteering")
+        .details("Tax return helper at a community center, 2024 and 2025 seasons.");
+    },
+  },
+  {
+    id: "cv-software", name: "Software engineer", size: a4, tags: ["cv", "resume", "developer", "engineer", "backend"],
+    cv: { industry: "Technology", level: "Senior", ats: true, pair: "letter-software" },
+    theme: theme("#163a5f", "#c3d0dc", "#0f766e", "#1c2530", "Inter", "Inter"),
+    draw(s) {
+      new Column(s, 60, 54, 674, { gap: 28, title: { size: 17 }, details: { size: 13.5 } })
+        .text("Mateo Ferreira", "Name", { size: 36, font: "heading", weight: "700", color: "primary", line: 1.1, spacing: -20 })
+        .text("Senior software engineer", "Headline", { size: 16, color: "accent", line: 1.25 }, 4)
+        .text("mateo@ferreira.example   ·   020 5550 0112   ·   ferreira.example   ·   London, UK", "Contact", { size: 13.5, line: 1.45, link: "mateo@ferreira.example" }, 8)
+        .title("Summary")
+        .details("Backend engineer with ten years building payment and booking systems. I care about steady releases, readable code, and helping newer engineers grow.")
+        .title("Experience")
+        .jobs([
+          ["Senior Software Engineer, Ledgerly", "2021 – Present", "Led the rebuild of card payments, now handling 4 million transactions a day\nCut failed payouts by 38% with better retries and alerts\nRun design reviews and mentor four engineers"],
+          ["Software Engineer, TripNest", "2017 – 2021", "Built the search service behind 60,000 hotel bookings a week\nMoved the team from monthly to daily releases"],
+          ["Junior Developer, Brightside Digital", "2015 – 2017", "Delivered web apps for retail and charity clients"],
+        ])
+        .title("Technical skills")
+        .details("Languages: Java, Kotlin, TypeScript, and Go\nData: PostgreSQL, Kafka, and Redis\nCloud: AWS, Docker, Kubernetes, and Terraform\nPractices: testing, code review, and incident response", { list: "bullet" })
+        .title("Education")
+        .jobs([["BSc Computer Science, University of Leeds", "2011 – 2014", "First class. Final project on fraud detection."]])
+        .title("Certifications")
+        .details("Cloud architecture certificate, 2023\nKubernetes administrator certificate, 2022", { list: "bullet" });
+    },
+  },
+  {
+    id: "cv-nurse", name: "Nurse", size: a4, tags: ["cv", "resume", "nurse", "nhs", "clinical", "hospital"],
+    cv: { industry: "Healthcare", level: "Mid-career", ats: true, pair: "letter-nurse" },
+    theme: theme("#0f5c6e", "#b5d6dc", "#b2475d", "#1d3036", "DM Sans", "DM Sans"),
+    draw(s) {
+      new Column(s, 60, 54, 674, { gap: 28, title: { size: 18 }, details: { size: 13.5 } })
+        .text("Hannah Mbeki", "Name", { size: 38, font: "heading", weight: "700", color: "primary", line: 1.1, spacing: -15 })
+        .text("Registered adult nurse", "Headline", { size: 16, color: "accent", line: 1.25 }, 4)
+        .text("hannah@mbeki.example   ·   020 5550 0138   ·   Nottingham, UK", "Contact", { size: 13.5, line: 1.45, link: "hannah@mbeki.example" }, 8)
+        .title("Profile")
+        .details("Registered nurse with seven years on acute medical and surgical wards. Calm in busy shifts, careful with records, and known for clear handovers. Looking for a senior staff nurse role.")
+        .title("Experience")
+        .jobs([
+          ["Staff Nurse, Acute Medical Unit, Trentside Hospital", "2021 – Present", "Care for up to eight patients a shift on a 32-bed unit\nLead the ward's falls prevention work, which cut falls by 25%\nSupervise and assess nursing students on placement"],
+          ["Staff Nurse, Surgical Ward, Trentside Hospital", "2018 – 2021", "Prepared patients for surgery and managed their recovery\nTrained colleagues on the new electronic records system"],
+          ["Healthcare Assistant, Meadowbank Care Home", "2015 – 2018", "Supported 40 residents with daily care while studying"],
+        ])
+        .title("Licences and certifications")
+        .details("Registered adult nurse, registration current\nAdvanced life support, renewed 2025\nIntravenous therapy and cannulation", { list: "bullet" })
+        .title("Education")
+        .jobs([["BSc Adult Nursing, University of Nottingham", "2015 – 2018", "Placements in emergency, community, and older people's care."]])
+        .title("Skills")
+        .details("Patient assessment and early warning scores\nMedicines management\nWound care\nElectronic patient records", { list: "bullet" });
+    },
+  },
+  {
+    id: "cv-legal", name: "Solicitor", size: a4, tags: ["cv", "resume", "lawyer", "solicitor", "attorney", "formal"],
+    cv: { industry: "Legal", level: "Senior", ats: true, pair: "letter-legal" },
+    theme: theme("#1b2a41", "#b8c0cc", "#7d2e2e", "#262a31", "Playfair Display", "Lora"),
+    draw(s) {
+      new Column(s, 66, 54, 662, { gap: 26, title: { size: 18 }, details: { size: 13.5, line: 1.45 } })
+        .text("Charlotte Fenwick", "Name", { size: 36, font: "heading", weight: "700", color: "primary", line: 1.1 })
+        .text("Senior associate, employment law", "Headline", { size: 16, color: "accent", line: 1.25 }, 4)
+        .text("charlotte@fenwick.example   ·   020 5550 0174   ·   London, UK", "Contact", { size: 13.5, line: 1.45, link: "charlotte@fenwick.example" }, 8)
+        .title("Profile")
+        .details("Employment solicitor with nine years advising employers and senior executives. I take tribunal claims from first letter to hearing and write advice that busy managers can act on.")
+        .title("Experience")
+        .jobs([
+          ["Senior Associate, Hartley Rowe LLP", "2021 – Present", "Run a caseload of 35 tribunal claims and settle most before hearing\nAdvised a retailer with 6,000 staff on a national restructure\nTrain junior lawyers and lead the team's client seminars"],
+          ["Associate, Marsh & Quill", "2016 – 2021", "Drafted contracts, policies, and settlement agreements\nWorked on a two-week discrimination hearing as junior to counsel"],
+          ["Trainee Solicitor, Marsh & Quill", "2014 – 2016", "Seats in employment, property, litigation, and corporate law"],
+        ])
+        .title("Licences and certifications")
+        .details("Admitted as a solicitor in England and Wales, 2016\nAccredited mediator, 2022", { list: "bullet" })
+        .title("Education")
+        .jobs([
+          ["Legal Practice Course, City Law School", "2013 – 2014", "Distinction."],
+          ["LLB Law, University of Durham", "2010 – 2013", "Upper second class."],
+        ])
+        .title("Skills")
+        .details("Tribunal claims and appeals\nRestructuring and redundancy\nNegotiation and settlement\nClear written advice", { list: "bullet" });
+    },
+  },
+  {
+    id: "cv-sales", name: "Sales", size: letter, tags: ["cv", "resume", "sales", "account executive", "letter size"],
+    cv: { industry: "Sales and marketing", level: "Mid-career", ats: true, pair: "letter-sales" },
+    theme: theme("#7a1f3d", "#e2bccb", "#1f5f7a", "#2a1f24", "Montserrat", "Inter"),
+    draw(s) {
+      s.box(0, 0, letter.width, 8, "primary", { name: "Top bar" });
+      new Column(s, 60, 46, 696, { gap: 24, title: { size: 17 }, details: { size: 13.5, line: 1.45 } })
+        .text("Marcus Bell", "Name", { size: 38, font: "heading", weight: "700", color: "primary", line: 1.1, spacing: -20 })
+        .text("Account executive", "Headline", { size: 16, color: "accent", line: 1.25 }, 4)
+        .text("marcus@bell.example   ·   555 0143   ·   Denver, Colorado", "Contact", { size: 13.5, line: 1.45, link: "marcus@bell.example" }, 8)
+        .title("Summary")
+        .details("Account executive who has beaten quota five years running, selling software to mid-sized companies. I win by listening first and keeping promises after the contract is signed.")
+        .title("Experience")
+        .jobs([
+          ["Account Executive, Summit Cloud", "2022 – Present", "Closed $2.4 million in new business in 2025, 128% of quota\nShortened the average sales cycle from 94 days to 61\nPresident's Club in 2023 and 2025"],
+          ["Sales Development Representative, Summit Cloud", "2020 – 2022", "Booked 410 qualified meetings, the most on a team of 12\nWrote the outreach guide the team still uses"],
+          ["Retail Sales Associate, Peak Outfitters", "2017 – 2020", "Top seller in the store for six quarters"],
+        ])
+        .title("Achievements")
+        .details("Grew one account from $40,000 to $310,000 a year\nWon back three customers who had left for a competitor", { list: "bullet" })
+        .title("Skills")
+        .details("Discovery calls and demos\nNegotiation and forecasting\nSalesforce and HubSpot", { list: "bullet" })
+        .title("Education")
+        .jobs([["BS Communication, Front Range University", "2013 – 2017", "Captain of the debate team."]]);
+    },
+  },
+  {
+    id: "cv-finance-director", name: "Finance director", size: letter, tags: ["cv", "resume", "cfo", "finance", "board", "letter size"],
+    cv: { industry: "Finance", level: "Executive", ats: true, pair: "letter-finance-director" },
+    theme: theme("#0f2d3c", "#a7b8c2", "#8a6d3b", "#1f2a30", "Playfair Display", "Inter"),
+    draw(s) {
+      s.box(0, 0, letter.width, 10, "primary", { name: "Top bar" });
+      s.text("Victoria Osei", 66, 44, 684, { size: 38, font: "heading", weight: "700", color: "primary", line: 1.1, align: "center", name: "Name" });
+      s.text("Chief financial officer", 66, 94, 684, { size: 16, color: "accent", line: 1.25, align: "center", name: "Headline" });
+      s.text("victoria@osei.example   ·   555 0167   ·   Atlanta, Georgia", 66, 120, 684, { size: 13.5, line: 1.4, align: "center", name: "Contact", link: "victoria@osei.example" });
+      new Column(s, 66, 160, 684, { gap: 22, title: { size: 17 }, details: { size: 13.5, line: 1.4 } })
+        .title("Professional summary", true)
+        .details("Finance executive with 20 years in healthcare and consumer businesses. I have led two companies through a sale and built finance teams that close the books in five days.")
+        .title("Professional experience")
+        .jobs([
+          ["Chief Financial Officer, Brookfield Care Group", "2019 – Present", "Raised $350 million to open 14 new clinics\nLed the sale of the company to a national provider\nBuilt a finance team of 45 across three states"],
+          ["Vice President of Finance, Orchard Foods", "2012 – 2019", "Freed $28 million of working capital in two years\nCompleted three acquisitions and joined their systems within a year"],
+          ["Finance Manager, Orchard Foods", "2006 – 2012", "Ran budgets and forecasts for a $600 million division"],
+        ])
+        .title("Board roles")
+        .details("Audit committee chair, Southern Housing Trust, since 2021\nTreasurer, Atlanta Youth Music, 2016 – 2022", { list: "bullet" })
+        .title("Education")
+        .jobs([
+          ["MBA, Peachtree School of Business", "2004 – 2006", "Concentration in finance."],
+          ["BS Accounting, Georgia Coastal University", "1998 – 2002", "Graduated summa cum laude."],
+        ])
+        .title("Certifications")
+        .details("Certified public accountant");
+    },
+  },
+  {
+    id: "cv-career-change", name: "Career change", size: a4, tags: ["cv", "resume", "career change", "transferable skills", "teacher"],
+    cv: { industry: "Education and research", level: "Career change", ats: true, pair: "letter-career-change" },
+    theme: theme("#3d3a8c", "#cfcdea", "#b4531f", "#25243a", "Space Grotesk", "DM Sans"),
+    draw(s) {
+      new Column(s, 60, 52, 674, { gap: 24, title: { size: 17 }, details: { size: 13.5, line: 1.45 } })
+        .text("Owen Price", "Name", { size: 38, font: "heading", weight: "700", color: "primary", line: 1.1, spacing: -20 })
+        .text("Teacher moving into learning design", "Headline", { size: 16, color: "accent", line: 1.25 }, 4)
+        .text("owen@price.example   ·   020 5550 0186   ·   price.example/portfolio   ·   Cardiff, UK", "Contact", { size: 13.5, line: 1.45, link: "price.example/portfolio" }, 8)
+        .title("Profile")
+        .details("Science teacher of eight years, now moving into workplace learning design. I plan lessons that hold attention, measure what people learned, and change what does not work.")
+        .title("Skills")
+        .details("Designing courses from first idea to final quiz\nWriting clear instructions and short videos\nRunning workshops for adults\nArticulate Rise, Figma, and Google Workspace", { list: "bullet" })
+        .title("Projects")
+        .jobs([
+          ["Staff training course, Cwm Valley School", "2024", "Six online modules on new marking software for 70 teachers\n92% finished it in the first month, without reminders"],
+          ["Online revision course, volunteer", "2023", "Recorded 30 short lessons that 1,400 students have used"],
+        ])
+        .title("Experience")
+        .jobs([
+          ["Teacher of Science, Cwm Valley School", "2018 – Present", "Teach 180 students a year, aged 11 to 18\nRaised top grades in my classes from 31% to 47%\nMentor new teachers in their first year"],
+          ["Teacher of Science, Riverside Academy", "2017 – 2018", "Planned and taught science to students aged 11 to 16"],
+        ])
+        .title("Education")
+        .jobs([["PGCE Secondary Science, Cardiff University", "2016 – 2017", "Qualified teacher status. BSc Biology, Swansea, 2013 – 2016."]])
+        .title("Training")
+        .details("Instructional design certificate, 2025\nLearning analytics short course, 2024", { list: "bullet" });
+    },
+  },
+  {
+    id: "cv-engineer", name: "Civil engineer", size: a4, tags: ["cv", "resume", "engineer", "chartered", "construction"],
+    cv: { industry: "Engineering", level: "Mid-career", ats: true, pair: "letter-engineer" },
+    theme: theme("#264653", "#b9cdd3", "#b45f06", "#1e2a2e", "Oswald", "Inter"),
+    draw(s) {
+      new Column(s, 60, 54, 674, { gap: 28, upper: true, title: { size: 17, weight: "400", spacing: 40 }, details: { size: 13.5 } })
+        .text("Ravi Chandran", "Name", { size: 40, font: "heading", weight: "700", color: "primary", line: 1.1 })
+        .text("Chartered civil engineer", "Headline", { size: 16, color: "accent", line: 1.25 }, 4)
+        .text("ravi@chandran.example   ·   020 5550 0129   ·   Glasgow, UK", "Contact", { size: 13.5, line: 1.45, link: "ravi@chandran.example" }, 8)
+        .title("Profile")
+        .details("Civil engineer with eight years designing roads, drainage, and flood defences. Chartered, comfortable on site, and good at explaining designs to councils and residents.")
+        .title("Experience")
+        .jobs([
+          ["Senior Engineer, Clyde & Forth Consulting", "2022 – Present", "Lead design of a £14 million flood scheme protecting 600 homes\nManage four engineers and two technicians\nPresent designs at public meetings and council committees"],
+          ["Civil Engineer, Ironbridge Infrastructure", "2017 – 2022", "Designed drainage for 12 kilometres of new road\nSupervised contractors on site for an 18-month bridge project"],
+        ])
+        .title("Education")
+        .jobs([["MEng Civil Engineering, University of Strathclyde", "2012 – 2017", "First class. Year in industry with a water company."]])
+        .title("Licences and certifications")
+        .details("Chartered engineer, 2021\nSite safety certificate, renewed 2025", { list: "bullet" })
+        .title("Skills")
+        .details("Drainage and flood modelling\nRoad and junction design\nAutoCAD Civil 3D and InfoWorks\nCost estimates and contract management", { list: "bullet" });
+    },
+  },
+  {
+    id: "cv-project-manager", name: "Project manager", size: letter, tags: ["cv", "resume", "project manager", "pmp", "delivery", "letter size"],
+    cv: { industry: "Operations", level: "Senior", ats: true, pair: "letter-project-manager" },
+    theme: theme("#2f3e46", "#c4cdd1", "#b23a48", "#222b30", "Inter", "Inter"),
+    draw(s) {
+      new Column(s, 64, 52, 688, { upper: true, gap: 26, title: { size: 13.5, spacing: 90 }, details: { size: 13.5, line: 1.45 } })
+        .text("Daniela Ruiz", "Name", { size: 34, font: "heading", weight: "700", color: "primary", line: 1.1, spacing: -20 })
+        .text("Senior project manager", "Headline", { size: 15, color: "accent", line: 1.25 }, 5)
+        .text("daniela@ruiz.example   |   555 0158   |   Austin, Texas", "Contact", { size: 13.5, line: 1.45, link: "daniela@ruiz.example" }, 8)
+        .title("Summary")
+        .details("Project manager with eleven years delivering technology and facilities projects worth up to $25 million. I keep plans honest, risks visible, and sponsors informed before they need to ask.")
+        .title("Experience")
+        .jobs([
+          ["Senior Project Manager, Lonestar Health Systems", "2020 – Present", "Moved 1,800 staff to a new $25 million campus, two weeks early\nRun a portfolio of nine projects and a team of five managers\nIntroduced monthly risk reviews now used across the company"],
+          ["Project Manager, Copperline Logistics", "2015 – 2020", "Rolled out warehouse software to 14 sites with no lost orders\nBrought projects in at 4% under budget on average"],
+          ["Project Coordinator, Copperline Logistics", "2013 – 2015", "Kept plans, budgets, and minutes for six projects at once"],
+        ])
+        .title("Certifications")
+        .details("Project Management Professional, 2016\nAgile practitioner certificate, 2021", { list: "bullet" })
+        .title("Skills")
+        .details("Planning, budgets, and risk management\nStakeholder and supplier management\nJira, Smartsheet, and MS Project", { list: "bullet" })
+        .title("Education")
+        .jobs([["BBA Management, Hill Country University", "2009 – 2013", "Minor in information systems."]]);
+    },
+  },
+  {
+    id: "cv-teacher", name: "Teacher", size: a4, tags: ["cv", "resume", "teacher", "school", "primary"],
+    cv: { industry: "Education and research", level: "Mid-career", ats: true, pair: "letter-teacher" },
+    theme: theme("#2d6a4f", "#bcd9c8", "#9c4a1a", "#1f2e27", "DM Serif Display", "DM Sans"),
+    draw(s) {
+      new Column(s, 62, 56, 670, { gap: 30, title: { size: 21, weight: "400" }, details: { size: 14 } })
+        .text("Fiona Lennox", "Name", { size: 44, font: "heading", color: "primary", line: 1.05 })
+        .text("Primary school teacher", "Headline", { size: 17, color: "accent", line: 1.25 }, 4)
+        .text("fiona@lennox.example   ·   020 5550 0191   ·   Edinburgh, UK", "Contact", { size: 14, line: 1.45, link: "fiona@lennox.example" }, 10)
+        .title("Profile")
+        .details("Primary teacher with six years in busy city schools. I plan lessons every child can join, keep parents in the loop, and lead my school's reading work.")
+        .title("Experience")
+        .jobs([
+          ["Class Teacher, Leith Walk Primary", "2021 – Present", "Teach a class of 28 children aged 8 and 9\nLead reading across the school: pupils meeting their targets rose from 64% to 81%\nRun the after-school coding club"],
+          ["Class Teacher, Portobello Primary", "2019 – 2021", "Taught children aged 5 to 7 and planned with a team of three"],
+        ])
+        .title("Education")
+        .jobs([
+          ["PGDE Primary Education, University of Edinburgh", "2018 – 2019", "Fully registered teacher."],
+          ["MA English Literature, University of Aberdeen", "2014 – 2018", "Upper second class."],
+        ])
+        .title("Skills")
+        .details("Lesson planning for mixed abilities\nAssessment and progress reports\nSupporting children with additional needs\nWorking with parents and carers", { list: "bullet" })
+        .title("Certificates")
+        .details("Child protection training, renewed 2025\nFirst aid at work, 2024", { list: "bullet" });
+    },
+  },
+  {
+    id: "cv-hospitality", name: "Restaurant manager", size: letter, tags: ["cv", "resume", "hospitality", "restaurant", "hotel", "letter size"],
+    cv: { industry: "Hospitality", level: "Mid-career", ats: true, pair: "letter-hospitality" },
+    theme: theme("#8c2f39", "#e6c2c6", "#2f5d50", "#2b2123", "DM Serif Display", "DM Sans"),
+    draw(s) {
+      s.box(0, 0, letter.width, 150, "#f7ecec", { name: "Header panel" });
+      new Column(s, 60, 34, 696, { gap: 24, title: { size: 20, weight: "400" }, details: { size: 13.5, line: 1.45 } })
+        .text("Sofia Marino", "Name", { size: 42, font: "heading", color: "primary", line: 1.05 })
+        .text("Restaurant manager", "Headline", { size: 17, color: "accent", line: 1.25 }, 4)
+        .text("sofia@marino.example   ·   555 0172   ·   San Diego, California", "Contact", { size: 13.5, line: 1.45, link: "sofia@marino.example" }, 8);
+      new Column(s, 60, 180, 696, { gap: 24, title: { size: 20, weight: "400" }, details: { size: 13.5, line: 1.45 } })
+        .title("Profile", true)
+        .details("Restaurant manager with nine years in busy dining rooms, from serving tables to running the whole floor. Guests come back, staff stay, and the numbers add up.")
+        .title("Experience")
+        .jobs([
+          ["Restaurant Manager, Harbor & Vine", "2021 – Present", "Run a 140-seat restaurant with 38 staff and $4.2 million in yearly sales\nRaised the average guest rating from 4.2 to 4.7 stars\nHalved staff turnover with fair rotas and steady training"],
+          ["Assistant Manager, Casa Lumi", "2017 – 2021", "Managed private events for up to 200 guests\nTrained 60 servers on wine and allergens"],
+          ["Server and Shift Lead, Casa Lumi", "2015 – 2017", "Led evening shifts and handled the cash close"],
+        ])
+        .title("Skills")
+        .details("Staff scheduling and training\nFood safety and allergen control\nStock and cost control\nTill and reservation systems", { list: "bullet" })
+        .title("Certifications")
+        .details("Food protection manager certificate, 2024\nResponsible alcohol service, 2025", { list: "bullet" })
+        .title("Education")
+        .jobs([["Certificate in Hospitality Management, Bayside College", "2014 – 2015", "Studied while working evening shifts."]])
+        .title("Languages")
+        .details("English: fluent, Italian: native, Spanish: conversational");
+    },
+  },
+  // Designed layouts: two columns and colour panels, for applications read by people.
+  {
+    id: "cv-consultant", name: "Consultant", size: a4, tags: ["cv", "resume", "consulting", "strategy", "two columns"],
+    cv: { industry: "Business and consulting", level: "Senior", ats: false, pair: "letter-consultant" },
+    theme: theme("#14213d", "#d6dbe5", "#b7791f", "#1d2433", "Montserrat", "Inter"),
+    draw(s) {
+      s.box(0, 0, a4.width, 150, "primary", { name: "Header panel" });
+      s.box(520, 150, a4.width - 520, a4.height - 150, "#eef1f6", { name: "Sidebar panel" });
+      s.text("Henrik Aalto", 56, 42, 440, { size: 40, font: "heading", weight: "700", color: "background", line: 1.1, spacing: -20, name: "Name" });
+      s.text("Management consultant", 56, 94, 440, { size: 17, color: "#e9c46a", line: 1.25, name: "Headline" });
+      new Column(s, 56, 184, 430, { title: { size: 18 }, details: { size: 13.5 } })
+        .title("Profile", true)
+        .details("Consultant with ten years helping banks, energy companies, and public bodies cut cost without cutting service. I like hard numbers, plain slides, and teams that keep going after we leave.")
+        .title("Experience")
+        .jobs([
+          ["Senior Manager, Bridgewater Partners", "2020 – Present", "Lead teams of four to eight on strategy and operations work\nHelped a regional bank save £40 million in 18 months\nGrew energy clients from two accounts to seven"],
+          ["Consultant, Bridgewater Partners", "2016 – 2020", "Delivered 20 projects in retail, energy, and government\nBuilt the firm's first pricing toolkit"],
+          ["Analyst, Nordlys Capital", "2014 – 2016", "Researched and valued companies for investors"],
+        ])
+        .title("Education")
+        .jobs([["MSc Finance, University of Helsinki", "2012 – 2014", "Exchange term in Singapore."]]);
+      new Column(s, 548, 184, 210, { title: { size: 15.5 }, details: { size: 13 } })
+        .title("Contact", true)
+        .details("henrik@aalto.example", { link: "henrik@aalto.example" })
+        .details("020 5550 0107", { link: "02055500107" }, 3)
+        .details("London, UK", {}, 3)
+        .title("Expertise")
+        .details("Strategy and growth\nCost reduction\nOperating models\nWorkshop facilitation", { list: "bullet" })
+        .title("Industries")
+        .details("Banking\nEnergy\nRetail\nPublic sector", { list: "bullet" })
+        .title("Languages")
+        .details("Finnish: native\nEnglish: fluent\nSwedish: fluent");
+    },
+  },
+  {
+    id: "cv-data", name: "Data analyst", size: a4, tags: ["cv", "resume", "data", "analyst", "two columns"],
+    cv: { industry: "Technology", level: "Mid-career", ats: false, pair: "letter-data" },
+    theme: theme("#3a2f8f", "#cbc6ee", "#c0394f", "#1e1b2e", "Space Grotesk", "Inter"),
+    draw(s) {
+      s.box(0, 0, a4.width, 170, "primary", { name: "Header panel" });
+      s.text("Zara Qureshi", 48, 40, 520, { size: 42, font: "heading", weight: "700", color: "background", line: 1.1, spacing: -25, name: "Name" });
+      s.text("Data analyst", 48, 96, 520, { size: 18, color: "#d9d4ff", line: 1.25, name: "Headline" });
+      s.text("zara@qureshi.example   ·   020 5550 0115   ·   Manchester, UK", 48, 126, 600, { size: 13.5, color: "background", line: 1.45, name: "Contact", link: "zara@qureshi.example" });
+      new Column(s, 48, 204, 196, { title: { size: 16 }, details: { size: 13 } })
+        .title("Skills", true)
+        .details("SQL and Python\nDashboards and reports\nA/B testing\nData cleaning\nStatistics", { list: "bullet" })
+        .title("Tools")
+        .details("BigQuery and dbt\nLooker and Power BI\nGit and Airflow", { list: "bullet" })
+        .title("Languages")
+        .details("English: native\nUrdu: fluent");
+      new Column(s, 282, 204, 462, { title: { size: 18 }, details: { size: 13.5 } })
+        .title("Profile", true)
+        .details("Data analyst who helps product teams decide what to build next. Five years in online retail and travel, turning raw clicks into clear answers.")
+        .title("Experience")
+        .jobs([
+          ["Data Analyst, Basketful", "2022 – Present", "Built the weekly sales dashboard read by 200 staff\nDesigned 40 A/B tests, one of which raised checkouts by 6%\nCut report run time from three hours to ten minutes"],
+          ["Junior Analyst, Journeywise", "2020 – 2022", "Answered 30 data requests a week from marketing and product\nCleaned and documented the bookings data model"],
+        ])
+        .title("Projects")
+        .jobs([["City cycling dashboard, open data", "2024", "Public dashboard of 2 million bike hire journeys"]])
+        .title("Education")
+        .jobs([["BSc Mathematics, University of Manchester", "2017 – 2020", "First class."]]);
     },
   },
 ];
