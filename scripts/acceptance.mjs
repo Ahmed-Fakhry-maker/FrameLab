@@ -63,6 +63,15 @@ async function session(url) {
     ...page, browser, downloads, download, saved, ready, active, undo, redo, waitPages,
     visit: async () => { await page.goto(url); await ready(); },
     reopen: async (saves) => { await reload(); await ready(saves); },
+    /**
+     * Start from the botanical poster, which new visitors saw before FrameLab opened on a CV.
+     * Checks written around a 540 × 700 first page use it, since A4 pages share PDF exports.
+     */
+    poster: async () => {
+      await self.existingUser(fixture("botanical-poster"));
+      await self.reopen();
+      await until(`JSON.parse(localStorage.getItem('${V2}')).pages[0].width === 540`, "the poster");
+    },
     /** Start again with only a version 1 save, like an existing user updating the app. */
     existingUser: async (file) => {
       await evaluate(`(async () => {
@@ -128,6 +137,10 @@ async function session(url) {
     addTemplate: async (id) => {
       const count = (await saved()).pages.length;
       await self.openPanel("Templates");
+      await until(`!!document.querySelector('[aria-label="Template category"]')`, "template library");
+      // The library opens on CVs, so show every category.
+      await evaluate(`(() => { const select = document.querySelector('[aria-label="Template category"]'); if (select.value === 'All') return;
+        Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(select, 'All'); select.dispatchEvent(new Event('change', { bubbles: true })); })()`);
       await until(`!!document.querySelector('[data-template="${id}"]:not(:disabled)')`, `template ${id}`);
       await click(`[data-template="${id}"]`);
       await waitPages(count + 1);
@@ -462,6 +475,7 @@ const sections = {
 
   async photo(url) {
     const s = await session(url);
+    await s.poster();
     const picture = async () => layersOf(await s.active()).at(-1);
     const photo = path.resolve("public/templates/media/mountains.jpg");
     await s.click('[aria-label="Add artboard"]');
@@ -639,6 +653,7 @@ const sections = {
 
   async cutout(url) {
     const s = await session(url);
+    await s.poster();
     const PAPER = [246, 243, 233];
     const picture = async () => layersOf(await s.active()).at(-1);
     const png = async () => decodePng(await s.exportAs("PNG"));
@@ -874,6 +889,37 @@ const sections = {
     const s = await session(url);
     const { templates } = read("public/templates/catalog.json");
     await s.openPanel("Templates");
+    // The library opens on CVs. Industry, career stage, and ATS narrow them down.
+    const cvs = templates.filter(({ category }) => category === "CVs"), cards = () => s.evaluate(`[...document.querySelectorAll('.template-card')].map(({ dataset }) => dataset.template)`);
+    await s.until(`document.querySelectorAll('.template-card').length === ${cvs.length}`, "CVs listed first");
+    await s.look("templates-cvs");
+    assert.ok(cvs.every(({ cv }) => cv), "every CV says who it is for");
+    await s.fill('[aria-label="Industry"]', "Healthcare");
+    await s.until(`document.querySelectorAll('.template-card').length === ${cvs.filter(({ cv }) => cv.industry === "Healthcare").length}`, "industry filter");
+    await s.fill('[aria-label="Industry"]', "");
+    await s.fill('[aria-label="Career stage"]', "Executive");
+    await s.until(`document.querySelectorAll('.template-card').length === ${cvs.filter(({ cv }) => cv.level === "Executive").length}`, "career stage filter");
+    await s.fill('[aria-label="Career stage"]', "");
+    await s.click('.cv-filters input[type="checkbox"]');
+    await s.until(`document.querySelectorAll('.template-card').length === ${cvs.filter(({ cv }) => cv.ats).length}`, "ATS filter");
+    assert.ok((await cards()).every((id) => cvs.find((entry) => entry.id === id).cv.ats));
+    assert.equal(await s.evaluate(`document.querySelectorAll('.template-badge').length`), cvs.filter(({ cv }) => cv.ats).length, "ATS-friendly CVs are marked");
+    await s.click('.cv-filters input[type="checkbox"]');
+    await s.fill('[aria-label="Template category"]', "Cover letters");
+    await s.until(`document.querySelectorAll('.template-card').length === ${cvs.length} && document.querySelectorAll('[data-pair]').length === ${cvs.length}`, "a letter for every CV");
+    pass("CVs come first, and filter by industry, career stage, and ATS");
+    const start = await s.saved();
+    await s.fill('[aria-label="Template category"]', "CVs");
+    await s.until(`!!document.querySelector('[data-pair="letter-nurse"]:not(:disabled)')`, "matching letter button");
+    await s.click('[data-pair="letter-nurse"]');
+    await s.waitPages(start.pages.length + 1);
+    const letter = await s.active();
+    assert.equal(letter.meta.templateId, "letter-nurse");
+    assert.ok(layersOf(letter).some(({ layerName, text }) => layerName === "Name" && text === "Hannah Mbeki"), "the letter carries the CV's name");
+    await s.undo();
+    await s.waitPages(start.pages.length);
+    pass("Each CV adds its matching cover letter in one step");
+    await s.fill('[aria-label="Template category"]', "All");
     await s.until(`document.querySelectorAll('.template-card').length === ${templates.length}`, "all templates listed");
     await s.look("templates");
     await s.fill('[aria-label="Search templates"]', "citrus");
@@ -885,7 +931,7 @@ const sections = {
     await s.until(`document.querySelectorAll('.template-card').length === ${templates.filter(({ category }) => category === "Slides").length}`, "category filter");
     await s.fill('[aria-label="Template category"]', "All");
     pass("Templates can be searched and filtered");
-    const start = await s.saved(), seen = new Set();
+    const seen = new Set();
     const replacement = path.resolve("fixtures/v1/baseline/uploaded-images.png");
     let replaced = 0;
     for (const entry of templates) {
@@ -1341,6 +1387,7 @@ const sections = {
   /** Every template, exported as PDF and compared with its PNG. */
   async pdftemplates(url) {
     const s = await session(url);
+    await s.poster();
     const { templates } = JSON.parse(fs.readFileSync("public/templates/catalog.json", "utf8"));
     const misses = [];
     for (const { id } of templates.filter((entry, index) => process.env.ALL_TEMPLATES || index % 6 === 0)) {
@@ -2000,6 +2047,7 @@ const sections = {
 
   async cv(url) {
     const s = await session(url);
+    await s.poster();
     const wait = (check, what) => s.until(`(() => { const board = JSON.parse(localStorage.getItem('${V2}')); const page = board.pages.find(({ id }) => id === board.activeId); const layers = JSON.parse(page.json).objects; return ${check}; })()`, what);
     const layers = async () => layersOf(await s.active());
     const find = async (match) => (await layers()).find(({ text }) => text?.startsWith(match));
@@ -2266,6 +2314,7 @@ const sections = {
 
   async pdfimport(url) {
     const s = await session(url);
+    await s.poster();
     const files = fs.mkdtempSync(path.join(downloadsRoot, "pdf-")), put = (name, data) => { const file = path.join(files, name); fs.writeFileSync(file, data); return file; };
     const modal = () => s.evaluate(`document.querySelector('.modal').innerText`);
     const pick = async (file) => { await s.setFiles('[aria-label="Choose a PDF or CSV file"]', [file]); await s.until(`!!document.querySelector('.modal h2') && !document.querySelector('.modal h2').textContent.startsWith('Opening')`, "PDF dialog", 300); };
@@ -2519,10 +2568,11 @@ const sections = {
         assert.ok(await reachable(`.tool-rail [aria-label="${label}"]`), `${label} is reachable at ${width}`);
       const label = `${theme}-${width}`;
       await s.click('.tool-rail [aria-label="Templates"]');
-      await s.until(`document.querySelectorAll('.template-card').length === 70`, "templates");
+      await s.until(`document.querySelectorAll('.template-card').length === ${read("public/templates/catalog.json").templates.filter(({ category }) => category === "CVs").length}`, "templates");
       await sleep(250);
       assert.ok(await inside("#assets-panel"), `templates fit at ${width}`);
-      assert.ok(await reachable('[data-template="post-quote"]'));
+      assert.ok(await reachable('[data-template="cv-classic"]'));
+      assert.ok(await reachable('[data-pair="cv-letter"]'));
       await s.look(`templates-${label}`);
       if (width < 900) await s.click('[aria-label="Close assets and layers"]');
       await s.click('.tool-rail [aria-label="Brand"]');
@@ -2553,10 +2603,10 @@ const sections = {
     await s.evaluate(`document.querySelector('.tool-rail [aria-label="Templates"]').focus()`);
     await s.S("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r" });
     await s.S("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
-    await s.until(`document.querySelectorAll('.template-card').length === 70`, "templates by keyboard");
+    await s.until(`!!document.querySelector('[data-template="cv-classic"]')`, "templates by keyboard");
     const tabTo = async (match, limit = 40) => { for (let i = 0; i < limit; i++) { await s.key("Tab"); if (match.test(await focused() ?? "")) return; } throw new Error(`Not reached by keyboard: ${match}, at ${await focused()}`); };
     const press = async () => { await s.S("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r" }); await s.S("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 }); await sleep(200); };
-    await tabTo(/^Use Room to grow template/);
+    await tabTo(/^Use Classic template/);
     await press();
     await s.waitPages(2);
     await s.ready();

@@ -3,6 +3,8 @@ import { canonical } from "./render.ts";
 import { refreshIds } from "./schema.ts";
 import type { PageMeta, PageType } from "./schema.ts";
 import type { Page } from "./schema.ts";
+import { cvWords } from "./cvInfo.ts";
+import type { CvInfo } from "./cvInfo.ts";
 
 export type TemplateEntry = {
   id: string;
@@ -15,6 +17,8 @@ export type TemplateEntry = {
   preview: string;
   data: string;
   media: { id: string; file: string; credit: string }[];
+  /** CVs and cover letters only. */
+  cv?: CvInfo;
 };
 
 let pending: Promise<TemplateEntry[]> | null = null;
@@ -27,11 +31,18 @@ export function loadCatalog() {
   return pending;
 }
 
-export function searchTemplates(catalog: TemplateEntry[], query: string, category: string) {
+export type CvFilter = { industry?: string; level?: string; ats?: boolean };
+
+export function searchTemplates(catalog: TemplateEntry[], query: string, category: string, filter: CvFilter = {}) {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   return catalog.filter((entry) => {
     if (category !== "All" && entry.category !== category) return false;
-    const text = `${entry.name} ${entry.category} ${entry.tags.join(" ")}`.toLowerCase();
+    const { industry, level, ats } = filter;
+    if ((industry || level || ats) && !entry.cv) return false;
+    if (industry && entry.cv?.industry !== industry) return false;
+    if (level && entry.cv?.level !== level) return false;
+    if (ats && !entry.cv?.ats) return false;
+    const text = `${entry.name} ${entry.category} ${entry.tags.join(" ")} ${cvWords(entry.cv)}`.toLowerCase();
     return words.every((word) => text.includes(word));
   });
 }

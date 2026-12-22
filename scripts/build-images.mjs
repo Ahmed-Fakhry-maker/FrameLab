@@ -37,7 +37,7 @@ try {
   for (const [file, size] of [["apple-touch-icon.png", 180], ["icon-192.png", 192], ["icon-512.png", 512]])
     await draw(file, size, size, square, `svg { display: block; width: 100%; height: 100%; }`);
   await draw("share.png", 1200, 630, `
-    <div class="words">${logo}<h1>Design it in your browser.</h1><p>Posters, social posts, CVs, slides, and whiteboards. No account needed.</p></div>
+    <div class="words">${logo}<h1>A CV that gets read.</h1><p>Professional templates and matching cover letters. No account needed.</p></div>
     <img src="data:image/png;base64,${editor}">`, `
     body { background: #e5f4f0; color: #202832; }
     .words { position: absolute; left: 64px; top: 0; bottom: 0; width: 400px; display: flex; flex-direction: column; justify-content: center; gap: 22px; }

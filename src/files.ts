@@ -8,6 +8,7 @@ import { serialize } from "./render.ts";
 import { migrateV1, parseProjectV1, parseBundle, parseProject, projectAssets } from "./schema.ts";
 import type { Project } from "./schema.ts";
 import { LEGACY_KEY, STORAGE_KEY, useProject } from "./store.ts";
+import { buildTemplate, loadCatalog } from "./templates.ts";
 
 const read = (key: string) => { try { return localStorage.getItem(key); } catch { return null; } };
 
@@ -16,7 +17,18 @@ async function starterJson() {
   try { await seedCanvas(canvas); return serialize(canvas); }
   finally { void canvas.dispose(); }
 }
+/** New visitors start with a CV ready to edit. Without the template library, they get the poster. */
 async function starterProject(): Promise<Project> {
+  try {
+    const entry = (await loadCatalog()).find(({ id }) => id === "cv-classic");
+    if (entry) {
+      const page = { ...await buildTemplate(entry), name: "My CV" };
+      return { version: 2, name: "My CV", activeId: page.id, pages: [page] };
+    }
+  } catch { /* Offline on the first visit: use the poster, which needs no download. */ }
+  return posterProject();
+}
+async function posterProject(): Promise<Project> {
   return {
     version: 2, name: "Botanical studio", activeId: "page-1",
     pages: [{

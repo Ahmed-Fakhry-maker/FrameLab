@@ -79,8 +79,11 @@ try {
     `!!document.querySelector('.upper-canvas') && !document.querySelector('.canvas-loading') && !!JSON.parse(localStorage.getItem('framelab-project-v2'))?.pages[0]?.json`,
     "editor initialization",
   );
-  assert.equal(await count(), 8);
-  pass("Starter poster loads with eight editable layers");
+  // New visitors start with a CV.
+  const starter = await count();
+  assert.ok(starter > 20, `the starter CV has ${starter} layers`);
+  assert.ok(JSON.parse((await project()).pages[0].json).objects.some(({ layerName, text }) => layerName === "Name" && text === "Maya Holloway"));
+  pass("Starter CV loads with editable layers");
   const hover = async (selector) => {
     const point = await evaluate(`(() => {
       const el = document.querySelector(${JSON.stringify(selector)});
@@ -208,14 +211,14 @@ try {
   await reload();
   await until(`!!document.querySelector('.upper-canvas') && !document.querySelector('.canvas-loading') && document.documentElement.dataset.theme === 'light'`, "editor after theme checks");
   await click('[aria-label="Add circle"]');
-  assert.equal(await count(), 9);
+  assert.equal(await count(), starter + 1);
   pass("Add a shape");
   await click('[aria-label="Undo (Ctrl Z)"]');
   await sleep(200);
-  assert.equal(await count(), 8);
+  assert.equal(await count(), starter);
   await click('[aria-label="Redo (Ctrl Shift Z)"]');
   await sleep(200);
-  assert.equal(await count(), 9);
+  assert.equal(await count(), starter + 1);
   pass("Undo and redo");
   await click('[aria-label="Duplicate (Ctrl D)"]');
   // Undo restores the selection-free document, so select a new shape before duplicating.
@@ -238,11 +241,12 @@ try {
   assert.equal(await count(), beforeDuplicate + 1);
   pass("Group and ungroup layers");
   await clickText("Add a headingH1");
+  // The starter is an A4 CV, where headings use a font that can go inside a PDF.
   assert.equal(
     await evaluate(
       `document.querySelector('[aria-label="Font family"]').value`,
     ),
-    "Georgia",
+    "Lora",
   );
   pass("Add editable text and inspect typography");
   await click('[aria-label="Add artboard"]');
@@ -287,14 +291,15 @@ try {
   };
   const png = await exportFile("PNG");
   assert.equal(png.subarray(1, 4).toString(), "PNG");
-  assert.equal(png.readUInt32BE(16), 1080);
-  assert.equal(png.readUInt32BE(20), 1400);
+  // The starter CV is an A4 page, 794 × 1123.
+  assert.equal(png.readUInt32BE(16), 1588);
+  assert.equal(png.readUInt32BE(20), 2246);
   pass("PNG export with correct 2× dimensions");
   const svg = (await exportFile("SVG")).toString();
   assert.ok(svg.includes("<svg"));
-  assert.ok(svg.includes("data:image/jpeg;base64,"));
-  assert.ok(svg.includes("mix-blend-mode:multiply"));
-  pass("Portable SVG export embeds its photograph");
+  assert.ok(svg.includes("Maya Holloway") && svg.includes("<text"), "CV text stays text");
+  assert.ok(!/blob:|asset:/.test(svg), "the SVG is self-contained");
+  pass("Portable SVG export keeps the CV's text as text");
   const pdf = await exportFile("PDF");
   assert.equal(pdf.subarray(0, 4).toString(), "%PDF");
   pass("PDF export");
@@ -356,6 +361,11 @@ try {
   );
   pass("Reject invalid projects without replacing the current design");
   await click('[aria-label="Templates"]');
+  // The library opens on CVs, each with its matching letter.
+  await until(`!!document.querySelector('[data-template="cv-classic"] + [data-pair="cv-letter"]') && !document.querySelector('[data-template="post-grow"]')`, "CV templates first");
+  await evaluate(`(() => { const select = document.querySelector('[aria-label="Template category"]');
+    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(select, 'All');
+    select.dispatchEvent(new Event('change', { bubbles: true })); })()`);
   await until(`!!document.querySelector('[data-template="post-grow"]')`, "template catalog");
   await click('[data-template="post-grow"]');
   await until(

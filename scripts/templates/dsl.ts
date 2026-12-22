@@ -8,6 +8,7 @@ import { makeIcon } from "../../src/icons.ts";
 import { coverImage } from "../../src/resize.ts";
 import { paletteRoles } from "../../src/schema.ts";
 import type { BrandLink, FontRole, LayoutHints, ListKind, PaletteRole } from "../../src/schema.ts";
+import type { CvInfo } from "../../src/cvInfo.ts";
 
 export type Theme = Record<PaletteRole | FontRole, string>;
 export type Paint = PaletteRole | `#${string}`;
@@ -21,6 +22,8 @@ type ShapeStyle = Common & { round?: number; stroke?: Paint; strokeWidth?: numbe
 type StackItem = [string, TextStyle & { gap?: number }] | { rule: number; color?: Paint; weight?: number; gap?: number };
 export type Definition = {
   id: string; name: string; tags: string[]; theme: Theme; size?: { width: number; height: number };
+  /** Required for CVs and cover letters. */
+  cv?: CvInfo;
   draw: (studio: Studio) => void | Promise<void>;
 };
 

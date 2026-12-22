@@ -39,7 +39,7 @@ const sharing = (): Plugin => ({
     { tag: "meta", attrs: { property: "og:image", content: `${site}/share.png` }, injectTo: "head" },
     { tag: "meta", attrs: { property: "og:image:width", content: "1200" }, injectTo: "head" },
     { tag: "meta", attrs: { property: "og:image:height", content: "630" }, injectTo: "head" },
-    { tag: "meta", attrs: { property: "og:image:alt", content: "The FrameLab editor with a botanical poster" }, injectTo: "head" },
+    { tag: "meta", attrs: { property: "og:image:alt", content: "The FrameLab editor with a CV" }, injectTo: "head" },
   ] : [],
 });
 
