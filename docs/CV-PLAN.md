@@ -133,6 +133,13 @@ Everything else depends on this.
 
 ### Module 4 · Website and first visit (M)
 
+**Status: built on 23 December 2026, on the branch `cv-data`. Not released.** The editor moved to `/editor/`, and `/` is now the landing page. Two parts differ from the list below:
+
+- Importing a CV (4.2.1) is not offered yet, because it needs Module 8.
+- The gallery has the 22 templates with a matching letter. The six newer designs without one are still only in the editor.
+
+The sitemap and full sharing addresses appear once the build knows the site's address, from Vercel or `SITE_URL`. Checks: `scripts/site.test.mjs`, and `acceptance.mjs website mycvs`.
+
 - **4.1 Landing page**
   - 4.1.1 One clear promise and one main button, "Create my CV"
   - 4.1.2 Real template previews, privacy message, and common questions

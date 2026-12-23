@@ -2,6 +2,9 @@
 // with the editor's own code, then renders the preview from the saved result.
 import { FabricImage, Textbox } from "fabric";
 import { addAsset, assetUrl } from "../../src/assets.ts";
+import { a4 } from "../../src/cvDesigns.ts";
+import { layoutCv } from "../../src/cvLayout.ts";
+import { sampleCv } from "../../src/cvSamples.ts";
 import { loadFonts } from "../../src/fonts.ts";
 import { serialize, thumbnail, withSurface } from "../../src/render.ts";
 import { refreshIds } from "../../src/schema.ts";
@@ -23,6 +26,17 @@ const catalog: [string, Definition[]][] = [
   ["Invitations", invitations], ["Business cards", cards], ["Slides", slides],
 ];
 type MediaFile = { name: string; file: string; credit: string };
+
+/** Pictures for the website are `LARGE` pixels wide, so people can read the words. */
+const LARGE = 900;
+const large = (page: { json: string; width: number; height: number }) =>
+  withSurface(page, (canvas) => canvas.toDataURL({ format: "webp", quality: 0.84, multiplier: LARGE / page.width }));
+/** The Classic template's CV in another template, for the website's home page. */
+async function sameCv(id: string) {
+  const cv = sampleCv("cv-classic"), pages = await layoutCv({ ...cv, look: { ...cv.look, template: id } }, a4, {});
+  if (pages.length > 1) throw new Error(`The home page's CV needs more than one page in ${id}`);
+  return large({ ...a4, json: JSON.stringify({ background: "#ffffff", objects: pages[0].objects.map((object) => object.toObject()) }) });
+}
 
 async function rasterize(svg: string, quality: number) {
   const image = new Image();
@@ -78,10 +92,11 @@ async function build(files: MediaFile[]) {
       id: definition.id, name: definition.name, category, tags: definition.tags, width, height,
       ...(definition.cv ? { cv: definition.cv } : {}),
       type: category === "Slides" ? "slide" : "artboard", json, preview, media, problems,
+      ...(category === "CVs" || category === "Cover letters" ? { large: await large({ json, width, height }) } : {}),
       background: studio.background, credits: [...new Set(media.map(({ credit }) => credit))],
     });
     void studio.canvas.dispose();
   }
   return entries;
 }
-Object.assign(window, { rasterize, buildTemplates: build, checkCvs, drawCv });
+Object.assign(window, { rasterize, buildTemplates: build, sameCv, checkCvs, drawCv });

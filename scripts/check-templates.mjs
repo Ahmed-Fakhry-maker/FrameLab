@@ -6,6 +6,7 @@ import { createHash } from "node:crypto";
 import { pathToFileURL } from "node:url";
 import { assetsIn, parseProject, walkLayers } from "../src/schema.ts";
 import { cvCategories, industries, isStandardHeading, levels } from "../src/cvInfo.ts";
+import { sitePages } from "../src/site/pages.ts";
 
 const minimum = { CVs: 20, "Cover letters": 20, Posts: 10, Stories: 10, Posters: 10, Invitations: 10, "Business cards": 10, Slides: 10 };
 const text = (value) => typeof value === "string" && value.trim().length > 0;
@@ -109,6 +110,11 @@ export function checkTemplates(root = "public") {
   }
   for (const [category, count] of Object.entries(minimum))
     if ((counts[category] ?? 0) < count) problems.push(`${category} has ${counts[category] ?? 0} templates, and needs ${count}`);
+  // The website shows larger pictures of the CVs and letters.
+  for (const { body } of sitePages) for (const [, file] of body.matchAll(/\/(templates\/[\w/-]+\.\w+)/g)) if (!used.has(file)) {
+    used.add(file);
+    if (!fs.existsSync(path.join(root, file))) problems.push(`${file} is on the website, but does not exist`);
+  }
   if (fs.existsSync(path.join(root, "templates")))
     for (const entry of fs.readdirSync(path.join(root, "templates"), { recursive: true, withFileTypes: true })) {
       const file = path.relative(root, path.join(entry.parentPath, entry.name)).replaceAll("\\", "/");

@@ -146,6 +146,7 @@ export function CvEditor({ page, pages, pendingRef, onChange, onPage, onTravel, 
                 {found.length ? <ul className="cv-notices">{found.map(({ text, field }, index) => (
                   <li key={index}><span>{text}</span>{field && <button type="button" className="text-button" onClick={() => goTo(field)}>Go there</button>}</li>
                 ))}</ul> : <p className="link-note">Nothing is missing. Read it once more, or ask someone else to.</p>}
+                <p className="link-note">Employers need the PDF. To change your CV later on another computer, keep a backup too: open <strong>My CVs</strong>.</p>
                 <p className="link-note">{design.info.ats ? "This template suits online applications: one column, and no pictures." : "This template is made for people to read. For online applications, choose one marked ATS-friendly."}</p>
               </section>
               <PageFields page={page} kind="CV" onlyPage={pages.length < 2} onPage={onPage} onCopy={onCopy} onDelete={onDelete} onExport={onExport} />

@@ -1,6 +1,6 @@
 # FrameLab
 
-FrameLab makes professional CVs and matching cover letters in the browser. New visitors start with an editable CV and can pick from 22 CV templates, filtered by industry, career stage, and whether applicant tracking systems (ATS) can read them. Every CV has a matching cover letter. Posters, slides, whiteboards, documents, and spreadsheets are still there for everything else.
+FrameLab makes professional CVs and matching cover letters in the browser. New visitors reach an editable CV in two clicks and can pick from 22 CV templates, filtered by industry, career stage, and whether applicant tracking systems (ATS) can read them. Every CV has a matching cover letter. Posters, slides, whiteboards, documents, and spreadsheets are still there for everything else.
 
 Built with React, TypeScript, Fabric.js 7, Zustand, Tailwind CSS, and Vite.
 
@@ -16,6 +16,19 @@ Built with React, TypeScript, Fabric.js 7, Zustand, Tailwind CSS, and Vite.
 
 To add a CV, put its words in `src/cvSamples.ts` and its design in `src/cvDesigns.ts`, with its details (industry, career stage, ATS, and the ID of its letter), add the letter to `scripts/templates/letters.ts`, then run `npm run templates`. The build fails if a CV has no matching letter, if the names on the two differ, or if a CV marked ATS-friendly breaks one of the rules above.
 
+## Website
+
+| Address | Page |
+| --- | --- |
+| `/` | Landing page. People with saved work go straight to the editor, and `/?home` always shows it. |
+| `/start/` | Asks for the kind of job, career stage, and country, then suggests three templates. |
+| `/cv-templates/` | Gallery with filters, one page for each template, and one for each kind of job (`/cv-templates/for/…/`). |
+| `/editor/` | The editor. |
+
+The build writes the website's pages as plain HTML from `src/site/pages.ts`, so they load without the editor's code. A template added to the library gets its own page after you describe it in the `about` list there. `src/cvStart.ts` picks the suggestions and makes the links that open a template in the editor.
+
+**My CVs** in the editor lists everything saved in the browser, and says when a backup is missing or out of date. Tools that are not for CVs are under **More tools** in the project menu.
+
 ## Run locally
 
 ```sh
@@ -23,7 +36,7 @@ npm install
 npm run dev
 ```
 
-Open the URL printed by Vite, normally `http://localhost:5173`.
+Open the URL printed by Vite, normally `http://localhost:5173`. The editor is at `/editor/`.
 
 The floating Vite development overlay is off by default so it cannot cover the editor's touch controls. Set `FRAMELAB_DEVTOOLS=1` when starting Vite to enable it.
 
@@ -31,7 +44,7 @@ The floating Vite development overlay is off by default so it cannot cover the e
 npm run build       # Type-check and build for production
 npm run lint        # Run Oxlint
 npm run preview     # Serve the production build
-npm run images      # Redraw the icons and sharing picture, after a build
+npm run images      # Redraw the icons, sharing pictures, and the website's picture of the editor, after a build
 ```
 
 ## Publish on Vercel
@@ -42,7 +55,7 @@ FrameLab is a static site, so it needs no server, database, or secret keys. `ver
 2. Choose **Deploy**. Every push to `main` then updates the live site, and other branches get their own preview address.
 3. To use your own domain, add it under **Settings → Domains**, then redeploy so shared links show the right address.
 
-The sharing address comes from Vercel's `VERCEL_PROJECT_PRODUCTION_URL`. Set `SITE_URL` to override it or to publish somewhere else.
+The addresses in the sitemap and in shared links come from Vercel's `VERCEL_PROJECT_PRODUCTION_URL`. Without an address, the build leaves them out. Set `SITE_URL` to override it or to publish somewhere else.
 
 The security headers only allow files from the site itself. Adding analytics, stock photos, or any other outside service means adding it to `Content-Security-Policy` in `vercel.json`, and to `public/privacy.html`. The browser checks send the same headers and report anything they block.
 
@@ -117,7 +130,7 @@ npm run build
 npm test                  # Geometry, saved files, brand kits, and template checks
 npm run test:cvs          # Every CV design with short, long, and awkward CVs, in a browser
 npm run test:browser      # Editing, phones, touch, themes, and exports
-npm run test:acceptance   # Old projects, recovery, PDFs, CVs, documents, spreadsheets, photo editing, templates, brand kits, and resizing
+npm run test:acceptance   # The website, old projects, recovery, PDFs, CVs, documents, spreadsheets, photo editing, templates, brand kits, and resizing
 ```
 
 Run part of the acceptance suite by naming sections, for example `node scripts/acceptance.mjs brand resize`.
@@ -129,6 +142,7 @@ The smoke test launches an isolated headless Chromium profile and checks 16 resp
 ## Project structure
 
 - `src/schema.ts`: project format, validation, and the version 1 reader.
+- `src/site/`: the website's pages, their style, and their small script. `src/start.ts` opens what a link from the website asks for, `src/MyCvs.tsx` is the list of saved work, and `src/backup.ts` its backup reminder.
 - `src/assets.ts` and `src/files.ts`: media storage, startup, upgrades, backups, and project files.
 - `src/bundle.ts`: writing portable project files and their size limit.
 - `src/history.ts`, `src/commands.ts`: undo history and actions that make one undo step.

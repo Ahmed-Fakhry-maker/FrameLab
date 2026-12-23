@@ -64,6 +64,8 @@ async function session(url) {
   const self = {
     ...page, browser, downloads, download, saved, ready, active, undo, redo, waitPages,
     visit: async () => { await page.goto(url); await ready(); },
+    /** Forget everything saved, as if nobody had been here. */
+    newcomer: async () => { await page.goto(new URL("/privacy.html", url).href); await evaluate("localStorage.clear()"); },
     reopen: async (saves) => { await reload(); await ready(saves); },
     /**
      * Start from the botanical poster, which new visitors saw before FrameLab opened on a CV.
@@ -1769,6 +1771,163 @@ const sections = {
     await s.end();
   },
 
+  async website(url) {
+    const s = await session(url), at = (address) => new URL(address, url).href, path = () => s.evaluate("location.pathname");
+    const go = async (address) => { await s.goto(at(address)); await sleep(150); };
+    const follow = async (selector, to) => { await s.click(selector); await s.until(`location.pathname === ${JSON.stringify(to)} && document.readyState === 'complete'`, to, 300); };
+    const editorReady = () => s.until(`!!document.querySelector('.cv-form') && !!localStorage.getItem('${V2}')`, "CV editor");
+    const loaded = () => s.evaluate(`performance.getEntriesByType('resource').map(({ name }) => new URL(name).pathname)`);
+
+    await s.newcomer();
+    await go("/");
+    assert.equal(await path(), "/", "a new visitor sees the landing page");
+    const scripts = (await loaded()).filter((file) => file.endsWith(".js")), sizes = await Promise.all(scripts.map(async (file) => (await (await fetch(at(file))).arrayBuffer()).byteLength));
+    assert.ok(!scripts.some((file) => /editor|react|canvas/.test(file)) && sizes.reduce((sum, size) => sum + size, 0) < 20_000, `the landing page loads only its own script: ${scripts}`);
+    await s.look("website-home");
+    await s.click('[data-look="cv-consultant"]');
+    assert.match(await s.evaluate("document.querySelector('#same').src"), /same\/cv-consultant\.webp$/);
+    assert.equal(await s.evaluate("document.querySelector('[data-look=\"cv-consultant\"]').getAttribute('aria-pressed')"), "true");
+    pass("The landing page opens without the editor's code, and shows one CV in several templates");
+
+    await follow(".hero .button", "/start/");
+    await follow(".card:not([hidden]) a", "/editor/");
+    await editorReady();
+    assert.deepEqual((await s.saved()).pages.map(({ type, name }) => [type, name]), [["cv", "My CV"]]);
+    assert.equal(await s.evaluate("location.search"), "");
+    await s.reload(); await editorReady();
+    assert.equal((await s.saved()).pages.length, 1, "reloading does not add the CV again");
+    pass("A new visitor reaches an empty, editable CV in two clicks");
+
+    await s.fill('[data-field="name"]', "Robin Test");
+    await sleep(700);
+    await s.goto(at("/"));
+    await s.until("location.pathname === '/editor/'", "back to saved work"); await editorReady();
+    assert.equal(await s.evaluate(`document.querySelector('[data-field="name"]').value`), "Robin Test");
+    await follow(".brand", "/");
+    assert.equal(await s.evaluate("document.querySelector('[data-saved]').hidden"), false, "the website links back to saved work");
+    pass("Returning visitors land on their work, and can still open the landing page");
+
+    await go("/start/?industry=Healthcare&level=Mid-career&country=GB");
+    const shown = () => s.evaluate("[...document.querySelectorAll('#suggestions .card:not([hidden])')].map(({ dataset }) => dataset.id)");
+    assert.equal((await shown()).length, 3);
+    assert.equal((await shown())[0], "cv-nurse");
+    await s.fill('[name="industry"]', "Technology");
+    await s.fill('[name="country"]', "US");
+    await s.click('[name="words"][value="example"]');
+    assert.match(await s.evaluate("location.search"), /industry=Technology.*country=US.*words=example/);
+    assert.match(await s.evaluate("document.querySelector('#advice').textContent"), /US Letter/);
+    const [best] = await shown();
+    await s.look("website-start");
+    await follow(".card:not([hidden]) a", "/editor/");
+    await s.until(`JSON.parse(localStorage.getItem('${V2}')).pages.length === 2`, "the example is added");
+    const example = await s.active();
+    assert.deepEqual([example.type, example.width, JSON.parse(example.json).look.template], ["cv", 816, best]);
+    assert.ok(JSON.parse(example.json).person.name.length > 3, "the example has words");
+    assert.match((await s.saved()).pages[0].json, /Robin Test/);
+    pass("Answers change the suggestions, and an example is added beside saved work");
+
+    await go("/cv-templates/");
+    const cards = () => s.evaluate("[...document.querySelectorAll('#gallery .card:not([hidden])')].map(({ dataset }) => [dataset.industry, dataset.level, dataset.ats])");
+    const all = (await cards()).length;
+    assert.equal(await s.evaluate("document.querySelector('#count').textContent"), `${all} templates`);
+    await s.click('[name="ats"]');
+    assert.ok((await cards()).every(([, , ats]) => ats === "true") && (await cards()).length < all);
+    await s.fill('[name="industry"]', "Technology");
+    assert.ok((await cards()).every(([industry]) => industry === "Technology"));
+    await s.reload();
+    assert.ok((await cards()).length && (await cards()).every(([industry, , ats]) => industry === "Technology" && ats === "true"), "filters survive a reload");
+    await s.fill('[name="level"]', "Executive");
+    assert.equal((await cards()).length, 0);
+    await s.look("website-none");
+    await s.click("#clear");
+    assert.equal((await cards()).length, all);
+    await follow('[data-id="cv-graduate"] a', "/cv-templates/graduate/");
+    await s.look("website-template");
+    const before = (await s.saved()).pages.length;
+    await follow(".pair a", "/editor/");
+    await s.until(`JSON.parse(localStorage.getItem('${V2}')).pages.length === ${before + 2}`, "CV and letter");
+    const pair = (await s.saved()).pages.slice(-2);
+    assert.deepEqual(pair.map(({ type }) => type), ["cv", "artboard"]);
+    assert.equal(pair[0].width, pair[1].width, "both use the same paper");
+    assert.match(pair[1].name, /letter/i);
+    pass("The gallery filters by job, stage, and ATS, and a template opens with its matching letter");
+
+    for (const kind of ["board", "doc", "sheet", "artboard"]) {
+      const count = (await s.saved()).pages.length;
+      await s.goto(at(`/editor/?new=${kind}`));
+      await s.until(`JSON.parse(localStorage.getItem('${V2}')).pages.length === ${count + 1}`, kind);
+      assert.equal((await s.active()).type, kind);
+    }
+    pass("The website's More tools links open a whiteboard, document, spreadsheet, and design");
+
+    for (const [width, height] of [[1440, 900], [390, 844]]) for (const theme of ["light", "dark"]) {
+      await s.viewport(width, height, width < 500);
+      await s.S("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: theme }] });
+      for (const file of ["/?home", "/start/", "/cv-templates/", "/cv-templates/classic/", "/cv-templates/for/finance/"]) {
+        await go(file);
+        const wide = await s.evaluate("document.documentElement.scrollWidth - innerWidth");
+        assert.ok(wide <= 0, `${file} is ${wide}px too wide at ${width}`);
+        await s.evaluate("Promise.all([...document.images].map((image) => { image.loading = 'eager'; return image.decode(); })).then(() => true)");
+        if (width < 500) await s.look(`website${file.replace(/\W+/g, "-")}${theme}`);
+      }
+    }
+    pass("Every kind of website page fits a computer and a phone in both themes, with all its pictures");
+    await s.end();
+  },
+
+  async mycvs(url) {
+    const s = await session(url), names = () => s.saved().then(({ pages }) => pages.map(({ name }) => name));
+    await s.newcomer();
+    await s.goto(new URL("?new=cv&template=cv-classic&words=example", url).href);
+    await s.until(`!!document.querySelector('.cv-form') && !!localStorage.getItem('${V2}')`, "example");
+    for (const label of ["Present from the first slide", "Add artboard", "Add whiteboard", "Sort slides", "Snapping"]) assert.equal(await s.evaluate(`!!document.querySelector('[aria-label="${label}"]')`), false, `${label} is not on a CV's screen`);
+    assert.equal(await s.evaluate("!!document.querySelector('.tool-rail')?.offsetParent"), false, "nor are the drawing tools");
+    await s.click('[aria-label="Project menu"]');
+    assert.equal(await s.evaluate("document.querySelector('.more-tools').open"), false);
+    await s.evaluate("document.querySelector('.more-tools summary').click()");
+    await s.look("more-tools");
+    await s.clickText("New document", "document.querySelector('.more-tools')");
+    await s.waitPages(2);
+    assert.equal(await s.evaluate("!!document.querySelector('[aria-label=\"Add whiteboard\"]')"), true, "other pages keep their buttons");
+    pass("CV screens leave out the general tools, which are under More tools");
+
+    await s.clickText("My CVs");
+    const modal = (expression) => s.evaluate(`document.querySelector('.cvs')${expression}`);
+    assert.match(await modal(".innerText"), /only in this browser/);
+    await s.click('[aria-label="Duplicate Classic example"]');
+    await s.waitPages(3);
+    await s.fill('[aria-label="Name of Classic example copy"]', "For the bakery");
+    assert.deepEqual(await names(), ["Classic example", "For the bakery", "Document"]);
+    await s.look("my-cvs");
+    await s.click('[aria-label="Delete Classic example"]');
+    assert.deepEqual(await names(), ["For the bakery", "Document"]);
+    assert.equal(await s.evaluate("document.activeElement.textContent"), "Undo", "the keyboard moves to Undo");
+    await s.clickText("Undo", "document.querySelector('.cvs')");
+    assert.deepEqual(await names(), ["Classic example", "For the bakery", "Document"]);
+    const file = await s.download(".framelab", () => s.clickText("Download a backup"));
+    assert.equal(read(file).pages.length, 3);
+    await s.until("/is up to date/.test(document.querySelector('.cvs').innerText)", "backup noted");
+    await s.fill('[aria-label="Name of For the bakery"]', "For the cafe");
+    assert.match(await modal(".innerText"), /changes since your last backup/);
+    await s.click('[aria-label="Open For the cafe"]');
+    assert.equal((await s.active()).name, "For the cafe");
+    pass("My CVs lists, renames, copies, deletes, restores, and opens CVs, and says when a backup is out of date");
+
+    await s.clickText("My CVs");
+    for (const name of ["Classic example", "Document", "For the cafe"]) await s.click(`[aria-label="Delete ${name}"]`);
+    assert.deepEqual(await names(), ["My CV"]);
+    assert.ok(!(await s.saved()).pages[0].json.includes("Holloway"));
+    await s.clickText("Undo", "document.querySelector('.cvs')");
+    assert.deepEqual(await names(), ["For the cafe"]);
+    await s.key("Escape");
+    await s.viewport(390, 844, true);
+    await s.menu("My CVs");
+    assert.ok(await s.evaluate("document.querySelector('.modal').scrollWidth <= document.querySelector('.modal').clientWidth"), "fits a phone");
+    await s.look("my-cvs-phone");
+    pass("Deleting the last CV leaves an empty one, undo brings it back, and the list fits a phone");
+    await s.end();
+  },
+
   async whiteboard(url) {
     const s = await session(url);
     const board = async () => (await s.saved()).pages.find(({ type }) => type === "board");
@@ -2794,7 +2953,7 @@ const sections = {
 // The 200 MB files go last, so a computer short on memory does not slow the other checks.
 const names = wanted.length ? wanted : Object.keys(sections).sort((a, b) => Number(a === "large") - Number(b === "large"));
 const server = process.env.TEST_URL ? null : await serve();
-const url = process.env.TEST_URL || server.url;
+const url = new URL("/editor/", process.env.TEST_URL || server.url).href;
 let failed = 0;
 for (const name of names) {
   console.log(`\n${name}`);

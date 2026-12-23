@@ -96,6 +96,15 @@ export function removePage(id: string) {
   commit(remaining, activeId === id ? remaining[Math.max(0, index - 1)].id : activeId);
 }
 
+/** Delete any page. A project is never empty, so an empty CV takes the place of the last one. */
+export function discardPage(id: string) {
+  const { pages, commit } = state();
+  if (pages.length > 1) { removePage(id); return; }
+  if (pages[0]?.id !== id) return;
+  const page: Page = { id: crypto.randomUUID(), name: "My CV", type: "cv", width: paperSizes[0].width, height: paperSizes[0].height, json: writeCv(newCv()) };
+  commit([page], page.id);
+}
+
 /** Put an artboard in another place in the order, which is also the slide order. */
 export function movePage(id: string, to: number) {
   const { pages, activeId, commit } = state(), from = pages.findIndex((page) => page.id === id);

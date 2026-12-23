@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { defineConfig } from "vite";
 import type { Plugin } from "vite";
+import { renderPage, robots, sitemap, sitePages } from "./src/site/pages.ts";
 
 /** Opening some PDFs needs character maps, standard fonts, and decoders. Browsers only load them when one does. */
 function pdfFiles(): Plugin {
@@ -30,17 +31,28 @@ const { version } = JSON.parse(fs.readFileSync("package.json", "utf8")) as { ver
 const host = process.env.VERCEL_PROJECT_PRODUCTION_URL;
 const site = (process.env.SITE_URL ?? (host ? `https://${host}` : "")).replace(/\/+$/, "");
 
-/** Add the address of the page and of its preview picture, once the domain is known. */
-const sharing = (): Plugin => ({
-  name: "framelab-sharing",
-  transformIndexHtml: () => site ? [
-    { tag: "link", attrs: { rel: "canonical", href: `${site}/` }, injectTo: "head" },
-    { tag: "meta", attrs: { property: "og:url", content: `${site}/` }, injectTo: "head" },
-    { tag: "meta", attrs: { property: "og:image", content: `${site}/share.png` }, injectTo: "head" },
-    { tag: "meta", attrs: { property: "og:image:width", content: "1200" }, injectTo: "head" },
-    { tag: "meta", attrs: { property: "og:image:height", content: "630" }, injectTo: "head" },
-    { tag: "meta", attrs: { property: "og:image:alt", content: "The FrameLab editor with a CV" }, injectTo: "head" },
-  ] : [],
+/** Write the website's pages as plain HTML files that load only their own small script. */
+const website = (): Plugin => ({
+  name: "framelab-website",
+  generateBundle(_, bundle) {
+    const entry = Object.values(bundle).find((file) => file.type === "chunk" && file.isEntry && file.name === "site");
+    if (entry?.type !== "chunk") throw new Error("The website's script is missing from the build");
+    // Styles that both the website and the editor use are in a file of their own.
+    const chunks = [entry.fileName, ...entry.imports].map((name) => bundle[name]);
+    const css = chunks.flatMap((file) => file?.type === "chunk" ? [...(file.viteMetadata?.importedCss ?? [])] : []).map((file) => `/${file}`);
+    for (const page of sitePages)
+      this.emitFile({ type: "asset", fileName: `${page.path.slice(1)}index.html`, source: renderPage(page, { site, js: `/${entry.fileName}`, css }) });
+    this.emitFile({ type: "asset", fileName: "robots.txt", source: robots(site) });
+    if (site) this.emitFile({ type: "asset", fileName: "sitemap.xml", source: sitemap(site) });
+  },
+  configureServer(server) {
+    server.middlewares.use((request, response, next) => {
+      const address = (request.url ?? "").split("?")[0], page = sitePages.find(({ path }) => path === address);
+      if (!page) { next(); return; }
+      server.transformIndexHtml(address, renderPage(page, { site, js: "/src/site/site.ts", css: [] }))
+        .then((html) => { response.setHeader("Content-Type", "text/html"); response.end(html); }, next);
+    });
+  },
 });
 
 /** Publish the license of every package and font that is part of the build. */
@@ -76,9 +88,10 @@ export default defineConfig({
   // Keep the development overlay from covering touch controls in the editor.
   devtools: process.env.FRAMELAB_DEVTOOLS === "1" ? { apply: "serve" } : false,
   define: { __APP_VERSION__: JSON.stringify(version) },
-  plugins: [react(), tailwindcss(), sharing(), licenses(), pdfFiles()],
+  plugins: [react(), tailwindcss(), website(), licenses(), pdfFiles()],
   build: {
     rolldownOptions: {
+      input: { editor: "editor/index.html", site: "src/site/site.ts" },
       output: {
         codeSplitting: {
           groups: [

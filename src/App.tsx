@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Canvas, Textbox, FabricImage, ActiveSelection, Group, Line, Path } from "fabric";
 import type { FabricObject } from "fabric";
 import {
-  ArrowLeft,
   ArrowDownToLine,
   ArrowUpFromLine,
   AlignLeft,
@@ -20,9 +19,9 @@ import {
   Download,
   Eye,
   EyeOff,
-  FilePlus2,
   FileText,
   FileUp,
+  Files,
   FolderOpen,
   IdCard,
   Frame,
@@ -65,6 +64,8 @@ import {
   Sun,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
+import { rememberBackup } from "./backup";
+import { MyCvs } from "./MyCvs";
 import { latestBackup } from "./assets";
 import { CHART_FONT, CHART_SIZE } from "./chart";
 import { chartLayer, drawChart, refreshCharts } from "./chartLayers";
@@ -857,6 +858,7 @@ function App() {
     // Browsers can ask before saving several files, so keep the address until that is answered.
     setTimeout(() => URL.revokeObjectURL(url), 60_000);
   };
+  const openCvs = () => { commit(); setModal("projects"); };
   const downloadProject = async () => {
     commit();
     try {
@@ -867,6 +869,7 @@ function App() {
       const done = files.length > 1
         ? `This project is too large for one file, so its artboards were saved in ${files.length} files. Keep all of them.`
         : "Project downloaded";
+      rememberBackup(useProject.getState().pages);
       notify(missing
         ? `${done}${files.length > 1 ? "" : "."} ${missing} image${missing === 1 ? " is" : "s are"} no longer in this browser and could not be included.`
         : done);
@@ -1340,14 +1343,7 @@ function App() {
         Skip to editor
       </a>
       <header className="app-header" inert={!!activeDrawer || !!modal}>
-        <button
-          className="brand"
-          onClick={(e) => {
-            e.preventDefault();
-            setModal("projects");
-          }}
-          aria-label="FrameLab projects"
-        >
+        <a className="brand" href="/?home" onClick={() => commit()} aria-label="FrameLab home page">
           <span className="brand-symbol">
             <Flower size={27} />
           </span>
@@ -1355,16 +1351,12 @@ function App() {
             frame<span className="brand-light">lab</span>
             <span className="brand-dot">.</span>
           </span>
-        </button>
+        </a>
         <div className="header-divider" />
-        <TooltipButton
-          className="back-button"
-          onClick={() => setModal("projects")}
-          title="Back to projects"
-          aria-label="Back to projects"
-        >
-          <ArrowLeft size={16} />
-        </TooltipButton>
+        <button type="button" className="outline-button cvs-button" onClick={openCvs}>
+          <Files size={15} />
+          <span>My CVs</span>
+        </button>
         <div className="project-title">
           <input
             aria-label="Project name"
@@ -1441,10 +1433,10 @@ function App() {
             <Eye size={15} />
             <span>Preview</span>
           </button>
-          <button className="outline-button present-button" aria-label="Present from the first slide" onClick={() => present()}>
+          {activePage.type !== "cv" && <button className="outline-button present-button" aria-label="Present from the first slide" onClick={() => present()}>
             <Play size={15} />
             <span>Present</span>
-          </button>
+          </button>}
           <button className="primary-button" onClick={openExport}>
             <ArrowUpFromLine size={15} />
             <span>Export</span>
@@ -1453,42 +1445,13 @@ function App() {
         </div>
         {menu && (
           <div className="project-menu" id="project-menu">
-            <button
-              onClick={() => {
-                setModal("projects");
-                setMenu(false);
-              }}
-            >
-              <FolderOpen size={15} />
-              Your projects
-            </button>
-            <button onClick={() => present()}>
-              <Play size={15} />
-              Present
+            <button onClick={() => { openCvs(); setMenu(false); }}>
+              <Files size={15} />
+              My CVs
             </button>
             <button onClick={() => { setMenu(false); void startCv(); }}>
               <IdCard size={15} />
               New CV
-            </button>
-            <button onClick={() => { setMenu(false); void newBoard(); }}>
-              <StickyNote size={15} />
-              New whiteboard
-            </button>
-            <button onClick={() => { setMenu(false); void startDoc(); }}>
-              <FileText size={15} />
-              New document
-            </button>
-            <button onClick={() => { setMenu(false); void startSheet(); }}>
-              <Table2 size={15} />
-              New spreadsheet
-            </button>
-            <button onClick={() => { setMenu(false); pdfInput.current?.click(); }}>
-              <FileUp size={15} />
-              Import a PDF or CSV
-            </button>
-            <button onClick={() => { setModal("sort"); setMenu(false); }}>
-              <Grid2X2 size={15} />
-              Sort slides
             </button>
             <button onClick={() => void downloadProject()}>
               <Download size={15} />
@@ -1526,6 +1489,37 @@ function App() {
               {theme === "dark" ? <Sun size={15} /> : <Moon size={15} />}
               Switch to {theme === "dark" ? "light" : "dark"} theme
             </button>
+            <details className="more-tools" open={activePage.type !== "cv"}>
+              <summary><Shapes size={15} />More tools<ChevronDown size={14} /></summary>
+              <button onClick={() => { setMenu(false); void newPage(); }}>
+                <Frame size={15} />
+                New poster or design
+              </button>
+              <button onClick={() => { setMenu(false); void newBoard(); }}>
+                <StickyNote size={15} />
+                New whiteboard
+              </button>
+              <button onClick={() => { setMenu(false); void startDoc(); }}>
+                <FileText size={15} />
+                New document
+              </button>
+              <button onClick={() => { setMenu(false); void startSheet(); }}>
+                <Table2 size={15} />
+                New spreadsheet
+              </button>
+              <button onClick={() => { setMenu(false); pdfInput.current?.click(); }}>
+                <FileUp size={15} />
+                Import a PDF or CSV
+              </button>
+              <button onClick={() => present()}>
+                <Play size={15} />
+                Present
+              </button>
+              <button onClick={() => { setModal("sort"); setMenu(false); }}>
+                <Grid2X2 size={15} />
+                Sort slides
+              </button>
+            </details>
           </div>
         )}
       </header>
@@ -2282,7 +2276,7 @@ function App() {
           <div className="artboard-bar">
             <div className="pages-label">
               <Layers size={15} />
-              <span>Artboards</span>
+              <span>{activePage.type === "cv" ? "Pages" : "Artboards"}</span>
               <span className="count-badge">{project.pages.length}</span>
             </div>
             <div className="page-list">
@@ -2312,17 +2306,19 @@ function App() {
                   </div>
                 </button>
               ))}
-              <TooltipButton
+              {activePage.type !== "cv" && <TooltipButton
                 className="add-artboard"
                 onClick={() => void newPage()}
                 title="Add artboard"
                 aria-label="Add artboard"
               >
                 <Plus size={17} />
-              </TooltipButton>
+              </TooltipButton>}
               <TooltipButton className="add-artboard" onClick={() => void startCv()} title="Add CV" aria-label="Add CV">
                 <IdCard size={16} />
               </TooltipButton>
+              {/* On a CV, the other kinds of pages are in the project menu, under More tools. */}
+              {activePage.type !== "cv" && <>
               <TooltipButton className="add-artboard" onClick={() => void newBoard()} title="Add whiteboard" aria-label="Add whiteboard">
                 <StickyNote size={16} />
               </TooltipButton>
@@ -2335,8 +2331,9 @@ function App() {
               <TooltipButton className="add-artboard" onClick={() => pdfInput.current?.click()} title="Import a PDF or CSV" aria-label="Import a PDF or CSV">
                 <FileUp size={16} />
               </TooltipButton>
+              </>}
             </div>
-            <IconButton className="tooltip-up" icon={Grid2X2} label="Sort slides" onClick={() => { commit(); setModal("sort"); }} />
+            {activePage.type !== "cv" && <IconButton className="tooltip-up" icon={Grid2X2} label="Sort slides" onClick={() => { commit(); setModal("sort"); }} />}
             {!flat && <IconButton
               className="tooltip-up"
               icon={MoreHorizontal}
@@ -2909,7 +2906,7 @@ function App() {
       {modal && (
         <div className="modal-backdrop" onClick={() => setModal(null)}>
           <div
-            className={`modal ${modal === "shortcuts" ? "shortcuts-modal" : modal === "preview" ? "preview-modal" : modal === "brand" ? "brand-modal" : modal === "sort" ? "sort-modal" : modal === "pdf" ? "pdf-modal" : ""}`}
+            className={`modal ${modal === "shortcuts" ? "shortcuts-modal" : modal === "preview" ? "preview-modal" : modal === "brand" ? "brand-modal" : modal === "sort" ? "sort-modal" : modal === "pdf" ? "pdf-modal" : modal === "projects" ? "cvs-modal" : ""}`}
             role="dialog"
             aria-modal="true"
             aria-label={
@@ -2918,7 +2915,7 @@ function App() {
                 : modal === "about"
                   ? "About FrameLab"
                 : modal === "projects"
-                  ? "Your projects"
+                  ? "My CVs"
                   : modal === "preview"
                     ? "Design preview"
                     : modal === "resize"
@@ -3156,51 +3153,9 @@ function App() {
                 </div>
               </>
             ) : (
-              <>
-                <div className="modal-icon">
-                  <Flower size={26} />
-                </div>
-                <h2>Your little creative corner.</h2>
-                <p>
-                  Your current project is saved automatically in this browser.
-                </p>
-                <button className="project-card" onClick={() => setModal(null)}>
-                  {thumbnails[activePage.id] && (
-                    <img
-                      src={thumbnails[activePage.id].url}
-                      alt="Current project thumbnail"
-                    />
-                  )}
-                  <div>
-                    <strong>{project.name}</strong>
-                    <span>
-                      {project.pages.length} artboard
-                      {project.pages.length !== 1 ? "s" : ""} · Saved locally
-                    </span>
-                  </div>
-                  <ChevronRight size={18} />
-                </button>
-                <button
-                  className="primary-button modal-primary"
-                  onClick={() => {
-                    setModal(null);
-                    void newPage();
-                  }}
-                >
-                  <FilePlus2 size={16} />
-                  Add a blank artboard
-                </button>
-                <div className="project-file-actions">
-                  <button onClick={() => importing.current?.click()}>
-                    <FolderOpen size={16} />
-                    Open a project
-                  </button>
-                  <button onClick={() => void downloadProject()}>
-                    <Download size={16} />
-                    Save a project file
-                  </button>
-                </div>
-              </>
+              <MyCvs pages={project.pages} activeId={project.activeId} thumbnails={thumbnails} onTravel={travel} onError={notify}
+                onOpen={(id) => { setModal(null); project.navigate(id); focusBoard(id, zoom); }}
+                onNew={() => { setModal(null); void startCv(); }} onBackup={downloadProject} onOpenFile={() => importing.current?.click()} />
             )}
           </div>
         </div>

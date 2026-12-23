@@ -73,7 +73,7 @@ try {
     mobile: false,
   });
   await S("Page.navigate", {
-    url: process.env.TEST_URL || server.url,
+    url: new URL("/editor/", process.env.TEST_URL || server.url).href,
   });
   await until(
     `!!document.querySelector('.upper-canvas') && !document.querySelector('.canvas-loading') && !!JSON.parse(localStorage.getItem('framelab-project-v2'))?.pages[0]?.json`,
@@ -303,9 +303,9 @@ try {
   const pdf = await exportFile("PDF");
   assert.equal(pdf.subarray(0, 4).toString(), "%PDF");
   pass("PDF export");
-  await click('[aria-label="FrameLab projects"]');
+  await clickText("My CVs");
   const beforeFiles = new Set(fs.readdirSync(downloads));
-  await clickText("Save a project file");
+  await clickText("Download a backup");
   const savedFile = path.basename(await waitForDownload(downloads, beforeFiles, ".framelab"));
   const saved = JSON.parse(
     fs.readFileSync(path.join(downloads, savedFile), "utf8"),
