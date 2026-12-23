@@ -7,6 +7,7 @@ import { freshIds, named } from "./editor.ts";
 import type { DesignObject } from "./editor.ts";
 import { paperOf, paperSizes } from "./paper.ts";
 import { canonical } from "./render.ts";
+import { newCv, writeCv } from "./cv.ts";
 import { newDoc, writeDoc } from "./doc.ts";
 import { isFlat, refreshIds } from "./schema.ts";
 import type { Page, PageType } from "./schema.ts";
@@ -59,6 +60,8 @@ const numbered = (name: string, type: PageType) => {
   const count = state().pages.filter((page) => page.type === type).length;
   return count ? `${name} ${count + 1}` : name;
 };
+/** Add an empty CV. */
+export const addCv = () => insertPages([{ id: crypto.randomUUID(), name: numbered("CV", "cv"), type: "cv", width: paperSizes[0].width, height: paperSizes[0].height, json: writeCv(newCv()) }]);
 /** Add an empty document, on the same paper as the page it was started from. */
 export function addDoc() {
   const { pages, activeId } = state(), current = pages.find((page) => page.id === activeId);

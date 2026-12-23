@@ -2,8 +2,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { replaceFonts } from "../src/brand.ts";
+import { contrast, replaceFonts } from "../src/brand.ts";
 import { contacts, entryDates, newCv, newLook, parseCv, readCv, sampleLeft, sectionKinds, sectionTitle, sectionTitles, shownSections, writeCv } from "../src/cv.ts";
+import { colorThemes, CONTRAST, copySection, newSection, notices, readable, takesText, withEntry, withSection } from "../src/cvEdit.ts";
 import { industries, isStandardHeading, levels } from "../src/cvInfo.ts";
 import { cvDesign, cvDesigns, families, tighter } from "../src/cvDesigns.ts";
 import { sampleCv, sampleIds, samplePhoto } from "../src/cvSamples.ts";
@@ -162,4 +163,37 @@ test("making a CV shorter tightens it a little at a time, and never past readabl
     assert.ok(last.size * (cvDesign(id).main.look.details?.size ?? 14) >= 12, `${id}: words stay at 9 points or more`);
   }
   assert.equal(tighter({ ...newLook(), size: 0.8, spacing: 0.7 }).at(-1).size, 0.8, "small text is not made bigger");
+});
+
+test("the form copies, hides, and changes parts without touching the rest", () => {
+  const cv = sampleCv(sampleIds[0]), section = cv.sections.find(({ entries }) => entries?.length), entry = section.entries[0];
+  const changed = withEntry(cv, entry.id, (item) => ({ ...item, title: "Changed" }));
+  assert.equal(changed.sections.find(({ id }) => id === section.id).entries[0].title, "Changed");
+  assert.notEqual(entry.title, "Changed");
+  assert.deepEqual(changed.sections.filter(({ id }) => id !== section.id), cv.sections.filter(({ id }) => id !== section.id));
+  const copy = copySection(section), ids = [section, copy].flatMap(({ id, entries }) => [id, ...entries.map((item) => item.id)]);
+  assert.equal(new Set(ids).size, ids.length);
+  const hidden = withSection(cv, section.id, (item) => ({ ...item, hidden: true }));
+  assert.ok(notices(hidden).some(({ text }) => text.includes(sectionTitle(section))));
+});
+
+test("every kind of section can be added, saved, and read back", () => {
+  for (const kind of sectionKinds) {
+    const cv = { ...newCv(), sections: [newSection(kind)] };
+    assert.equal(readCv(writeCv(cv)).sections[0].kind, kind);
+    assert.ok(takesText(cv.sections[0]) || cv.sections[0].entries.length === 1);
+  }
+});
+
+test("offered colors can be read, and light ones are made darker", () => {
+  for (const { name, colors } of colorThemes) for (const role of ["primary", "accent", "text"]) assert.ok(contrast(colors[role], "#ffffff") >= CONTRAST, `${name} ${role}`);
+  for (const color of ["#ffff00", "#ffffff", "#7fd1ff", "#808080"]) assert.ok(contrast(readable(color), "#ffffff") >= CONTRAST, color);
+  assert.equal(readable("#1d3557"), "#1d3557");
+});
+
+test("the last check finds what is missing and sample words left behind", () => {
+  const empty = notices(newCv()).map(({ field }) => field);
+  assert.ok(empty.includes("name") && empty.includes("contact"));
+  const sample = sampleCv(sampleIds[0]);
+  assert.ok(notices(sample, sample).some(({ text }) => text.includes(sample.person.name)));
 });

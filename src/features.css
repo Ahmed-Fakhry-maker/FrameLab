@@ -1307,15 +1307,15 @@
   border-left: 1px solid var(--border);
   background: var(--surface);
 }
-.flat-panel .stacked-field {
+:is(.flat-panel, .cv-form) .stacked-field {
   display: block;
   margin-bottom: 10px;
   color: var(--muted);
   font-size: 11px;
 }
-.flat-panel .stacked-field > input,
-.flat-panel .stacked-field > select,
-.flat-panel .sheet-chart > select {
+:is(.flat-panel, .cv-form) .stacked-field > input,
+:is(.flat-panel, .cv-form) .stacked-field > select,
+:is(.flat-panel, .cv-form) .sheet-chart > select {
   display: block;
   width: 100%;
   min-width: 0;
@@ -1328,15 +1328,15 @@
   color: var(--ink);
   font-size: 12px;
 }
-.flat-panel .stacked-field > input[aria-invalid="true"] {
+:is(.flat-panel, .cv-form) .stacked-field > input[aria-invalid="true"] {
   border-color: #c0392b;
 }
-.flat-panel .stacked-field > input[type="range"] {
+:is(.flat-panel, .cv-form) .stacked-field > input[type="range"] {
   padding: 0;
   border: 0;
   accent-color: var(--accent);
 }
-.flat-panel .stacked-field > input[type="color"] {
+:is(.flat-panel, .cv-form) .stacked-field > input[type="color"] {
   padding: 3px;
 }
 .flat-pair,
@@ -1801,8 +1801,8 @@
     min-height: 44px;
   }
   .flat-toolbar select,
-  .flat-panel .stacked-field > input,
-  .flat-panel .stacked-field > select {
+  :is(.flat-panel, .cv-form) .stacked-field > input,
+  :is(.flat-panel, .cv-form) .stacked-field > select {
     height: 44px;
     font-size: 16px;
   }
@@ -1814,7 +1814,7 @@
     padding: 4px 8px;
   }
 }
-.flat-panel .flat-pair > label.stacked-field {
+:is(.flat-panel, .cv-form) .flat-pair > label.stacked-field {
   margin-top: 0;
 }
 /* Documents and spreadsheets have no tool dock, so they use its room on phones. */
@@ -1860,12 +1860,28 @@
   align-items: center;
   gap: 28px;
 }
-.cv-sheets img {
+.cv-sheet {
+  position: relative;
   flex: none;
-  max-width: 100%;
-  height: auto;
+  width: 100%;
   background: #fff;
   box-shadow: 0 2px 12px rgb(0 0 0 / 12%);
+}
+.drawing,
+.drawing canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.cv-sheet.over {
+  cursor: pointer;
+}
+.cv-sheet i {
+  position: absolute;
+  border: 1.5px solid #17624d;
+  border-radius: 4px;
+  background: rgb(23 98 77 / 8%);
+  pointer-events: none;
 }
 .cv-check {
   display: flex;
@@ -1924,10 +1940,6 @@
 .cv-design-picture small {
   color: #59645f;
 }
-.cv-design-picture img {
-  display: block;
-  width: 100%;
-}
 .cv-design:hover .cv-design-picture {
   border-color: var(--accent);
 }
@@ -1942,4 +1954,420 @@
 .cv-design > small {
   color: var(--muted);
   font-size: 11px;
+}
+
+/* The CV editor: the form on the left, its pages on the right */
+.cv-form {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: clamp(340px, 38%, 480px);
+  min-width: 0;
+  border-right: 1px solid var(--border);
+  background: var(--surface);
+}
+.cv-steps {
+  display: flex;
+  flex: none;
+  gap: 4px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--border);
+}
+.cv-steps button {
+  min-height: 42px;
+  padding: 0 10px;
+  border-bottom: 2px solid transparent;
+  color: var(--muted);
+  font-size: 13px;
+}
+.cv-steps button[aria-selected="true"] {
+  border-color: var(--accent);
+  color: var(--ink);
+  font-weight: 600;
+}
+.cv-form-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding-bottom: 32px;
+}
+.cv-switch {
+  display: none;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 0 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 7px;
+  font-size: 13px;
+}
+.cv-row {
+  position: relative;
+  border-bottom: 1px solid var(--border);
+}
+.cv-row-head {
+  display: flex;
+  align-items: stretch;
+}
+.cv-grip {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 26px;
+  color: var(--muted);
+  cursor: grab;
+  touch-action: none;
+}
+.cv-row-title {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 46px;
+  padding: 6px 12px 6px 2px;
+  color: var(--ink);
+  text-align: left;
+}
+.cv-form-scroll > div > .cv-row:first-child .cv-row-title {
+  padding-left: 12px;
+}
+.cv-row-title:hover {
+  background: var(--surface-hover);
+}
+.cv-row-title > svg {
+  flex: none;
+  color: var(--muted);
+}
+.cv-row-title[aria-expanded="true"] > svg {
+  transform: rotate(90deg);
+}
+.cv-row-title span {
+  min-width: 0;
+}
+.cv-row-title strong,
+.cv-row-title small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cv-row-title strong {
+  font-size: 13px;
+  font-weight: 600;
+}
+.cv-row-title small {
+  color: var(--muted);
+  font-size: 12px;
+}
+.cv-row.hidden-part > .cv-row-head strong {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+.cv-row.dragged {
+  opacity: 0.5;
+}
+.cv-row.drop-above {
+  box-shadow: inset 0 2px var(--accent);
+}
+.cv-row.drop-below {
+  box-shadow: inset 0 -2px var(--accent);
+}
+.cv-row-body {
+  padding: 4px 16px 14px;
+}
+.cv-entries {
+  margin: 10px 0 4px;
+}
+.cv-entries:empty {
+  margin: 0;
+}
+.cv-entries .cv-row {
+  margin-bottom: 6px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.cv-entries .cv-row-body {
+  padding: 4px 12px 10px;
+}
+.cv-row-tools {
+  display: flex;
+  gap: 2px;
+  margin-top: 10px;
+}
+.cv-row-tools [aria-disabled="true"] {
+  opacity: 0.35;
+}
+.cv-form .field-error {
+  display: block;
+  margin: 5px 0 0;
+}
+.cv-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 0 10px;
+}
+.cv-link {
+  display: grid;
+  grid-template-columns: 3fr 2fr auto;
+  align-items: start;
+  gap: 8px;
+}
+.cv-link .icon-button {
+  margin-top: 20px;
+}
+.cv-photo {
+  display: flex;
+  gap: 12px;
+  margin-top: 10px;
+}
+.cv-photo img {
+  width: 72px;
+  height: 72px;
+  border-radius: 8px;
+  object-fit: cover;
+}
+.cv-photo > div {
+  flex: 1;
+}
+.cv-dates {
+  margin-bottom: 10px;
+}
+.cv-date {
+  display: grid;
+  grid-template-columns: 3fr 2fr;
+  gap: 5px 8px;
+  margin-bottom: 8px;
+}
+.cv-date > span {
+  grid-column: 1 / -1;
+  color: var(--muted);
+  font-size: 11px;
+}
+.cv-date > .field-error {
+  margin: 0;
+  color: light-dark(#b3261e, #ff9d94);
+  font-size: 12px;
+}
+.cv-date select,
+.cv-date input,
+.rich-link input {
+  width: 100%;
+  min-width: 0;
+  height: 34px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-soft);
+  color: var(--ink);
+  font-size: 12px;
+}
+.cv-date input[aria-invalid="true"] {
+  border-color: #c0392b;
+}
+.cv-add {
+  padding: 12px 16px;
+}
+.cv-kinds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+.cv-kinds button {
+  min-height: 34px;
+  padding: 0 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 7px;
+  color: var(--ink);
+  font-size: 12px;
+}
+.cv-kinds button:hover {
+  background: var(--surface-hover);
+}
+.cv-next {
+  width: calc(100% - 32px);
+  margin: 12px 16px 0;
+}
+.rich {
+  margin: 10px 0;
+}
+.rich-label {
+  color: var(--muted);
+  font-size: 11px;
+}
+.rich-tools {
+  display: flex;
+  gap: 2px;
+  margin-top: 5px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-bottom: 0;
+  border-radius: 6px 6px 0 0;
+}
+.rich-tools .flat-space {
+  flex: 1;
+}
+.rich-link {
+  display: flex;
+  gap: 6px;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-bottom: 0;
+}
+.rich-link button {
+  padding: 0 8px;
+  color: var(--accent);
+  font-size: 12px;
+}
+.rich-text {
+  min-height: 74px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 0 0 6px 6px;
+  background: var(--surface-soft);
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  counter-reset: line;
+}
+.rich-text a {
+  color: var(--accent);
+}
+.rich-text:not([data-list="none"]) > * {
+  position: relative;
+  margin: 0;
+  padding-left: 20px;
+  counter-increment: line;
+}
+.rich-text:not([data-list="none"]) > ::before {
+  position: absolute;
+  left: 4px;
+  color: var(--muted);
+  content: "•";
+}
+.rich-text[data-list="number"] > ::before {
+  left: 0;
+  content: counter(line) ".";
+}
+/* Empty lines are left out of the CV, so they take no number. */
+.rich-text[data-list="number"] > :has(> br:only-child) {
+  counter-increment: none;
+}
+.rich-text[data-list="number"] > :has(> br:only-child)::before {
+  content: "–";
+}
+.cv-themes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+.cv-themes button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 10px 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  color: var(--ink);
+  font-size: 12px;
+}
+.cv-themes button[aria-pressed="true"] {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.cv-themes i {
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+  background: linear-gradient(90deg, var(--one) 60%, var(--two) 60%);
+}
+.cv-slider span {
+  display: flex;
+  justify-content: space-between;
+}
+.cv-notices {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cv-notices li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 6px 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface-soft);
+  color: var(--ink);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.cv-notices button {
+  flex: none;
+}
+.cv-form .cv-designs {
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+}
+@media (max-width: 900px) {
+  .cv-switch {
+    display: flex;
+  }
+  .cv-form {
+    width: 100%;
+    border-right: 0;
+  }
+  .cv-editor:not(.show-page) .cv-sheets,
+  .cv-editor.show-page .cv-form {
+    display: none;
+  }
+}
+@media (pointer: coarse), (max-width: 760px) {
+  .cv-switch,
+  .cv-steps button,
+  .cv-kinds button,
+  .cv-themes button,
+  .cv-check,
+  .rich-link button,
+  .cv-form .text-button,
+  .cv-form .panel-export-button {
+    min-height: 44px;
+  }
+  .cv-steps {
+    padding: 0 4px;
+  }
+  .cv-steps button {
+    flex: 1 1 auto;
+    padding: 0 6px;
+  }
+  .cv-grip {
+    width: 44px;
+  }
+  .cv-form .icon-button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .cv-date select,
+  .cv-date input,
+  .rich-link input {
+    height: 44px;
+    font-size: 16px;
+  }
+  .rich-text {
+    font-size: 16px;
+  }
+  .cv-link {
+    grid-template-columns: 1fr auto;
+  }
+  .cv-link > :nth-child(2) {
+    grid-row: 2;
+  }
 }

@@ -13,7 +13,7 @@ import type { Layer, Page } from "./schema.ts";
 
 /** Space between pages on screen. */
 export const PAGE_GAP = 28;
-export type PrintPage = Page & { links?: { box: Box; address: string }[] };
+export type PrintPage = Page & { links?: { box: Box; address: string }[]; /** What each part of a CV shows, by field. */ spots?: { box: Box; field: string }[] };
 
 export function measures({ width, height }: Pick<Page, "width" | "height">, look: DocLook) {
   const margin = Math.min(margins[look.margin], width / 4, height / 4);

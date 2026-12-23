@@ -12,6 +12,7 @@ import type { PrintPage } from "./docLayout.ts";
 import { cellName, columnName } from "./formula.ts";
 import { loadFonts } from "./fonts.ts";
 import { paperSizes } from "./paper.ts";
+import { canonical } from "./render.ts";
 import { ASSET } from "./schema.ts";
 import type { CanvasJson, Layer, Page } from "./schema.ts";
 import { calculate, COLUMN_WIDTH, formatValue, hiddenRows, readSheet, styleAt, widthOf } from "./sheet.ts";
@@ -103,10 +104,19 @@ export async function cvPhoto({ person: { photo } }: Cv): Promise<HTMLImageEleme
 /** A CV on paper, in its template. */
 async function cvPages(page: Page): Promise<PrintPage[]> {
   const cv = readCv(page.json), pages = await layoutCv(cv, page, { photo: await cvPhoto(cv) });
-  return pages.map(({ objects, links }, index) => ({
-    id: `${page.id}-${index + 1}`, type: "artboard", name: page.name, width: page.width, height: page.height, links,
+  return pages.map(({ objects, links, spots }, index) => ({
+    id: `${page.id}-${index + 1}`, type: "artboard", name: page.name, width: page.width, height: page.height, links, spots,
     json: JSON.stringify(dehydrate({ background: cvTheme(cv).background, objects: objects.map((object) => object.toObject() as Layer) } as CanvasJson)),
   }));
+}
+
+/** Copies of a CV's pages as ordinary artboards, where every layer can be moved. */
+export async function cvArtboards(page: Page): Promise<Page[]> {
+  const cv = readCv(page.json), pages = await layoutCv(cv, page, { photo: await cvPhoto(cv), layerLinks: true }), { width, height } = page;
+  return Promise.all(pages.map(async ({ objects }, index) => ({
+    id: crypto.randomUUID(), type: "artboard" as const, name: `${page.name.slice(0, 80)} design${pages.length > 1 ? ` ${index + 1}` : ""}`, width, height,
+    json: await canonical({ width, height, json: JSON.stringify(dehydrate({ background: cvTheme(cv).background, objects: objects.map((object) => object.toObject() as Layer) } as CanvasJson)) }),
+  })));
 }
 
 /** The artboards to export for a page, in order. */

@@ -5,18 +5,21 @@ import type { FabricObject } from "fabric";
 import { contacts, entryDates, entryTitle, lineText, sectionTitle, shownSections, bodyText } from "./cv.ts";
 import type { Body, Cv, CvLook, Entry, Section } from "./cv.ts";
 import { cvDesign, tighter } from "./cvDesigns.ts";
-import type { Across, ColumnLook } from "./cvDesigns.ts";
+import type { Across, ColumnLook, CvDesign } from "./cvDesigns.ts";
 import { joinSpans } from "./doc.ts";
 import type { Span } from "./doc.ts";
-import { drawBox, drawPhoto, drawRule, drawText } from "./draw.ts";
-import type { LetterStyles, TextStyle, Theme } from "./draw.ts";
+import { mixed } from "./cvEdit.ts";
+import { drawBox, drawPhoto, drawRule, drawText, isRole } from "./draw.ts";
+import type { LetterStyles, Paint, TextStyle, Theme } from "./draw.ts";
 import { loadFonts } from "./fonts.ts";
 import type { Bounds } from "./geometry.ts";
 import { linkAddress } from "./paper.ts";
 import { listIndent, textRows } from "./text.ts";
 
 type Paper = { width: number; height: number };
-export type CvPage = { objects: FabricObject[]; links: { box: Bounds; address: string }[] };
+/** The part of a CV that something on the page shows: "name", "headline", "contact", or an ID with "/title" or "/text". */
+export type Spot = { box: Bounds; field: string };
+export type CvPage = { objects: FabricObject[]; links: { box: Bounds; address: string }[]; spots: Spot[] };
 type Options = {
   photo?: HTMLImageElement;
   /** Put links on the layers themselves, for artboards. Otherwise every address on a line opens on its own. */
@@ -30,6 +33,7 @@ type Block = {
   height: number;
   parts: { object: FabricObject; down: number }[];
   links: { box: Bounds; address: string }[];
+  field?: string;
   /** Stays on the same page as the start of the next block. */
   keep?: boolean;
   /** Stands beside the next block instead of above it. */
@@ -47,6 +51,7 @@ const LINE = 1.13;
 const BOTTOM = 48, LATER = 56;
 /** Text shorter than this moves to the next page rather than being split. */
 const SHORT = 90;
+const oneWeight = ["DM Serif Display", "Bebas Neue"];
 const shifts = { narrow: -20, normal: 0, wide: 20 };
 
 const across = ({ left, right, width }: Across, paper: Paper): Column => {
@@ -70,7 +75,9 @@ class Writer {
   space = (gap: number) => gap * this.look.spacing;
   private style(style: TextStyle): TextStyle {
     const { size, line = 1.16 } = style, { size: scale, spacing } = this.look;
-    return { ...style, size: Math.round(size * scale * 100) / 100, line: line > 1 ? 1 + (line - 1) * spacing : line };
+    // Some heading fonts have no bold, and a browser's imitation of one is smudged.
+    const plain = style.font === "heading" && oneWeight.includes(this.theme.heading);
+    return { ...style, ...(plain ? { weight: "400" } : {}), size: Math.round(size * scale * 100) / 100, line: line > 1 ? 1 + (line - 1) * spacing : line };
   }
   private draw(lines: Span[][], { x, width }: Column, style: TextStyle, marked: boolean) {
     const styles: LetterStyles = {};
@@ -161,23 +168,24 @@ class Writer {
     return { ...block, height: under + 6, parts: [...block.parts, line(under + 5)], keep: true, split: undefined };
   }
   private section(section: Section, whole: Column, look: ColumnLook, first: boolean): Block[] {
-    const title = this.title(sectionTitle(section), whole, look, first), blocks: Block[] = [title];
+    const title = { ...this.title(sectionTitle(section), whole, look, first), field: `${section.id}/title` }, blocks: Block[] = [title];
     const { aside, gutter = 0 } = look, inset = aside ?? gutter;
     const column = { x: whole.x + inset, width: whole.width - inset };
     // Beside a title there is only the line above it to clear.
     const start = aside ? (look.rule === null ? 0 : 12) / this.look.spacing : undefined;
-    const details = (body: Body, gap: number) => this.text(body.lines, column, { size: 14, line: 1.5, ...look.details, ...(body.list ? { list: body.list } : {}), name: "Details" }, gap);
-    if (section.text) blocks.push(details(section.text, start ?? 11));
+    const details = (body: Body, gap: number, field: string): Block =>
+      ({ ...this.text(written(body), column, { size: 14, line: 1.5, ...look.details, ...(body.list ? { list: body.list } : {}), name: "Details" }, gap), field });
+    if (section.text) blocks.push(details(section.text, start ?? 11, `${section.id}/text`));
     const entries = section.entries ?? [], opening = (gap: number) => (blocks.length > 1 ? gap : start ?? gap);
     // Something with only a name and a level takes one line.
     if (entries.length && (section.kind === "languages" || section.kind === "skills") && entries.every((entry) => !entry.place && !entry.text && !entryDates(entry))) {
       const lines = entries.map(({ title: name, level }) => [name, level].filter(Boolean).join(": "));
-      blocks.push(details({ lines: (look.inline ? [lines.join(", ")] : lines).map((text) => [{ text }]) }, opening(11)));
+      blocks.push(details({ lines: (look.inline ? [lines.join(", ")] : lines).map((text) => [{ text }]) }, opening(11), `${entries[0].id}/title`));
       return blocks;
     }
     entries.forEach((entry, index) => {
-      blocks.push(...this.entry(entry, column, gutter, look, index ? 20 : opening(13)));
-      if (entry.text) blocks.push(details(entry.text, blocks.at(-1)!.height ? 6 : 0));
+      blocks.push(...this.entry(entry, column, gutter, look, index ? 20 : opening(13)).map((block) => ({ ...block, field: `${entry.id}/title` })));
+      if (entry.text) blocks.push(details(entry.text, blocks.at(-1)!.height ? 6 : 0, `${entry.id}/text`));
     });
     return blocks;
   }
@@ -207,7 +215,7 @@ class Writer {
     const ways = contacts(cv.person);
     if (!ways.length) return [];
     return [this.title("Contact", column, look, true),
-      ...ways.map((way, index) => this.text([[way]], column, { size: 14, line: 1.5, ...look.details, name: "Details" }, index ? 3 : 11))];
+      ...ways.map((way, index) => this.text([[way]], column, { size: 14, line: 1.5, ...look.details, name: "Details" }, index ? 3 : 11))].map((block) => ({ ...block, field: "contact" }));
   }
   /** Contact details on one line, or on more when they need it, without splitting any of them. */
   contactLine(cv: Cv, column: Column, { mark = "·", opens, ...style }: TextStyle & { mark?: string; opens?: "site" }, gap: number): Block {
@@ -223,6 +231,11 @@ class Writer {
   }
 }
 
+/** Empty lines are only there while someone types. */
+const written = ({ list, lines }: Body) => {
+  const said = lines.map((line) => lineText(line).trim() !== "");
+  return lines.filter((_, index) => said[index] || (!list && index > said.indexOf(true) && index < said.lastIndexOf(true)));
+};
 const segments = (text: string) => new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(text)[Symbol.iterator]();
 const lettersOf = (line: Span[]) => line.flatMap(({ text, ...marks }) => [...segments(text)].map(({ segment }) => ({ text: segment, ...marks })));
 /** Divide a line in two, without the space it broke at. */
@@ -298,8 +311,9 @@ function flow(blocks: Block[], first: number, later: number, bottom: number): Pl
       const parts = block.split(bottom - top, fresh);
       if (parts) {
         const { head, rest } = parts;
-        place(measure([...run.slice(0, over), { ...head, gap: block.gap }]));
-        queue.splice(0, over + 1, ...rest.map((item, index) => (index === rest.length - 1 && block.keep ? { ...item, keep: true } : item)));
+        const { field } = block;
+        place(measure([...run.slice(0, over), { ...head, field, gap: block.gap }]));
+        queue.splice(0, over + 1, ...rest.map((item, index) => ({ ...item, field, ...(index === rest.length - 1 && block.keep ? { keep: true } : {}) })));
         turn();
         continue;
       }
@@ -312,17 +326,29 @@ function flow(blocks: Block[], first: number, later: number, bottom: number): Pl
   return placed;
 }
 
+/** A design's own tints follow its main color when that is changed, so words on them stay readable. */
+function recolored(design: CvDesign, { colors }: CvLook): CvDesign {
+  if (!colors?.primary) return design;
+  const tint = mixed(colors.primary, "#ffffff", 0.92) as Paint, { header, side } = design, dark = header.panel?.color === "primary";
+  const soft = <T extends { color: Paint }>(panel: T | undefined) => panel && (isRole(panel.color) ? panel : { ...panel, color: tint });
+  const own = header.headline.color, panels = { header: soft(header.panel), side: soft(side?.panel) };
+  return {
+    ...design,
+    header: { ...header, headline: { ...header.headline, ...(own && !isRole(own) ? { color: dark ? "background" as const : "accent" as const } : {}) }, ...(panels.header ? { panel: panels.header } : {}) },
+    ...(side ? { side: { ...side, ...(panels.side ? { panel: panels.side } : {}) } } : {}),
+  };
+}
 export const cvTheme = (cv: Cv, design = cvDesign(cv.look.template)): Theme => ({ ...design.theme, ...cv.look.colors, ...cv.look.fonts });
 
 /** Draw a CV in its template. There is always at least one page. */
 export async function layoutCv(cv: Cv, paper: Paper, { photo, layerLinks = false }: Options = {}): Promise<CvPage[]> {
-  const design = cvDesign(cv.look.template), { header, main, side } = design, theme = cvTheme(cv, design), { person } = cv;
+  const design = recolored(cvDesign(cv.look.template), cv.look), { header, main, side } = design, theme = cvTheme(cv, design), { person } = cv;
   await loadFonts([theme.heading, theme.body]);
   const writer = new Writer(theme, cv.look, layerLinks), shift = shifts[cv.look.margin], down = shift / 2;
   const later = LATER + down, bottom = paper.height - BOTTOM - down;
   const placed: Placed[] = [], pictures: FabricObject[] = [];
   /** Write one header line, and give back where it ends. */
-  const write = (block: Block, y: number) => { const top = whole(y + block.gap); placed.push({ page: 0, top, block }); return whole(top + block.height); };
+  const write = (block: Block, y: number, field: string) => { const top = whole(y + block.gap); placed.push({ page: 0, top, block: { ...block, field } }); return whole(top + block.height); };
   const picture = (spot: Across & { top: number; size: number; circle?: true; round?: number }) => {
     const { x } = across({ ...spot, width: spot.size }, paper);
     pictures.push(drawPhoto(photo!, { left: x, top: spot.top, width: spot.size, height: spot.size }, { name: "Photo", ...(spot.circle ? { circle: true } : { round: spot.round }) }));
@@ -334,17 +360,17 @@ export async function layoutCv(cv: Cv, paper: Paper, { photo, layerLinks = false
   const align = header.align, move = (spot: Across) => across(shifted(spot, shift, !!side?.panel), paper), place = move(beside);
   let y = top, stackEnd = 0;
   const writeHeader = () => {
-    if (person.name) y = write(writer.text(person.name, place, { ...header.name, align, name: "Name" }), y);
-    if (person.headline) y = write(writer.text(person.headline, place, { ...header.headline, align, name: "Headline" }, header.headline.gap), y);
+    if (person.name) y = write(writer.text(person.name, place, { ...header.name, align, name: "Name" }), y, "name");
+    if (person.headline) y = write(writer.text(person.headline, place, { ...header.headline, align, name: "Headline" }, header.headline.gap), y, "headline");
     if (!header.contact || !contacts(person).length) return;
     const { gap = 0, ...style } = header.contact;
     if ("stack" in style) {
       const { stack, ...words } = style, column = move(stack);
       stackEnd = stack.top + top - header.top;
-      contacts(person).forEach((way, index) => { stackEnd = write(writer.text([[way]], column, { ...words, align: "right", name: "Contact" }, index ? gap : 0), stackEnd); });
+      contacts(person).forEach((way, index) => { stackEnd = write(writer.text([[way]], column, { ...words, align: "right", name: "Contact" }, index ? gap : 0), stackEnd, "contact"); });
     } else {
       const { right, ...words } = style;
-      y = write(writer.contactLine(cv, right === undefined ? place : move({ left: header.left, right }), { ...words, align, name: "Contact" }, gap), y);
+      y = write(writer.contactLine(cv, right === undefined ? place : move({ left: header.left, right }), { ...words, align, name: "Contact" }, gap), y, "contact");
     }
   };
 
@@ -387,7 +413,7 @@ export async function layoutCv(cv: Cv, paper: Paper, { photo, layerLinks = false
   const count = Math.max(0, ...placed.map(({ page }) => page)) + 1;
   const pages: CvPage[] = [];
   for (let index = 0; index < count; index++) {
-    const objects: FabricObject[] = [], links: CvPage["links"] = [];
+    const objects: FabricObject[] = [], links: CvPage["links"] = [], spots: Spot[] = [];
     if (design.bar) objects.push(drawBox(theme, { left: 0, top: 0, width: paper.width, height: design.bar }, "primary", { name: "Top bar" }));
     const banded = !index && header.panel ? under : 0;
     if (banded) objects.push(drawBox(theme, { left: 0, top: 0, width: paper.width, height: banded }, header.panel!.color, { name: "Header panel" }));
@@ -400,6 +426,10 @@ export async function layoutCv(cv: Cv, paper: Paper, { photo, layerLinks = false
         object.setCoords();
         objects.push(object);
       }
+      if (block.field && block.parts.length) {
+        const words = block.parts.map(({ object }) => object).filter((object) => object instanceof Textbox), left = Math.min(...words.map((object) => object.left));
+        spots.push({ field: block.field, box: { left, top: at, width: Math.max(...words.map((object) => object.left + object.width)) - left, height: block.height } });
+      }
       links.push(...block.links.map(({ box, address }) => ({ address, box: { ...box, top: box.top + at } })));
     }
     if (index && !cv.look.unnumbered) {
@@ -408,7 +438,7 @@ export async function layoutCv(cv: Cv, paper: Paper, { photo, layerLinks = false
       const note = foot(`Page ${index + 1} of ${count}`, "right");
       objects.push(...(person.name ? [foot(person.name.length > 60 ? `${person.name.slice(0, 59)}…` : person.name, "left")] : []), note);
     }
-    pages.push({ objects, links });
+    pages.push({ objects, links, spots });
   }
   return pages;
 }

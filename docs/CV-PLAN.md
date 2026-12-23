@@ -51,7 +51,7 @@ Size is relative: S, M, or L.
 
 Everything else depends on this.
 
-**Status: built on 22 December 2026, on the branch `cv-data`. Not released.** Checks: `scripts/cv.test.mjs` and `acceptance.mjs cvdata`. Nothing in the editor creates a CV page yet; that comes with module 3.
+**Status: built on 22 December 2026, on the branch `cv-data`. Not released.** Checks: `scripts/cv.test.mjs` and `acceptance.mjs cvdata`. Module 3 added the button that creates a CV page.
 
 - **1.1 Content model** (`src/cv.ts`, no browser code)
   - 1.1.1 Person: name, headline, email, phone, city, links, optional photo
@@ -107,6 +107,8 @@ Everything else depends on this.
 **Done when** every template draws short, normal, and three-page sample CVs with no overlap or lost text.
 
 ### Module 3 · CV editor (L)
+
+**Status: built on 23 December 2026, on the branch `cv-data`. Not released.** Start one with **New CV** in the project menu. Margins are a choice of three (narrow, normal, wide) instead of a slider, since every template is checked at those three. Checks: `scripts/cv.test.mjs` and `acceptance.mjs cveditor`.
 
 - **3.1 Layout**
   - 3.1.1 Form on the left, live page on the right

@@ -24,6 +24,7 @@ import {
   FileText,
   FileUp,
   FolderOpen,
+  IdCard,
   Frame,
   GripVertical,
   Group as GroupIcon,
@@ -68,17 +69,17 @@ import { latestBackup } from "./assets";
 import { CHART_FONT, CHART_SIZE } from "./chart";
 import { chartLayer, drawChart, refreshCharts } from "./chartLayers";
 import { readDoc, textOf, writeDoc, parseDoc } from "./doc";
-import { CvView } from "./CvView";
+import { CvEditor } from "./CvEditor";
 import { DocEditor } from "./DocEditor";
 import { SheetEditor } from "./SheetEditor";
 import { readSheet, sheetFromCsv } from "./sheet";
 import type { Chart } from "./sheet";
 import { PdfDialog } from "./PdfDialog";
-import { firstPage, printPages } from "./print";
+import { cvArtboards, firstPage, printPages } from "./print";
 import { zip } from "./zip";
 import { markManual, paint, replaceFonts } from "./brand";
 import {
-  addBlankPage, addBoard, addDoc, addSheet, duplicatePage, insertObject, insertPages, movePage, nudge, pasteObject, PAGE_LIMIT, removePage, setPageSize,
+  addBlankPage, addBoard, addCv, addDoc, addSheet, duplicatePage, insertObject, insertPages, movePage, nudge, pasteObject, PAGE_LIMIT, removePage, setPageSize,
   toggleGroup, updatePage,
 } from "./commands";
 import { defaultFonts, loadDesignImage, makeElement, named, palette } from "./editor";
@@ -1029,6 +1030,18 @@ function App() {
     notify("New whiteboard. Add a note with N.");
   });
   const pageKind = board ? "Whiteboard" : activePage.type === "doc" ? "Document" : activePage.type === "sheet" ? "Spreadsheet" : activePage.type === "cv" ? "CV" : "Artboard";
+  const startCv = () => tryCommand(() => {
+    addCv();
+    notify("New CV. Start with your name.");
+    requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-field="name"]')?.focus());
+  });
+  /** Copies a CV's pages to artboards, where every layer can be moved. */
+  const customizeCv = () => tryCommand(async () => {
+    const page = useProject.getState().pages.find(({ id }) => id === activePage.id);
+    if (!page) return;
+    insertPages(await cvArtboards(page), page.id);
+    notify("This is a separate copy. Your CV and its form are still on the page before it.");
+  });
   const startDoc = () => tryCommand(() => { addDoc(); notify("New document. Start typing."); });
   const startSheet = () => tryCommand(() => { addSheet(); notify("New spreadsheet. Choose a cell and type."); });
   const openCsv = (file: File) => tryCommand(async () => {
@@ -1452,6 +1465,10 @@ function App() {
             <button onClick={() => present()}>
               <Play size={15} />
               Present
+            </button>
+            <button onClick={() => { setMenu(false); void startCv(); }}>
+              <IdCard size={15} />
+              New CV
             </button>
             <button onClick={() => { setMenu(false); void newBoard(); }}>
               <StickyNote size={15} />
@@ -1955,7 +1972,7 @@ function App() {
         >
           {activePage.type === "doc" ? <DocEditor key={activePage.id} page={activePage} {...flatProps} />
             : activePage.type === "sheet" ? <SheetEditor key={activePage.id} page={activePage} {...flatProps} onImport={(file) => void openCsv(file)} onPlace={(chart, page) => void placeChart(chart, page)} save={saveFile} />
-            : activePage.type === "cv" ? <CvView key={activePage.id} page={activePage} {...flatProps} />
+            : activePage.type === "cv" ? <CvEditor key={activePage.id} page={activePage} {...flatProps} onCustomize={() => void customizeCv()} />
             : <>
           <div className="canvas-toolbar">
             <div className="toolbar-group">
@@ -2302,6 +2319,9 @@ function App() {
                 aria-label="Add artboard"
               >
                 <Plus size={17} />
+              </TooltipButton>
+              <TooltipButton className="add-artboard" onClick={() => void startCv()} title="Add CV" aria-label="Add CV">
+                <IdCard size={16} />
               </TooltipButton>
               <TooltipButton className="add-artboard" onClick={() => void newBoard()} title="Add whiteboard" aria-label="Add whiteboard">
                 <StickyNote size={16} />
