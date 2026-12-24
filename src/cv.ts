@@ -2,17 +2,16 @@
 // touches the words. No browser code, so Node checks and the template builder use it directly.
 import { joinSpans, parseSpans } from "./doc.ts";
 import type { DocLook, Span } from "./doc.ts";
+import { cvLanguageCodes, cvLanguages } from "./cvLanguage.ts";
+import type { CvLanguage } from "./cvLanguage.ts";
 import { linkAddress } from "./paper.ts";
 import { fontRoles, paletteRoles } from "./schema.ts";
 import type { FontRole, ListKind, PaletteRole } from "./schema.ts";
 
-/** Standard sections and their usual titles. "custom" is for anything else, and needs its own title. */
-export const sectionTitles = {
-  profile: "Profile", experience: "Experience", education: "Education", skills: "Skills", languages: "Languages",
-  certificates: "Certificates", projects: "Projects", publications: "Publications", volunteering: "Volunteering",
-  awards: "Awards", custom: "More",
-} as const;
-export type SectionKind = keyof typeof sectionTitles;
+/** Standard sections. "custom" is for anything else, and needs its own title. */
+export type SectionKind = "profile" | "experience" | "education" | "skills" | "languages" | "certificates" | "projects" | "publications" | "volunteering" | "awards" | "custom";
+/** Their usual titles in English. */
+export const sectionTitles = cvLanguages.en.titles;
 export const sectionKinds = Object.keys(sectionTitles) as SectionKind[];
 
 /** Paragraphs, or the items of a list. A line never contains a line break. */
@@ -53,9 +52,29 @@ export type CvLook = {
   /** Leaves out the name and page number at the foot of later pages. */
   unnumbered?: true;
 };
-export type Cv = { person: Person; sections: Section[]; look: CvLook; /** The sample this started from. */ sample?: string };
+/** A cover letter for one job. The name, contact details, and look are the CV's. */
+export type Letter = {
+  id: string; role?: string; company?: string;
+  /** Who will read it: a name, or something like "Hiring team". */
+  recipient?: string;
+  /** Lines under the company. */
+  address?: string;
+  /** "2027-01-14". */
+  date?: string;
+  /** Only when they differ from what suits the reader. */
+  greeting?: string; signOff?: string;
+  text?: Body; /** The sample this started from. */ sample?: string;
+};
+export type Cv = {
+  person: Person; sections: Section[]; look: CvLook;
+  letters?: Letter[];
+  /** The sample this started from. */
+  sample?: string;
+  /** The language it is written in, when that is not English. */
+  language?: CvLanguage;
+};
 
-export const SECTION_LIMIT = 40, ENTRY_LIMIT = 200, LINE_LIMIT = 200;
+export const SECTION_LIMIT = 40, ENTRY_LIMIT = 200, LINE_LIMIT = 200, LETTER_LIMIT = 50;
 export const sizeRange = { least: 0.8, most: 1.25 }, spacingRange = { least: 0.6, most: 1.5 };
 export const newLook = (template = "cv-classic"): CvLook => ({ template, size: 1, spacing: 1, margin: "normal" });
 const nobody = (): Person => ({ name: "", headline: "", email: "", phone: "", city: "", links: [] });
@@ -70,19 +89,19 @@ export const newCv = (template?: string): Cv => ({
 
 export const lineText = (line: Span[]) => line.map(({ text }) => text).join("");
 export const bodyText = (body: Body | undefined) => body?.lines.map(lineText).join("\n") ?? "";
-export const sectionTitle = ({ kind, title }: Pick<Section, "kind" | "title">) => title || sectionTitles[kind];
+export const sectionTitle = ({ kind, title }: Pick<Section, "kind" | "title">, language: CvLanguage = "en") => title || cvLanguages[language].titles[kind];
 /** "Operations Manager, Fern & Field" */
-export const entryTitle = ({ title, place }: Pick<Entry, "title" | "place">) => [title, place].filter(Boolean).join(", ");
+export const entryTitle = ({ title, place }: Pick<Entry, "title" | "place">, language: CvLanguage = "en") => [title, place].filter(Boolean).join(cvLanguages[language].comma);
 
-const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-export function formatDate(date: CvDate | "present") {
-  if (date === "present") return "Present";
+export function formatDate(date: CvDate | "present", language: CvLanguage = "en") {
+  const { months, present } = cvLanguages[language];
+  if (date === "present") return present;
   const [year, month] = date.split("-");
   return month ? `${months[Number(month) - 1]} ${year}` : year;
 }
-export function entryDates({ from, to, when }: Pick<Entry, "from" | "to" | "when">) {
+export function entryDates({ from, to, when }: Pick<Entry, "from" | "to" | "when">, language: CvLanguage = "en") {
   if (when) return when;
-  return [...new Set([from, to])].flatMap((date) => date ? [formatDate(date)] : []).join(" – ");
+  return [...new Set([from, to])].flatMap((date) => date ? [formatDate(date, language)] : []).join(" – ");
 }
 /** Ways to reach someone, in the order CVs list them, with what each one opens. */
 export function contacts({ email, phone, links, city }: Person): { text: string; link?: string }[] {
@@ -101,6 +120,9 @@ export const shownSections = ({ sections }: Cv): Section[] => sections.flatMap((
   if (!entries?.length && !hasText(text)) return [];
   return [{ ...rest, ...(hasText(text) ? { text } : {}), ...(entries?.length ? { entries } : {}) }];
 });
+
+/** Whether nobody has said anything in this CV yet. */
+export const isUntouched = (cv: Cv) => !cv.letters?.length && !contacts(cv.person).length && !cv.person.name && !cv.person.headline && !cv.person.photo && !cv.sections.some(({ text, entries, title }) => title || hasText(text) || entries?.some(saysSomething));
 
 /**
  * Sample words that are still in a CV, so nobody sends them by accident. Job titles, cities, skills,
@@ -201,10 +223,25 @@ export function parseCv(value: unknown): Cv {
       ...compact({ title: words(section.title), hidden: shy(section), text: parseBody(section.text), entries: entries.length ? entries : undefined }),
     };
   });
-  const { sample } = value;
+  const named = (sample: unknown) => typeof sample === "string" && sample.length <= 100 ? sample : undefined;
+  const letters = list(value.letters, LETTER_LIMIT).map((letter): Letter => {
+    if (!isObject(letter)) throw new Error("Invalid CV");
+    const { address, date: day } = letter;
+    return {
+      id: identity(letter.id),
+      ...compact({
+        role: words(letter.role), company: words(letter.company), recipient: words(letter.recipient),
+        address: typeof address === "string" ? address.replace(/\r\n?/g, "\n").split("\n").slice(0, 8).join("\n") : "",
+        date: typeof day === "string" && /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(day) ? day : "",
+        greeting: words(letter.greeting), signOff: words(letter.signOff), text: parseBody(letter.text), sample: named(letter.sample),
+      }),
+    };
+  });
+  const sample = named(value.sample), language = oneOf(value.language, cvLanguageCodes);
   return {
     person: parsePerson(value.person), sections, look: parseLook(value.look),
-    ...(typeof sample === "string" && sample && sample.length <= 100 ? { sample } : {}),
+    ...(letters.length ? { letters } : {}), ...(sample ? { sample } : {}),
+    ...(language && language !== "en" ? { language } : {}),
   };
 }
 export const readCv = (json: string | null): Cv => json ? parseCv(JSON.parse(json)) : newCv();

@@ -101,11 +101,13 @@ export async function cvPhoto({ person: { photo } }: Cv): Promise<HTMLImageEleme
   await image.decode();
   return image;
 }
-/** A CV on paper, in its template. */
-async function cvPages(page: Page): Promise<PrintPage[]> {
-  const cv = readCv(page.json), pages = await layoutCv(cv, page, { photo: await cvPhoto(cv) });
+/** A CV on paper, in its template, or one of its letters. */
+export async function cvPages(page: Page, letterId?: string): Promise<PrintPage[]> {
+  const cv = readCv(page.json), letter = letterId === undefined ? undefined : cv.letters?.find(({ id }) => id === letterId);
+  if (letterId !== undefined && !letter) throw new Error("This letter is no longer here");
+  const pages = await layoutCv(cv, page, { photo: await cvPhoto(cv), letter });
   return pages.map(({ objects, links, spots }, index) => ({
-    id: `${page.id}-${index + 1}`, type: "artboard", name: page.name, width: page.width, height: page.height, links, spots,
+    id: `${letterId ?? page.id}-${index + 1}`, type: "artboard", name: page.name, width: page.width, height: page.height, links, spots,
     json: JSON.stringify(dehydrate({ background: cvTheme(cv).background, objects: objects.map((object) => object.toObject() as Layer) } as CanvasJson)),
   }));
 }

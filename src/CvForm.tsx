@@ -1,8 +1,10 @@
 // The form for what a CV says. Every section and entry can be opened, moved, copied, hidden, and removed.
+import { t, uiLanguage } from "./i18n";
 import { useEffect, useRef, useState } from "react";
 import { ChevronRight, Plus } from "lucide-react";
-import { ENTRY_LIMIT, entryDates, entryTitle, SECTION_LIMIT, sectionKinds, sectionTitle, sectionTitles } from "./cv";
+import { ENTRY_LIMIT, entryDates, entryTitle, SECTION_LIMIT, sectionKinds, sectionTitle } from "./cv";
 import type { Cv, Entry, Person, Section, SectionKind } from "./cv";
+import { cvLanguages } from "./cvLanguage";
 import { cvDesign, showsPhoto } from "./cvDesigns";
 import { copyEntry, copySection, isEmptyBody, kinds, newEntry, newSection, takesText, withEntry, withSection } from "./cvEdit";
 import { Dates, LinkFields, PhotoField, Row, TextField } from "./CvFields";
@@ -19,13 +21,13 @@ type Shared = { edit: Edit; notify: (text: string) => void };
 function PersonFields({ cv, edit, notify }: Shared & { cv: Cv }) {
   const { person } = cv, set = (values: Partial<Person>, key?: string) => edit((now) => ({ ...now, person: { ...now.person, ...values } }), key);
   return <>
-    <TextField label="Full name" field="name" complete="name" value={person.name} onChange={(name) => set({ name }, "name")} />
-    <TextField label="Job title or headline" field="headline" complete="organization-title" value={person.headline} placeholder="Operations manager" onChange={(headline) => set({ headline }, "headline")} />
+    <TextField label={t("Full name")} field="name" complete="name" value={person.name} onChange={(name) => set({ name }, "name")} />
+    <TextField label={t("Job title or headline")} field="headline" complete="organization-title" value={person.headline} placeholder={t("Operations manager")} onChange={(headline) => set({ headline }, "headline")} />
     <div className="cv-pair">
-      <TextField label="Email" field="contact" type="email" mode="email" complete="email" value={person.email} onChange={(email) => set({ email }, "email")} />
-      <TextField label="Phone" type="tel" mode="tel" complete="tel" value={person.phone} onChange={(phone) => set({ phone }, "phone")} />
+      <TextField label={t("Email")} field="contact" type="email" mode="email" complete="email" value={person.email} onChange={(email) => set({ email }, "email")} />
+      <TextField label={t("Phone")} type="tel" mode="tel" complete="tel" value={person.phone} onChange={(phone) => set({ phone }, "phone")} />
     </div>
-    <TextField label="City and country" complete="address-level2" value={person.city} onChange={(city) => set({ city }, "city")} />
+    <TextField label={t("City and country")} complete="address-level2" value={person.city} onChange={(city) => set({ city }, "city")} />
     <LinkFields links={person.links} onChange={(links, key) => set({ links }, key)} />
     <PhotoField photo={person.photo} shown={showsPhoto(cvDesign(cv.look.template))} onChange={(photo) => set({ photo })} notify={notify} />
   </>;
@@ -34,19 +36,19 @@ function PersonFields({ cv, edit, notify }: Shared & { cv: Cv }) {
 function EntryFields({ entry, kind, edit, notify }: Shared & { entry: Entry; kind: SectionKind }) {
   const labels = kinds[kind], change = (values: Partial<Entry>, key: string) => edit((cv) => withEntry(cv, entry.id, (now) => ({ ...now, ...values })), `${entry.id}-${key}`);
   return <>
-    <TextField label={labels.title} field={`${entry.id}/title`} value={entry.title} onChange={(title) => change({ title }, "title")} />
-    {(labels.place || entry.place) && <TextField label={labels.place ?? "Place"} value={entry.place ?? ""} onChange={(place) => change({ place }, "place")} />}
-    {(labels.level || entry.level) && <TextField label="Level (optional)" value={entry.level ?? ""} placeholder={kind === "languages" ? "Fluent" : undefined} onChange={(level) => change({ level }, "level")} />}
+    <TextField label={t(labels.title)} field={`${entry.id}/title`} value={entry.title} onChange={(title) => change({ title }, "title")} />
+    {(labels.place || entry.place) && <TextField label={t(labels.place ?? "Place")} value={entry.place ?? ""} onChange={(place) => change({ place }, "place")} />}
+    {(labels.level || entry.level) && <TextField label={t("Level (optional)")} value={entry.level ?? ""} placeholder={kind === "languages" ? t("Fluent") : undefined} onChange={(level) => change({ level }, "level")} />}
     {(labels.dates !== "none" || entryDates(entry)) && <Dates entry={entry} one={labels.dates === "one" && !entry.from} change={change} />}
-    {(labels.words || entry.text) && <RichText label={labels.words ?? "Details"} value={entry.text} usual="bullet" field={`${entry.id}/text`} notify={notify} onChange={(text) => change({ text }, "text")} />}
+    {(labels.words || entry.text) && <RichText label={t(labels.words ?? "Details")} value={entry.text} usual="bullet" field={`${entry.id}/text`} notify={notify} onChange={(text) => change({ text }, "text")} />}
   </>;
 }
 
 /** Which rows are open, and how to open more. */
 type Opened = { open: Set<string>; toggle: (id: string) => void; goTo: (field: string, inside?: string[]) => void };
 
-function SectionFields({ section, edit, notify, opened: { open, toggle, goTo } }: Shared & { section: Section; opened: Opened }) {
-  const { id, kind, entries = [] } = section, labels = kinds[kind], name = sectionTitle(section), hint = `hint-${id}`, box = useRef<HTMLDivElement>(null);
+function SectionFields({ section, language, edit, notify, opened: { open, toggle, goTo } }: Shared & { section: Section; language: Cv["language"]; opened: Opened }) {
+  const { id, kind, entries = [] } = section, labels = kinds[kind], name = sectionTitle(section, language), hint = `hint-${id}`, box = useRef<HTMLDivElement>(null);
   const change = (values: Partial<Section>, key?: string) => edit((cv) => withSection(cv, id, (now) => ({ ...now, ...values })), key);
   const list = (next: Entry[]) => change({ entries: next });
   const drag = useDrag((from, to) => list(moveItem(entries, from, to)));
@@ -57,22 +59,22 @@ function SectionFields({ section, edit, notify, opened: { open, toggle, goTo } }
   };
   return (
     <div ref={box}>
-      <TextField label="Section title" field={`${id}/title`} value={section.title ?? ""} placeholder={sectionTitles[kind]} onChange={(title) => change({ title }, `${id}-title`)} />
-      {labels.hint && <p className="link-note" id={hint}>{labels.hint}</p>}
-      {takesText(section) && <RichText label={`${name} text`} value={section.text} usual={labels.text === "plain" ? undefined : labels.text} field={`${id}/text`}
+      <TextField label={t("Section title")} field={`${id}/title`} value={section.title ?? ""} placeholder={cvLanguages[language ?? "en"].titles[kind]} onChange={(title) => change({ title }, `${id}-title`)} />
+      {labels.hint && <p className="link-note" id={hint}>{t(labels.hint)}</p>}
+      {takesText(section) && <RichText label={t("{0} text", name)} value={section.text} usual={labels.text === "plain" ? undefined : labels.text} field={`${id}/text`}
         describedBy={labels.hint ? hint : undefined} notify={notify} onChange={(text) => change({ text }, `${id}-text`)} />}
       <div ref={drag.list} className="cv-entries">
         {entries.map((entry, index) => {
-          const title = entryTitle(entry) || `New ${labels.entry}`;
+          const title = entryTitle(entry, language) || t(labels.fresh);
           return (
             <Row key={entry.id} id={entry.id} index={index} count={entries.length} drag={drag} open={open.has(entry.id)} hidden={entry.hidden} title={title}
-              note={[entryDates(entry), entry.level].filter(Boolean).join(" · ") || undefined}
+              note={[entryDates(entry, language), entry.level].filter(Boolean).join(" · ") || undefined}
               onOpen={() => toggle(entry.id)} onMove={(to) => list(moveItem(entries, index, to))}
               onCopy={entries.length < ENTRY_LIMIT ? () => list([...entries.slice(0, index + 1), copyEntry(entry), ...entries.slice(index + 1)]) : undefined}
               onHide={() => edit((cv) => withEntry(cv, entry.id, ({ hidden, ...rest }) => (hidden ? rest : { ...rest, hidden: true })))}
               onRemove={() => {
                 list(entries.filter((item) => item !== entry));
-                notify(`${title} removed. Undo brings it back.`);
+                notify(t("{0} removed. Undo brings it back.", title));
                 requestAnimationFrame(() => box.current?.querySelector<HTMLElement>(".cv-add-entry")?.focus());
               }}>
               <EntryFields entry={entry} kind={kind} edit={edit} notify={notify} />
@@ -81,13 +83,13 @@ function SectionFields({ section, edit, notify, opened: { open, toggle, goTo } }
         })}
       </div>
       {kind !== "profile" && entries.length < ENTRY_LIMIT &&
-        <button type="button" className="text-button cv-add-entry" onClick={addEntry}><Plus size={14} />Add {/^[aeiou]/.test(labels.entry) ? "an" : "a"} {labels.entry}</button>}
+        <button type="button" className="text-button cv-add-entry" onClick={addEntry}><Plus size={14} />{t(labels.add)}</button>}
     </div>
   );
 }
 
 export function CvForm({ cv, edit, target, notify }: Shared & { cv: Cv; target: Target | null }) {
-  const { sections } = cv, root = useRef<HTMLDivElement>(null), wanted = useRef<string | null>(null);
+  const { sections, language } = cv, root = useRef<HTMLDivElement>(null), wanted = useRef<string | null>(null);
   const [open, setOpen] = useState<Set<string>>(() => new Set(["person"])), [adding, setAdding] = useState(false), [turn, setTurn] = useState<number | null>(null);
   const toggle = (id: string) => setOpen((before) => { const next = new Set(before); if (!next.delete(id)) next.add(id); return next; });
   /** Open the rows around a field, then put the cursor in it. */
@@ -117,7 +119,7 @@ export function CvForm({ cv, edit, target, notify }: Shared & { cv: Cv; target: 
   };
   const remove = (section: Section, index: number) => {
     change(sections.filter((item) => item !== section));
-    notify(`${sectionTitle(section)} removed. Undo brings it back.`);
+    notify(t("{0} removed. Undo brings it back.", sectionTitle(section, language)));
     requestAnimationFrame(() => root.current?.querySelectorAll<HTMLElement>(".cv-sections > .cv-row > .cv-row-head > .cv-row-title")[Math.max(0, index - 1)]?.focus());
   };
   const personOpen = open.has("person"), more = sectionKinds.filter((kind) => kind === "custom" || !sections.some((section) => section.kind === kind));
@@ -126,27 +128,27 @@ export function CvForm({ cv, edit, target, notify }: Shared & { cv: Cv; target: 
       <div className={`cv-row ${personOpen ? "open" : ""}`}>
         <div className="cv-row-head">
           <button type="button" className="cv-row-title" aria-expanded={personOpen} onClick={() => toggle("person")}>
-            <ChevronRight size={15} /><span><strong>Contact details</strong>{cv.person.name && <small>{cv.person.name}</small>}</span>
+            <ChevronRight size={15} /><span><strong>{t("Contact details")}</strong>{cv.person.name && <small>{cv.person.name}</small>}</span>
           </button>
         </div>
         {personOpen && <div className="cv-row-body"><PersonFields cv={cv} edit={edit} notify={notify} /></div>}
       </div>
       <div ref={drag.list} className="cv-sections">
         {sections.map((section, index) => (
-          <Row key={section.id} id={section.id} index={index} count={sections.length} drag={drag} open={open.has(section.id)} hidden={section.hidden} title={sectionTitle(section)}
-            note={section.entries?.length ? `${section.entries.length} ${section.entries.length === 1 ? "entry" : "entries"}` : undefined}
+          <Row key={section.id} id={section.id} index={index} count={sections.length} drag={drag} open={open.has(section.id)} hidden={section.hidden} title={sectionTitle(section, language)}
+            note={section.entries?.length ? section.entries.length === 1 ? t("1 entry") : t("{0} entries", section.entries.length) : undefined}
             onOpen={() => toggle(section.id)} onMove={(to) => change(moveItem(sections, index, to))}
             onCopy={sections.length < SECTION_LIMIT ? () => change([...sections.slice(0, index + 1), copySection(section), ...sections.slice(index + 1)]) : undefined}
             onHide={() => edit((now) => withSection(now, section.id, ({ hidden, ...rest }) => (hidden ? rest : { ...rest, hidden: true })))}
             onRemove={() => remove(section, index)}>
-            <SectionFields section={section} edit={edit} notify={notify} opened={{ open, toggle, goTo: (field, inside = []) => goTo(field, inside) }} />
+            <SectionFields section={section} language={language} edit={edit} notify={notify} opened={{ open, toggle, goTo: (field, inside = []) => goTo(field, inside) }} />
           </Row>
         ))}
       </div>
       {sections.length < SECTION_LIMIT && <div className="cv-add">
-        <button type="button" className="panel-export-button" aria-expanded={adding} onClick={() => setAdding(!adding)}><Plus size={14} />Add a section</button>
-        {adding && <div className="cv-kinds" role="group" aria-label="Kinds of section">
-          {more.map((kind) => <button type="button" key={kind} onClick={() => add(kind)}>{kind === "custom" ? "Your own section" : sectionTitles[kind]}</button>)}
+        <button type="button" className="panel-export-button" aria-expanded={adding} onClick={() => setAdding(!adding)}><Plus size={14} />{t("Add a section")}</button>
+        {adding && <div className="cv-kinds" role="group" aria-label={t("Kinds of section")}>
+          {more.map((kind) => <button type="button" key={kind} onClick={() => add(kind)}>{kind === "custom" ? t("Your own section") : cvLanguages[uiLanguage()].titles[kind]}</button>)}
         </div>}
       </div>}
     </div>

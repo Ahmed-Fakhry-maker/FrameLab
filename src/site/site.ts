@@ -49,21 +49,22 @@ if (answers) {
   select("industry").value = known(given.get("industry"), industries);
   select("level").value = known(given.get("level"), levels);
   select("country").value = given.has("country") ? country(given.get("country"))?.code ?? "" : countryOf(navigator.language) ?? "";
+  select("language").value = known(given.get("language"), ["ar"]);
   if (given.get("words") === "example") find<HTMLInputElement>('input[value="example"]', answers)!.checked = true;
   const show = () => {
     const [industry, level, code] = ["industry", "level", "country"].map((name) => select(name).value), place = country(code);
-    const example = find<HTMLInputElement>('input[value="example"]', answers)!.checked, best = suggest(choices, { industry, level, country: code });
+    const arabic = select("language").value === "ar", example = find<HTMLInputElement>('input[value="example"]', answers)!.checked, best = suggest(choices, { industry, level, country: code });
     for (const card of cards) card.hidden = true;
     for (const { id, reasons } of best) {
       const card = cards.find(({ dataset }) => dataset.id === id)!;
-      find<HTMLAnchorElement>("a", card)!.href = startLink({ kind: "cv", template: id, letterPaper: !!place?.letter, example });
+      find<HTMLAnchorElement>("a", card)!.href = startLink({ kind: "cv", template: id, letterPaper: !!place?.letter, example, ...(arabic ? { arabic } : {}) });
       find(".use", card)!.textContent = example ? "Start from this example" : "Use this template";
       find(".why", card)!.textContent = reasons.join(". ");
       card.hidden = false;
       list.append(card);
     }
     advice.textContent = !place ? "" : `${place.name}: your CV will be on ${place.letter ? "US Letter" : "A4"} paper${place.photo === "avoid" ? ", with no photo, as is usual there" : place.photo === "usual" ? ". Many employers there expect a photo" : ""}.`;
-    return { industry, level, country: code, words: example ? "example" : "" };
+    return { industry, level, country: code, words: example ? "example" : "", language: arabic ? "ar" : "" };
   };
   answers.addEventListener("change", () => remember(show()));
   show();

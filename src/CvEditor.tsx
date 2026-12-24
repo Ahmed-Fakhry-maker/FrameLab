@@ -1,26 +1,26 @@
 // The CV editor: a form in three steps beside the pages it makes.
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { later, setUiLanguage, t, uiLanguage, watchUiLanguage } from "./i18n";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { KeyboardEvent, MouseEvent } from "react";
-import { Download, FileText, PencilLine, PenTool, Redo2, Undo2 } from "lucide-react";
+import { Download, FileText, Languages, PencilLine, Redo2, Undo2 } from "lucide-react";
 import { readCv, writeCv } from "./cv";
 import type { Cv } from "./cv";
-import { cvDesign } from "./cvDesigns";
 import { CvDesignPanel } from "./CvDesignPanel";
-import { notices } from "./cvEdit";
 import { CvForm } from "./CvForm";
 import type { Edit, Target } from "./CvForm";
-import { sampleCv, sampleIds } from "./cvSamples";
+import { CvFinish } from "./CvFinish";
+import { CvLetters } from "./CvLetters";
 import type { FlatProps } from "./DocEditor";
 import { Drawing } from "./Drawing";
 import type { PrintPage } from "./docLayout";
-import { PageFields } from "./PageFields";
-import { printPages } from "./print";
+import { cvPages } from "./print";
 import { withSurface } from "./render";
 import { ToolButton } from "./ToolButton";
 
-const steps = [{ id: "content", name: "Content" }, { id: "design", name: "Design" }, { id: "finish", name: "Check and download" }] as const;
+const steps = [{ id: "content", name: later("Content") }, { id: "design", name: later("Design") }, { id: "letters", name: later("Letters") }, { id: "finish", name: later("Finish") }] as const;
+const next = { content: later("Next: Design"), design: later("Next: Letters"), letters: later("Next: Check and download") };
 type Step = (typeof steps)[number]["id"];
-type Sheet = { id: string; picture: HTMLCanvasElement; spots: NonNullable<PrintPage["spots"]> };
+type Sheet = { id: string; json: string; picture: HTMLCanvasElement; spots: NonNullable<PrintPage["spots"]> };
 
 /** The pages, as they export. Clicking words goes to where they are typed. */
 function Pages({ sheets, failed, width, height, onPick }: { sheets: Sheet[] | null; failed: boolean; width: number; height: number; onPick: (field: string) => void }) {
@@ -30,13 +30,13 @@ function Pages({ sheets, failed, width, height, onPick }: { sheets: Sheet[] | nu
     return spots.filter(({ box }) => x >= box.left - 6 && x <= box.left + box.width + 6 && y >= box.top - 3 && y <= box.top + box.height + 3).sort((a, b) => a.box.height - b.box.height)[0];
   };
   const [over, setOver] = useState<{ sheet: string; spot: Sheet["spots"][number] } | null>(null);
-  if (failed) return <p role="alert">This CV could not be drawn.</p>;
-  if (!sheets) return <p role="status">Drawing your CV…</p>;
+  if (failed) return <p role="alert">{t("This page could not be drawn.")}</p>;
+  if (!sheets) return <p role="status">{t("Drawing the page…")}</p>;
   // The form reaches every part with a keyboard, so the pictures are only a shortcut.
   return sheets.map((sheet, index) => (
     <div key={sheet.id} className={`cv-sheet ${over?.sheet === sheet.id ? "over" : ""}`} style={{ maxWidth: width }} onMouseMove={(event) => { const spot = spotAt(event, sheet); if (spot !== over?.spot) setOver(spot ? { sheet: sheet.id, spot } : null); }}
       onMouseLeave={() => setOver(null)} onClick={(event) => { const spot = spotAt(event, sheet); if (spot) onPick(spot.field); }}>
-      <Drawing canvas={sheet.picture} label={`Page ${index + 1} of ${sheets.length}`} />
+      <Drawing canvas={sheet.picture} label={t("Page {0} of {1}", index + 1, sheets.length)} />
       {over?.sheet === sheet.id && <i aria-hidden="true" style={{
         left: `${(over.spot.box.left - 6) / width * 100}%`, top: `${(over.spot.box.top - 3) / height * 100}%`, width: `${(over.spot.box.width + 12) / width * 100}%`, height: `${(over.spot.box.height + 6) / height * 100}%`,
       }} />}
@@ -44,12 +44,15 @@ function Pages({ sheets, failed, width, height, onPick }: { sheets: Sheet[] | nu
   ));
 }
 
-export function CvEditor({ page, pages, pendingRef, onChange, onPage, onTravel, canUndo, canRedo, onCopy, onDelete, onExport, onCustomize, notify }: FlatProps & { onCustomize: () => void }) {
+export function CvEditor({ page, pages, pendingRef, onChange, onPage, onTravel, canUndo, canRedo, onCopy, onDelete, onExport, onCustomize, save, notify }: FlatProps & { onCustomize: () => void; save: (file: Blob, name: string) => void }) {
   const { json, width, height } = page;
   const [cv, setCv] = useState<Cv>(() => readCv(json));
   const live = useRef(cv), saved = useRef(json), waiting = useRef<{ key: string; timer: ReturnType<typeof setTimeout> } | null>(null);
+  const language = useSyncExternalStore(watchUiLanguage, uiLanguage);
   const [step, setStep] = useState<Step>("content"), [showPage, setShowPage] = useState(false), [target, setTarget] = useState<Target | null>(null);
-  const [sheets, setSheets] = useState<Sheet[] | null>(null), [failed, setFailed] = useState(false);
+  /** The letter being written. The pages show it in place of the CV. */
+  const [letterId, setLetterId] = useState<string | null>(null), letter = step === "letters" ? cv.letters?.find(({ id }) => id === letterId) : undefined, shownLetter = letter?.id;
+  const [drawn, setDrawn] = useState<{ letter?: string; sheets: Sheet[] } | null>(null), [failed, setFailed] = useState(false), [advert, setAdvert] = useState("");
   const pane = useRef<HTMLDivElement>(null);
 
   // Undo, another tab, or a file can change the CV from outside. What was typed here comes back unchanged.
@@ -92,20 +95,22 @@ export function CvEditor({ page, pages, pendingRef, onChange, onPage, onTravel, 
   useEffect(() => {
     let current = true;
     const draw = async () => {
-      const drawn: Sheet[] = [];
-      for (const sheet of await printPages({ id: "cv", name: "CV", type: "cv", json: words, width, height })) {
+      const sheets: Sheet[] = [];
+      for (const sheet of await cvPages({ id: "cv", name: "CV", type: "cv", json: words, width, height }, shownLetter)) {
         if (!current) return;
-        drawn.push({ id: sheet.id, spots: sheet.spots ?? [], picture: await withSurface(sheet, (surface) => surface.toCanvasElement(1.5)) });
+        sheets.push({ id: sheet.id, json: sheet.json ?? "", spots: sheet.spots ?? [], picture: await withSurface(sheet, (surface) => surface.toCanvasElement(1.5)) });
       }
-      if (current) { setSheets(drawn); setFailed(false); }
+      if (current) { setDrawn({ letter: shownLetter, sheets }); setFailed(false); }
     };
     const timer = setTimeout(() => { draw().catch(() => { if (current) setFailed(true); }); }, first.current ? 0 : 200);
     first.current = false;
     return () => { current = false; clearTimeout(timer); };
-  }, [words, width, height]);
+  }, [words, width, height, shownLetter]);
+  /** The CV's own pages, unless a letter is still showing. */
+  const sheets = drawn?.sheets ?? null, own = drawn && !drawn.letter ? drawn.sheets : null;
 
   const open = (next: Step) => { setStep(next); setShowPage(false); pane.current?.scrollTo({ top: 0 }); };
-  const goTo = (field: string) => { setStep("content"); setShowPage(false); setTarget((before) => ({ field, turn: (before?.turn ?? 0) + 1 })); };
+  const goTo = (field: string) => { setStep(field.startsWith("letter/") ? "letters" : "content"); setShowPage(false); setTarget((before) => ({ field, turn: (before?.turn ?? 0) + 1 })); };
   /** Undo works on the whole CV from any field, so it never stops at the edge of one. */
   const keys = (event: KeyboardEvent) => {
     const letter = event.key.toLowerCase();
@@ -115,57 +120,45 @@ export function CvEditor({ page, pages, pendingRef, onChange, onPage, onTravel, 
     onTravel(letter === "y" || event.shiftKey ? 1 : -1);
   };
   const choose = (event: KeyboardEvent, index: number) => {
-    const to = { ArrowRight: index + 1, ArrowLeft: index - 1, Home: 0, End: steps.length - 1 }[event.key];
+    const ahead = language === "ar" ? -1 : 1, to = { ArrowRight: index + ahead, ArrowLeft: index - ahead, Home: 0, End: steps.length - 1 }[event.key];
     if (to === undefined || !steps[to]) return;
     event.preventDefault();
     open(steps[to].id);
     document.getElementById(`cv-tab-${steps[to].id}`)?.focus();
   };
-  const found = step === "finish" ? notices(cv, cv.sample && sampleIds.includes(cv.sample) ? sampleCv(cv.sample) : undefined) : [];
-  const design = cvDesign(cv.look.template), count = sheets?.length ?? null;
+  const count = sheets?.length ?? null, side = { lang: language, dir: language === "ar" ? "rtl" : "ltr" }, other = language === "ar" ? "en" : "ar";
   return <>
-    <div className="flat-toolbar" role="toolbar" aria-label="CV tools">
-      <ToolButton label="Undo (Ctrl Z)" icon={Undo2} onRun={() => onTravel(-1)} disabled={!canUndo} />
-      <ToolButton label="Redo (Ctrl Shift Z)" icon={Redo2} onRun={() => onTravel(1)} disabled={!canRedo} />
+    <div className="flat-toolbar" {...side} role="toolbar" aria-label={t("CV tools")}>
+      <ToolButton label={t("Undo (Ctrl Z)")} icon={Undo2} onRun={() => onTravel(-1)} disabled={!canUndo} />
+      <ToolButton label={t("Redo (Ctrl Shift Z)")} icon={Redo2} onRun={() => onTravel(1)} disabled={!canRedo} />
       <span className="flat-space" />
-      <button type="button" className="cv-switch" aria-pressed={showPage} onClick={() => setShowPage(!showPage)}>{showPage ? <PencilLine size={15} /> : <FileText size={15} />}{showPage ? "Back to the form" : "See the page"}</button>
+      <button type="button" className="cv-ui-language" lang={other} onClick={() => setUiLanguage(other)}><Languages size={15} />{other === "ar" ? "العربية" : "English"}</button>
+      <button type="button" className="cv-switch" aria-pressed={showPage} onClick={() => setShowPage(!showPage)}>{showPage ? <PencilLine size={15} /> : <FileText size={15} />}{showPage ? t("Back to the form") : t("See the page")}</button>
     </div>
     <div className={`flat-body cv-editor ${showPage ? "show-page" : ""}`}>
-      <div className="cv-form" onKeyDown={keys}>
-        <div className="cv-steps" role="tablist" aria-label="Steps">
+      <div className="cv-form" {...side} onKeyDown={keys}>
+        <div className="cv-steps" role="tablist" aria-label={t("Steps")}>
           {steps.map(({ id, name }, index) => (
-            <button key={id} id={`cv-tab-${id}`} type="button" role="tab" aria-selected={step === id} aria-controls="cv-step" tabIndex={step === id ? 0 : -1} onClick={() => open(id)} onKeyDown={(event) => choose(event, index)}>{name}</button>
+            <button key={id} id={`cv-tab-${id}`} type="button" role="tab" aria-selected={step === id} aria-controls="cv-step" tabIndex={step === id ? 0 : -1} onClick={() => open(id)} onKeyDown={(event) => choose(event, index)}>{t(name)}</button>
           ))}
         </div>
-        <div ref={pane} id="cv-step" className="cv-form-scroll" role="tabpanel" aria-labelledby={`cv-tab-${step}`}>
+        <div ref={pane} key={language} id="cv-step" className="cv-form-scroll" role="tabpanel" aria-labelledby={`cv-tab-${step}`}>
           {step === "content" ? <CvForm cv={cv} edit={edit} target={target} notify={notify} />
-            : step === "design" ? <CvDesignPanel cv={cv} paper={{ width, height }} count={count} edit={edit} onPaper={(paper) => { flush(); onPage(paper); }} notify={notify} />
-            : <>
-              <section className="properties-section">
-                <div className="section-heading"><h2>Before you send it</h2></div>
-                {found.length ? <ul className="cv-notices">{found.map(({ text, field }, index) => (
-                  <li key={index}><span>{text}</span>{field && <button type="button" className="text-button" onClick={() => goTo(field)}>Go there</button>}</li>
-                ))}</ul> : <p className="link-note">Nothing is missing. Read it once more, or ask someone else to.</p>}
-                <p className="link-note">Employers need the PDF. To change your CV later on another computer, keep a backup too: open <strong>My CVs</strong>.</p>
-                <p className="link-note">{design.info.ats ? "This template suits online applications: one column, and no pictures." : "This template is made for people to read. For online applications, choose one marked ATS-friendly."}</p>
-              </section>
-              <PageFields page={page} kind="CV" onlyPage={pages.length < 2} onPage={onPage} onCopy={onCopy} onDelete={onDelete} onExport={onExport} />
-              <section className="properties-section">
-                <div className="section-heading"><h2>Design it freely</h2></div>
-                <p className="link-note">Make a copy you can move and restyle piece by piece. It is separate: changes you make in this form later will not reach the copy.</p>
-                <button type="button" className="panel-export-button" onClick={onCustomize}><PenTool size={14} />Copy to the design editor</button>
-              </section>
-            </>}
-          {step !== "finish" && <button type="button" className="panel-export-button cv-next" onClick={() => open(step === "content" ? "design" : "finish")}>
-            {step === "content" ? "Next: Design" : <><Download size={14} />Next: Check and download</>}</button>}
+            : step === "design" ? <CvDesignPanel cv={cv} paper={{ width, height }} count={own?.length ?? null} edit={edit} onPaper={(paper) => { flush(); onPage(paper); }} notify={notify} />
+            : step === "letters" ? <CvLetters cv={cv} us={width === 816} open={letterId} onOpen={(id) => { setLetterId(id); pane.current?.scrollTo({ top: 0 }); }} edit={edit} target={target} notify={notify} />
+            : <CvFinish cv={cv} page={page} sheets={own} advert={advert} onAdvert={setAdvert} onlyPage={pages.length < 2} onPage={onPage} onCopy={onCopy} onDelete={onDelete} onExport={onExport}
+              onCustomize={onCustomize} onGo={({ field, design }) => { if (design) open("design"); else if (field) goTo(field); }} onLetter={(id) => { setLetterId(id); open("letters"); }}
+              beforeExport={() => { flush(); return { ...page, json: saved.current }; }} save={save} notify={notify} />}
+          {step !== "finish" && <button type="button" className="panel-export-button cv-next" onClick={() => open(steps[steps.findIndex(({ id }) => id === step) + 1].id)}>
+            {step === "letters" && <Download size={14} />}{t(next[step])}</button>}
         </div>
       </div>
-      <div className="doc-scroll cv-sheets" tabIndex={0} role="region" aria-label="CV pages">
+      <div className="doc-scroll cv-sheets" tabIndex={0} role="region" aria-label={letter ? t("Letter pages") : t("CV pages")}>
         <Pages sheets={sheets} failed={failed} width={width} height={height} onPick={goTo} />
       </div>
     </div>
-    <div className="flat-status">
-      <span role="status">{count ? `${count} ${count === 1 ? "page" : "pages"}` : ""}</span>
+    <div className="flat-status" {...side}>
+      <span role="status">{count ? count === 1 ? t("1 page") : t("{0} pages", count) : ""}</span>
     </div>
   </>;
 }

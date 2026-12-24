@@ -1,5 +1,6 @@
 // A small text box for the words in a CV: paragraphs or a list, with bold, italic, and links.
 // The browser edits it, and every change is read back as plain data.
+import { later, t } from "./i18n";
 import { useEffect, useRef, useState } from "react";
 import type { ClipboardEvent, FormEvent, KeyboardEvent } from "react";
 import { AlignLeft, Bold, Italic, Link2, List, ListOrdered } from "lucide-react";
@@ -13,7 +14,7 @@ import { ToolButton } from "./ToolButton";
 
 type Marks = Omit<Span, "text">;
 const shapes = [
-  { list: undefined, label: "Paragraphs", icon: AlignLeft }, { list: "bullet", label: "Bullet points", icon: List }, { list: "number", label: "Numbered list", icon: ListOrdered },
+  { list: undefined, label: later("Paragraphs"), icon: AlignLeft }, { list: "bullet", label: later("Bullet points"), icon: List }, { list: "number", label: later("Numbered list"), icon: ListOrdered },
 ] as const;
 
 /** Read the lines someone sees in the box. */
@@ -104,7 +105,7 @@ export function RichText({ label, value, usual, field, describedBy, onChange, no
   };
   const openLink = () => {
     const selection = getSelection(), link = linkHere();
-    if (!selection?.rangeCount || !root.current!.contains(selection.anchorNode) || (selection.isCollapsed && !link)) { notify("Select the words to link first."); return; }
+    if (!selection?.rangeCount || !root.current!.contains(selection.anchorNode) || (selection.isCollapsed && !link)) { notify(t("Select the words to link first.")); return; }
     if (link) selection.selectAllChildren(link);
     kept.current = selection.getRangeAt(0).cloneRange();
     setLinking(link?.getAttribute("href") ?? "");
@@ -119,7 +120,7 @@ export function RichText({ label, value, usual, field, describedBy, onChange, no
   const saveLink = (event: FormEvent) => {
     event.preventDefault();
     const address = linking!.trim();
-    if (address && !linkAddress(address)) { notify("Enter a web address, email address, or phone number."); return; }
+    if (address && !linkAddress(address)) { notify(t("Enter a web address, email address, or phone number.")); return; }
     closeLink();
     if (address) document.execCommand("createLink", false, address);
     else document.execCommand("unlink");
@@ -141,22 +142,22 @@ export function RichText({ label, value, usual, field, describedBy, onChange, no
   return (
     <div className="rich">
       <span className="rich-label" aria-hidden="true">{label}</span>
-      <div className="rich-tools" role="toolbar" aria-label={`${label}: style`}>
-        <ToolButton keepFocus label="Bold (Ctrl B)" icon={Bold} active={marks.bold} onRun={() => run("bold")} />
-        <ToolButton keepFocus label="Italic (Ctrl I)" icon={Italic} active={marks.italic} onRun={() => run("italic")} />
-        <ToolButton keepFocus label="Link (Ctrl K)" icon={Link2} active={marks.link} onRun={openLink} />
+      <div className="rich-tools" role="toolbar" aria-label={t("{0}: style", label)}>
+        <ToolButton keepFocus label={t("Bold (Ctrl B)")} icon={Bold} active={marks.bold} onRun={() => run("bold")} />
+        <ToolButton keepFocus label={t("Italic (Ctrl I)")} icon={Italic} active={marks.italic} onRun={() => run("italic")} />
+        <ToolButton keepFocus label={t("Link (Ctrl K)")} icon={Link2} active={marks.link} onRun={openLink} />
         <span className="flat-space" />
         {shapes.map(({ list: shape, label: name, icon }) =>
-          <ToolButton key={name} keepFocus label={name} icon={icon} active={list === shape} onRun={() => give(readLines(root.current!), shape)} />)}
+          <ToolButton key={name} keepFocus label={t(name)} icon={icon} active={list === shape} onRun={() => give(readLines(root.current!), shape)} />)}
       </div>
       {linking !== null && (
         <form className="rich-link" onSubmit={saveLink} onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); closeLink(); } }}>
-          <input type="text" inputMode="url" autoFocus autoCapitalize="none" spellCheck={false} aria-label="Link address" placeholder="example.com" value={linking}
+          <input type="text" inputMode="url" autoFocus autoCapitalize="none" spellCheck={false} aria-label={t("Link address")} placeholder="example.com" value={linking}
             onChange={(event) => setLinking(event.target.value)} />
-          <button type="submit">Save</button><button type="button" onClick={closeLink}>Cancel</button>
+          <button type="submit">{t("Save")}</button><button type="button" onClick={closeLink}>{t("Cancel")}</button>
         </form>
       )}
-      <div ref={root} className="rich-text" data-list={list ?? "none"} data-field={field} contentEditable suppressContentEditableWarning
+      <div ref={root} dir="auto" className="rich-text" data-list={list ?? "none"} data-field={field} contentEditable suppressContentEditableWarning
         role="textbox" aria-multiline="true" aria-label={label} aria-describedby={describedBy}
         onInput={read} onKeyDown={key} onKeyUp={look} onMouseUp={look} onPaste={paste} onDrop={(event) => event.preventDefault()} />
     </div>

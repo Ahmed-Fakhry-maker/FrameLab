@@ -133,9 +133,8 @@ Everything else depends on this.
 
 ### Module 4 · Website and first visit (M)
 
-**Status: built on 23 December 2026, on the branch `cv-data`. Not released.** The editor moved to `/editor/`, and `/` is now the landing page. Two parts differ from the list below:
+**Status: built on 23 December 2026, on the branch `cv-data`. Not released.** The editor moved to `/editor/`, and `/` is now the landing page. One part differs from the list below:
 
-- Importing a CV (4.2.1) is not offered yet, because it needs Module 8.
 - The gallery has the 22 templates with a matching letter. The six newer designs without one are still only in the editor.
 
 The sitemap and full sharing addresses appear once the build knows the site's address, from Vercel or `SITE_URL`. Checks: `scripts/site.test.mjs`, and `acceptance.mjs website mycvs`.
@@ -164,6 +163,8 @@ The sitemap and full sharing addresses appear once the build knows the site's ad
 
 ### Module 5 · CV check (M)
 
+**Status: built on 23 December 2026, on the branch `cv-data`. Not released.** The Finish step shows what to look at, and each finding opens its field. Checks: `scripts/cvcheck.test.mjs` and `acceptance.mjs cvcheck`. Not tried with a real tracking system.
+
 - **5.1 ATS check on the user's own CV**
   - 5.1.1 Move the build rules into code that both the build and the editor use
   - 5.1.2 Check contact details, headings, dates, pictures, and columns
@@ -183,6 +184,8 @@ The sitemap and full sharing addresses appear once the build knows the site's ad
 
 ### Module 6 · Cover letters (S)
 
+**Status: built on 23 December 2026, on the branch `cv-data`. Not released.** Checks: `scripts/letter.test.mjs` and `acceptance.mjs cvletters`.
+
 - **6.1 Letter data:** recipient, company, role, greeting, body, and sign-off
 - **6.2 Shared details:** name, contact, and look come from the CV and follow its changes
 - **6.3 Several letters per CV,** one for each job
@@ -191,6 +194,8 @@ The sitemap and full sharing addresses appear once the build knows the site's ad
 **Done when** changing the CV's template or phone number updates its letters.
 
 ### Module 7 · Export (M)
+
+**Status: built on 23 December 2026, on the branch `cv-data`. Not released.** Checks: `scripts/export.test.mjs` and `acceptance.mjs cvdownload`. Word files were opened in Word. Google Docs was not tried, so that part of "done when" is still open.
 
 - **7.1 PDF**
   - 7.1.1 Language, author, and subject
@@ -207,6 +212,8 @@ The sitemap and full sharing addresses appear once the build knows the site's ad
 
 ### Module 8 · Import (M)
 
+**Status: built on 23 December 2026, on the branch `cv-data`. Not released.** Checks: `scripts/import.test.mjs` and `acceptance.mjs cvimport`. Photos and the old design are not imported. The order of a PDF's text depends on the program that made it, which is why there is a review step.
+
 - **8.1 From an existing CV**
   - 8.1.1 Read PDFs with the existing `src/pdfRead.ts`
   - 8.1.2 Read `.docx` files
@@ -218,6 +225,8 @@ The sitemap and full sharing addresses appear once the build knows the site's ad
 **Done when** a test set of CVs imports with no text lost. Anything that cannot be placed goes to an "Unsorted" section.
 
 ### Module 9 · Languages (L)
+
+**Status: built on 23 December 2026, on the branch `cv-data`. Not released.** Checks: `scripts/bidi.test.mjs`, `scripts/i18n.test.mjs`, `npm run test:cvs`, and `acceptance.mjs cvarabic`. The CV form is translated; the start page, menus, and other tools stay in English. The Arabic wording should be read by a native speaker before release. Arabic words inside an English CV are still a picture with searchable words over it in PDFs.
 
 - **9.1 CV language**
   - 9.1.1 Section titles and dates in the CV's language, separate from the interface
@@ -232,6 +241,8 @@ The sitemap and full sharing addresses appear once the build knows the site's ad
 
 ### Module 10 · Optional online services (L)
 
+**Status: not started.** Each part needs decisions about cost, a server, and privacy.
+
 Decide on this only after modules 1 to 7 are in use.
 
 - **10.1 Writing help with AI:** improve a bullet, shorten a profile, or draft a letter. This needs a small server, usage limits, and clear consent before any text is sent.
@@ -242,6 +253,8 @@ Decide on this only after modules 1 to 7 are in use.
 **Done when** the site still works fully without any of these switched on.
 
 ### Module 11 · Quality, throughout (S per release)
+
+**Status: tests and documents are up to date for modules 1 to 9.** Still open: real phones (11.4), a screen reader, Safari, and Firefox.
 
 - **11.1 Tests:** unit tests for data, layout, and checks, plus browser tests for each module's "done when"
 - **11.2 Accessibility:** keyboard, screen reader, contrast, and reduced motion

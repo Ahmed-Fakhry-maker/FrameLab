@@ -7,7 +7,8 @@ import { freshIds, named } from "./editor.ts";
 import type { DesignObject } from "./editor.ts";
 import { paperOf, paperSizes } from "./paper.ts";
 import { canonical } from "./render.ts";
-import { newCv, writeCv } from "./cv.ts";
+import { isUntouched, newCv, readCv, writeCv } from "./cv.ts";
+import type { Cv } from "./cv.ts";
 import { newDoc, writeDoc } from "./doc.ts";
 import { isFlat, refreshIds } from "./schema.ts";
 import type { Page, PageType } from "./schema.ts";
@@ -62,6 +63,14 @@ const numbered = (name: string, type: PageType) => {
 };
 /** Add an empty CV. */
 export const addCv = () => insertPages([{ id: crypto.randomUUID(), name: numbered("CV", "cv"), type: "cv", width: paperSizes[0].width, height: paperSizes[0].height, json: writeCv(newCv()) }]);
+/** Add a CV read from a file. An empty CV that nobody has typed in makes room for it. */
+export function importCv(cv: Cv, paper: { width: number; height: number }, name: string) {
+  const { pages, activeId, commit } = state(), at = pages.findIndex((page) => page.id === activeId && page.type === "cv" && isUntouched(readCv(page.json)));
+  const page: Page = { id: crypto.randomUUID(), name: clip(name), type: "cv", width: paper.width, height: paper.height, json: writeCv(cv) };
+  if (at < 0) return insertPages([page]);
+  commit(pages.with(at, page), page.id);
+  return page.id;
+}
 /** Add an empty document, on the same paper as the page it was started from. */
 export function addDoc() {
   const { pages, activeId } = state(), current = pages.find((page) => page.id === activeId);

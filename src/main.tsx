@@ -2,6 +2,7 @@ import { createRoot } from "react-dom/client";
 import "@fontsource-variable/dm-sans";
 import "./index.css";
 import App from "./App.tsx";
+import { arabicFonts } from "./arabicFonts.ts";
 import { boot } from "./files.ts";
 import { bundledFonts, loadFonts } from "./fonts.ts";
 import { idle } from "./render.ts";
@@ -11,7 +12,8 @@ import { useProject } from "./store.ts";
 function prepareForOffline() {
   if ((navigator as { connection?: { saveData?: boolean } }).connection?.saveData) return;
   setTimeout(async () => {
-    for (const font of bundledFonts) {
+    // Arabic fonts are larger, and are fetched when a page uses them.
+    for (const font of bundledFonts.filter((name) => !arabicFonts.includes(name))) {
       await idle(2000);
       await loadFonts([font]);
     }

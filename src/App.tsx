@@ -76,12 +76,16 @@ import { SheetEditor } from "./SheetEditor";
 import { readSheet, sheetFromCsv } from "./sheet";
 import type { Chart } from "./sheet";
 import { PdfDialog } from "./PdfDialog";
+import { CvImportDialog } from "./CvImportDialog";
+import { opening } from "./start";
+import { t, uiLanguage } from "./i18n";
 import { cvArtboards, firstPage, printPages } from "./print";
 import { zip } from "./zip";
 import { markManual, paint, replaceFonts } from "./brand";
 import {
   addBlankPage, addBoard, addCv, addDoc, addSheet, duplicatePage, insertObject, insertPages, movePage, nudge, pasteObject, PAGE_LIMIT, removePage, setPageSize,
   toggleGroup, updatePage,
+  importCv,
 } from "./commands";
 import { defaultFonts, loadDesignImage, makeElement, named, palette } from "./editor";
 import type { DesignObject } from "./editor";
@@ -139,7 +143,7 @@ import "./features.css";
 type Tool = "select" | "hand" | "text" | "shapes" | "images" | "templates" | "brand";
 type PdfPages = "one" | "same" | "all";
 type Placement = { x: number; y: number; canvas: Canvas; pageId: string };
-type Modal = "export" | "about" | "shortcuts" | "projects" | "preview" | "resize" | "brand" | "fonts" | "crop" | "cutout" | "erase" | "sort" | "replace" | "pdf" | null;
+type Modal = "export" | "about" | "shortcuts" | "projects" | "preview" | "resize" | "brand" | "fonts" | "crop" | "cutout" | "erase" | "sort" | "replace" | "pdf" | "import" | null;
 /** Artboards beyond this many stay on screen as pictures until they are selected. */
 const LIVE_ARTBOARDS = 6;
 function useMediaQuery(query: string) {
@@ -336,7 +340,7 @@ function App() {
     () => missingFonts(project.pages).filter((font) => !keptFonts.includes(font)), [project.pages, keptFonts]);
   const fontsKey = lostFonts.join("|");
   const [fontsDismissed, setFontsDismissed] = useState("");
-  const [openModal, setOpenModal] = useState<Modal>(null);
+  const [openModal, setOpenModal] = useState<Modal>(() => (opening.importing ? "import" : null));
   // Unavailable fonts ask for a decision once, whenever no other dialog is open.
   const modal: Modal = openModal ?? (fontsKey && fontsKey !== fontsDismissed ? "fonts" : null);
   const setModal = useCallback((next: Modal) => {
@@ -996,7 +1000,10 @@ function App() {
       // A document can have many pages of its own.
       for (const { id } of pages) sheets.push(...await drawn(s.pages.find((item) => item.id === id) ?? page));
       const title = `${slug(s.name)}${pages.length > 1 ? "" : `-${slug(flat ? page.name : sheets[0].name)}`}`;
-      if (format === "PDF") saveFile(await exportPdf(sheets, Number(exportScale), s.name, flat || pdfLayout === "full" ? undefined : pdfLayout), `${title}.pdf`);
+      if (format === "PDF" && pages.length === 1 && page.type === "cv") {
+        const { blob, name } = await (await import("./cvFiles")).cvFile(page, "cv", undefined, "pdf");
+        saveFile(blob, name);
+      } else if (format === "PDF") saveFile(await exportPdf(sheets, Number(exportScale), s.name, flat || pdfLayout === "full" ? undefined : pdfLayout), `${title}.pdf`);
       else {
         const files: Blob[] = [];
         // Browsers cannot draw pictures much over 16,000 pixels, which a large whiteboard reaches.
@@ -1452,6 +1459,10 @@ function App() {
             <button onClick={() => { setMenu(false); void startCv(); }}>
               <IdCard size={15} />
               New CV
+            </button>
+            <button onClick={() => { commit(); setModal("import"); setMenu(false); }}>
+              <FileUp size={15} />
+              Import a CV
             </button>
             <button onClick={() => void downloadProject()}>
               <Download size={15} />
@@ -1966,7 +1977,7 @@ function App() {
         >
           {activePage.type === "doc" ? <DocEditor key={activePage.id} page={activePage} {...flatProps} />
             : activePage.type === "sheet" ? <SheetEditor key={activePage.id} page={activePage} {...flatProps} onImport={(file) => void openCsv(file)} onPlace={(chart, page) => void placeChart(chart, page)} save={saveFile} />
-            : activePage.type === "cv" ? <CvEditor key={activePage.id} page={activePage} {...flatProps} onCustomize={() => void customizeCv()} />
+            : activePage.type === "cv" ? <CvEditor key={activePage.id} page={activePage} {...flatProps} onCustomize={() => void customizeCv()} save={saveFile} />
             : <>
           <div className="canvas-toolbar">
             <div className="toolbar-group">
@@ -2894,7 +2905,7 @@ function App() {
       {toast && (
         <div className="toast" role="status">
           <CheckCheck size={17} />
-          {toast}
+          <span dir="auto">{toast}</span>
           <button
             onClick={() => setToast("")}
             aria-label="Dismiss notification"
@@ -2906,7 +2917,7 @@ function App() {
       {modal && (
         <div className="modal-backdrop" onClick={() => setModal(null)}>
           <div
-            className={`modal ${modal === "shortcuts" ? "shortcuts-modal" : modal === "preview" ? "preview-modal" : modal === "brand" ? "brand-modal" : modal === "sort" ? "sort-modal" : modal === "pdf" ? "pdf-modal" : modal === "projects" ? "cvs-modal" : ""}`}
+            className={`modal ${modal === "shortcuts" ? "shortcuts-modal" : modal === "preview" ? "preview-modal" : modal === "brand" ? "brand-modal" : modal === "sort" ? "sort-modal" : modal === "pdf" ? "pdf-modal" : modal === "projects" ? "cvs-modal" : modal === "import" ? "import-modal" : ""}`}
             role="dialog"
             aria-modal="true"
             aria-label={
@@ -2934,6 +2945,8 @@ function App() {
                           ? "Erase an object"
                           : modal === "pdf"
                           ? "Import a PDF"
+                          : modal === "import"
+                          ? "Import a CV"
                           : modal === "replace"
                           ? "Open another project"
                           : "Keyboard shortcuts"
@@ -3000,6 +3013,12 @@ function App() {
                 setModal(null);
                 showPage(insertPages(pages), `${pages.length} ${pages.length === 1 ? "page" : "pages"} imported. Double-click text to change it.`);
               }} />
+            ) : modal === "import" ? (
+              <div className="cv-side" lang={uiLanguage()} dir={uiLanguage() === "ar" ? "rtl" : "ltr"}><CvImportDialog pages={project.pages} onCreate={(cv, paper, name, unsure) => {
+                setModal(null);
+                importCv(cv, paper, name);
+                notify(unsure ? t("Your CV is in the form. Check the parts that were marked.") : t("Your CV is in the form. Read it once, then choose a template under Design."));
+              }} /></div>
             ) : modal === "replace" && incoming ? (
               <>
                 <div className="modal-icon"><FolderOpen size={23} /></div>
@@ -3155,7 +3174,7 @@ function App() {
             ) : (
               <MyCvs pages={project.pages} activeId={project.activeId} thumbnails={thumbnails} onTravel={travel} onError={notify}
                 onOpen={(id) => { setModal(null); project.navigate(id); focusBoard(id, zoom); }}
-                onNew={() => { setModal(null); void startCv(); }} onBackup={downloadProject} onOpenFile={() => importing.current?.click()} />
+                onNew={() => { setModal(null); void startCv(); }} onImport={() => setModal("import")} onBackup={downloadProject} onOpenFile={() => importing.current?.click()} />
             )}
           </div>
         </div>

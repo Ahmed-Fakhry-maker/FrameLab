@@ -4,11 +4,14 @@ import { StaticCanvas, Textbox } from "fabric";
 import type { FabricObject } from "fabric";
 import { addAsset, assetUrl } from "../../src/assets.ts";
 import { bodyText, contacts, entryDates, entryTitle, newCv, parseCv, sectionTitle, shownSections } from "../../src/cv.ts";
-import type { Cv, CvLook, Entry } from "../../src/cv.ts";
-import { a4, cvDesigns, letter, showsPhoto } from "../../src/cvDesigns.ts";
+import type { Cv, CvLook, Entry, Letter } from "../../src/cv.ts";
+import { a4, cvDesigns, letter as letterPaper, showsPhoto } from "../../src/cvDesigns.ts";
+import { wordsOf } from "../../src/cvLanguage.ts";
 import { fitCv, layoutCv } from "../../src/cvLayout.ts";
 import type { CvPage } from "../../src/cvLayout.ts";
 import { sampleCv, sampleIds, samplePhoto } from "../../src/cvSamples.ts";
+import { addressLines, greetingOf, letterDate, signOffOf } from "../../src/cvLetter.ts";
+import { sampleLetter } from "../../src/letterSamples.ts";
 import { serialize, withSurface } from "../../src/render.ts";
 import { refreshIds } from "../../src/schema.ts";
 
@@ -47,24 +50,26 @@ function awkwardCv(): Cv {
     ],
   });
 }
-const letters = (text: string) => [...text.toLowerCase().replace(/[\s·|:,–]/g, "")].sort().join("");
-function expected(cv: Cv) {
+const letters = (text: string) => [...text.toLowerCase().replace(/[\s·|:,،–]/g, "")].sort().join("");
+function expected(cv: Cv, letter?: Letter, us = false) {
   const { person } = cv, text = [person.name, person.headline, ...contacts(person).map((way) => way.text)];
+  if (letter) return [...text, letterDate(letter, cv, us), ...addressLines(letter), greetingOf(letter, cv), bodyText(letter.text), signOffOf(letter, cv, us), person.name].join("");
   for (const section of shownSections(cv)) {
-    text.push(sectionTitle(section), bodyText(section.text));
-    for (const entry of section.entries ?? []) text.push(entryTitle(entry), entry.level ?? "", entryDates(entry), bodyText(entry.text));
+    text.push(sectionTitle(section, cv.language), bodyText(section.text));
+    for (const entry of section.entries ?? []) text.push(entryTitle(entry, cv.language), entry.level ?? "", entryDates(entry, cv.language), bodyText(entry.text));
   }
   return text.join("");
 }
 const nameOf = (object: FabricObject) => (object as FabricObject & { layerName?: string }).layerName;
 /** What is wrong with a drawn CV. */
-function problemsOf(cv: Cv, pages: CvPage[], paper: { width: number; height: number }) {
+function problemsOf(cv: Cv, pages: CvPage[], paper: { width: number; height: number }, letter?: Letter) {
+  const wanted = expected(cv, letter, paper.width === letterPaper.width);
   const problems: string[] = [], texts = pages.map(({ objects }) => objects.filter((object) => object instanceof Textbox));
   const words = texts.flat().filter((text) => nameOf(text) !== "Page note");
-  const own = words.map(({ text }) => text).join(""), titled = words.some(({ text, layerName }: Textbox & { layerName?: string }) => layerName === "Section title" && text.toLowerCase() === "contact") ? "contact" : "";
-  if (letters(own) !== letters(expected(cv) + titled)) problems.push(`words differ: ${letters(own).length} letters drawn, ${letters(expected(cv) + titled).length} expected`);
+  const own = words.map(({ text }) => text).join(""), titled = words.some(({ text, layerName }: Textbox & { layerName?: string }) => layerName === "Section title" && text.toLowerCase() === wordsOf(cv).contact.toLowerCase()) ? wordsOf(cv).contact : "";
+  if (letters(own) !== letters(wanted + titled)) problems.push(`words differ: ${letters(own).length} letters drawn, ${letters(wanted + titled).length} expected`);
   // A word divided over two lines must not show a gap when both parts end up on one.
-  const source = [expected(cv), ...cv.person.links.map(({ address }) => address)].join(" ").toLowerCase();
+  const source = [wanted, ...cv.person.links.map(({ address }) => address)].join(" ").toLowerCase();
   for (const text of words) for (const row of (text as unknown as { _textLines: string[][] })._textLines) {
     const parts = row.join("").toLowerCase().split(/\s+/).filter(Boolean);
     parts.slice(1).forEach((part, at) => { if (source.includes(parts[at] + part) && !source.includes(`${parts[at]} ${part}`)) problems.push(`"${parts[at]} ${part}" has a gap in it`); });
@@ -77,9 +82,9 @@ function problemsOf(cv: Cv, pages: CvPage[], paper: { width: number; height: num
       const x = Math.min(a.left + a.width, b.left + b.width) - Math.max(a.left, b.left), y = Math.min(a.top + a.height, b.top + b.height) - Math.max(a.top, b.top);
       if (x > 1 && y > 2) problems.push(`page ${index + 1}: "${a.text.text.slice(0, 30)}" is over "${b.text.text.slice(0, 30)}" by ${Math.round(y)}`);
     }));
-    if (!page.some((text) => nameOf(text) !== "Page note") && expected(cv)) problems.push(`page ${index + 1} is empty`);
+    if (!page.some((text) => nameOf(text) !== "Page note") && wanted) problems.push(`page ${index + 1} is empty`);
     // Every title needs some of its words under it or beside it.
-    const stranded = boxes.some((title) => nameOf(title.text) === "Section title" && !boxes.some(({ text, top, height, left, width }) => ["Details", "Job title", "Dates"].includes(nameOf(text) ?? "") && top + height > title.top + 2 && left + width > title.left && left < title.left + 400));
+    const stranded = boxes.some((title) => nameOf(title.text) === "Section title" && !boxes.some(({ text, top, height, left, width }) => ["Details", "Job title", "Dates"].includes(nameOf(text) ?? "") && top + height > title.top + 2 && (cv.language ? left < title.left + title.width && left + width > title.left + title.width - 400 : left + width > title.left && left < title.left + 400)));
     if (stranded) problems.push(`page ${index + 1} ends with a title`);
   });
   return problems;
@@ -95,6 +100,7 @@ export async function checkCvs(saved: Record<string, string>) {
   photo.src = photos["portrait-sage"].src;
   await photo.decode();
   const long = longCv(), awkward = awkwardCv(), short = parseCv({ ...nothing(), person: { ...nothing().person, name: "Jo Li" }, sections: [{ id: "p", kind: "profile", text: { lines: [line("Hello.")] } }] });
+  const arabic = sampleCv("arabic"), longArabic: Cv = { ...arabic, sections: arabic.sections.map((section) => section.kind === "experience" ? { ...section, entries: Array.from({ length: 5 }, (_, round) => section.entries!.map((entry) => ({ ...entry, id: `${entry.id}-${round}` }))).flat() } : section) };
   for (const design of cvDesigns) {
     const own = sampleIds.includes(design.id) ? sampleCv(design.id) : sampleCv("cv-portrait");
     // The library's file must be what this code draws now.
@@ -112,8 +118,9 @@ export async function checkCvs(saved: Record<string, string>) {
       void canvas.dispose();
     }
     const cases: [string, Cv, Partial<CvLook>, { width: number; height: number }][] = [
-      ["empty", nothing(), {}, a4], ["short", short, {}, a4], ["normal", own, {}, design.size], ["other paper", own, {}, design.size === a4 ? letter : a4], ["long", long, {}, a4], ["awkward", awkward, {}, a4],
-      ["large", long, { size: 1.25, spacing: 1.5, margin: "wide" }, letter], ["small", long, { size: 0.8, spacing: 0.6, margin: "narrow" }, a4], ["awkward and large", awkward, { size: 1.25, margin: "wide" }, letter],
+      ["empty", nothing(), {}, a4], ["short", short, {}, a4], ["normal", own, {}, design.size], ["other paper", own, {}, design.size === a4 ? letterPaper : a4], ["long", long, {}, a4], ["awkward", awkward, {}, a4],
+      ["large", long, { size: 1.25, spacing: 1.5, margin: "wide" }, letterPaper], ["small", long, { size: 0.8, spacing: 0.6, margin: "narrow" }, a4], ["awkward and large", awkward, { size: 1.25, margin: "wide" }, letterPaper],
+      ["Arabic", arabic, {}, a4], ["long Arabic", longArabic, { size: 1.15 }, a4], ["awkward Arabic", { ...awkward, language: "ar" }, {}, letterPaper],
     ];
     for (const [name, words, look, paper] of cases) {
       const cv = { ...words, look: { ...words.look, ...look, template: design.id } };
@@ -122,6 +129,16 @@ export async function checkCvs(saved: Record<string, string>) {
         problems.push(...problemsOf(cv, pages, paper).slice(0, 4).map((problem) => `${design.id}, ${name}${picture ? ", photo" : ""}: ${problem}`));
         if (!picture) (counts[design.id] ??= []).push(pages.length);
       }
+    }
+    // Letters use the same header, on one page unless they are long.
+    const said = sampleLetter("cv-classic")!, points: Letter = { id: "points", text: { list: "number", lines: many(5, (index) => `Reason ${index + 1}`) } };
+    const wordy: Letter = { ...said, date: "2027-01-14", text: { lines: Array.from({ length: 9 }, () => said.text!.lines).flat() } };
+    for (const [name, letter, words, look, paper, most] of [
+      ["letter", { ...said, date: "2027-01-14" }, own, {}, design.size, 1], ["empty letter", { id: "none" }, nothing(), {}, a4, 1], ["list letter", points, own, {}, a4, 1], ["Arabic letter", { ...sampleLetter("arabic")!, date: "2027-01-14" }, arabic, {}, a4, 1], ["long letter", wordy, own, { size: 1.25, margin: "wide" }, letterPaper, 9], ["awkward letter", { ...said, recipient: awkward.person.name }, awkward, {}, a4, 3],
+    ] as [string, Letter, Cv, Partial<CvLook>, { width: number; height: number }, number][]) for (const picture of showsPhoto(design) ? [photo, undefined] : [undefined]) {
+      const cv = { ...words, look: { ...words.look, ...look, template: design.id } }, pages = await layoutCv(cv, paper, { photo: picture, letter });
+      problems.push(...problemsOf(cv, pages, paper, letter).slice(0, 4).map((problem) => `${design.id}, ${name}${picture ? ", photo" : ""}: ${problem}`));
+      if (pages.length > most) problems.push(`${design.id}: ${name} takes ${pages.length} pages`);
     }
     if (counts[design.id][4] < 3) problems.push(`${design.id}: the long CV has only ${counts[design.id][4]} pages`);
   }
@@ -136,10 +153,10 @@ export async function checkCvs(saved: Record<string, string>) {
   return { problems, counts, fitted, seconds: Math.round((performance.now() - started) / 100) / 10 };
 }
 /** Pictures of one design, for looking at. */
-export async function drawCv(id: string, which: "normal" | "long" | "awkward", scale = 0.5) {
-  const own = sampleIds.includes(id) ? sampleCv(id) : sampleCv("cv-portrait"), cv = { long: longCv, awkward: awkwardCv, normal: () => own }[which](), photo = new Image();
+export async function drawCv(id: string, which: "normal" | "long" | "awkward" | "letter" | "arabic" | "arabicLetter", scale = 0.5) {
+  const own = sampleIds.includes(id) ? sampleCv(id) : sampleCv("cv-portrait"), cv = { long: longCv, awkward: awkwardCv, normal: () => own, letter: () => own, arabic: () => sampleCv("arabic"), arabicLetter: () => sampleCv("arabic") }[which](), letter = which === "letter" || which === "arabicLetter" ? { ...sampleLetter(which === "letter" ? "cv-classic" : "arabic")!, date: "2027-01-14" } : undefined, photo = new Image();
   photo.src = "/templates/media/portrait-sage.jpg";
   await photo.decode();
-  const pages = await layoutCv({ ...cv, look: { ...cv.look, template: id } }, a4, { photo });
+  const pages = await layoutCv({ ...cv, look: { ...cv.look, template: id } }, a4, { photo, letter });
   return Promise.all(pages.map(({ objects }) => withSurface({ ...a4, json: JSON.stringify({ background: "#ffffff", objects: objects.map((object) => object.toObject()) }) }, (canvas) => canvas.toDataURL({ format: "png", multiplier: scale }))));
 }

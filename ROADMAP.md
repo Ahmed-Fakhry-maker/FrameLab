@@ -1,5 +1,7 @@
 # FrameLab implementation roadmap
 
+> **Since 22 December 2026, FrameLab focuses on professional CVs.** Current work follows the [CV plan](docs/CV-PLAN.md). The 16-category goal below is kept as a record of the design tools and is no longer the target.
+
 Target **12 of 16 Canva feature categories (75%)**. This measures coverage of the agreed list. It does not measure parity with Canva’s depth. Each category gets one vote, including combined items like websites and email. Count it only when all its acceptance checks pass in a released build. Existing partial features and infrastructure earn no credit.
 
 The proposed first release lets a designer choose an editable template, apply a brand, adjust photography, and produce several sizes without rebuilding the layout. Later releases add presentation, document, data, publishing, and team workflows.

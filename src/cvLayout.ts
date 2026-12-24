@@ -2,8 +2,12 @@
 // bottom as a row of blocks, using the real height of every text, and goes on at the top of the next page.
 import { Textbox } from "fabric";
 import type { FabricObject } from "fabric";
+import { arabicFont } from "./arabicFonts.ts";
+import { wordsOf } from "./cvLanguage.ts";
+import type { CvLanguage } from "./cvLanguage.ts";
 import { contacts, entryDates, entryTitle, lineText, sectionTitle, shownSections, bodyText } from "./cv.ts";
-import type { Body, Cv, CvLook, Entry, Section } from "./cv.ts";
+import type { Body, Cv, CvLook, Entry, Letter, Section } from "./cv.ts";
+import { addressLines, greetingOf, letterDate, signOffOf } from "./cvLetter.ts";
 import { cvDesign, tighter } from "./cvDesigns.ts";
 import type { Across, ColumnLook, CvDesign } from "./cvDesigns.ts";
 import { joinSpans } from "./doc.ts";
@@ -22,6 +26,8 @@ export type Spot = { box: Bounds; field: string };
 export type CvPage = { objects: FabricObject[]; links: { box: Bounds; address: string }[]; spots: Spot[] };
 type Options = {
   photo?: HTMLImageElement;
+  /** Write this letter under the CV's header, instead of the CV itself. */
+  letter?: Letter;
   /** Put links on the layers themselves, for artboards. Otherwise every address on a line opens on its own. */
   layerLinks?: boolean;
 };
@@ -70,15 +76,19 @@ class Writer {
   private theme: Theme;
   private look: CvLook;
   private layerLinks: boolean;
-  constructor(theme: Theme, look: CvLook, layerLinks: boolean) { this.theme = theme; this.look = look; this.layerLinks = layerLinks; }
+  private language?: CvLanguage;
+  private words: ReturnType<typeof wordsOf>;
+  constructor(theme: Theme, { look, language }: Cv, layerLinks: boolean) { this.theme = theme; this.look = look; this.layerLinks = layerLinks; this.language = language; this.words = wordsOf({ language }); }
 
   space = (gap: number) => gap * this.look.spacing;
   private style(style: TextStyle): TextStyle {
     const { size, line = 1.16 } = style, { size: scale, spacing } = this.look;
     // Some heading fonts have no bold, and a browser's imitation of one is smudged.
     const plain = style.font === "heading" && oneWeight.includes(this.theme.heading);
-    return { ...style, ...(plain ? { weight: "400" } : {}), size: Math.round(size * scale * 100) / 100, line: line > 1 ? 1 + (line - 1) * spacing : line };
+    return { ...style, ...(plain ? { weight: "400" } : {}), size: Math.round(size * scale * this.grown(style) * 100) / 100, line: line > 1 ? 1 + (line - 1) * spacing : line };
   }
+  /** Amiri's letters are small for their size. */
+  private grown = ({ font }: TextStyle) => this.language === "ar" && this.theme[font === "heading" ? "heading" : "body"] === "Amiri" ? 1.14 : 1;
   private draw(lines: Span[][], { x, width }: Column, style: TextStyle, marked: boolean) {
     const styles: LetterStyles = {};
     let any = false;
@@ -92,7 +102,7 @@ class Writer {
       }
       return lineText(line);
     }).join("\n");
-    return drawText(this.theme, text, { left: x, top: 0, width }, style, any ? styles : undefined);
+    return drawText(this.theme, text, { left: x, top: 0, width }, this.words.rtl ? { ...style, rtl: true } : style, any ? styles : undefined);
   }
   /**
    * A block of text. `lines` never lose anything: a word wider than the column is divided over several
@@ -164,11 +174,12 @@ class Writer {
       return { ...block, height: block.height + down, parts: [...(line ? [line(0)] : []), { object: block.parts[0].object, down }], keep: true, beside: true, split: undefined };
     }
     if (!line) return { ...block, keep: true, split: undefined };
-    const under = whole(block.height);
+    // Arabic letters reach further down.
+    const under = whole(block.height) + (this.words.rtl ? 3 : 0);
     return { ...block, height: under + 6, parts: [...block.parts, line(under + 5)], keep: true, split: undefined };
   }
   private section(section: Section, whole: Column, look: ColumnLook, first: boolean): Block[] {
-    const title = { ...this.title(sectionTitle(section), whole, look, first), field: `${section.id}/title` }, blocks: Block[] = [title];
+    const title = { ...this.title(sectionTitle(section, this.language), whole, look, first), field: `${section.id}/title` }, blocks: Block[] = [title];
     const { aside, gutter = 0 } = look, inset = aside ?? gutter;
     const column = { x: whole.x + inset, width: whole.width - inset };
     // Beside a title there is only the line above it to clear.
@@ -178,9 +189,9 @@ class Writer {
     if (section.text) blocks.push(details(section.text, start ?? 11, `${section.id}/text`));
     const entries = section.entries ?? [], opening = (gap: number) => (blocks.length > 1 ? gap : start ?? gap);
     // Something with only a name and a level takes one line.
-    if (entries.length && (section.kind === "languages" || section.kind === "skills") && entries.every((entry) => !entry.place && !entry.text && !entryDates(entry))) {
+    if (entries.length && (section.kind === "languages" || section.kind === "skills") && entries.every((entry) => !entry.place && !entry.text && !entryDates(entry, this.language))) {
       const lines = entries.map(({ title: name, level }) => [name, level].filter(Boolean).join(": "));
-      blocks.push(details({ lines: (look.inline ? [lines.join(", ")] : lines).map((text) => [{ text }]) }, opening(11), `${entries[0].id}/title`));
+      blocks.push(details({ lines: (look.inline ? [lines.join(this.words.comma)] : lines).map((text) => [{ text }]) }, opening(11), `${entries[0].id}/title`));
       return blocks;
     }
     entries.forEach((entry, index) => {
@@ -191,7 +202,7 @@ class Writer {
   }
   /** The title and dates of a job. */
   private entry(entry: Entry, column: Column, gutter: number, look: ColumnLook, gap: number): Block[] {
-    const dates = entryDates(entry), title = [entryTitle(entry), entry.level].filter(Boolean).join(" · "), keep = !!entry.text;
+    const dates = entryDates(entry, this.language), title = [entryTitle(entry, this.language), entry.level].filter(Boolean).join(" · "), keep = !!entry.text;
     const job: TextStyle = { size: 15, weight: "700", line: 1.3, ...look.job, name: "Job title" };
     const when: TextStyle = { size: 13.5, line: 1.45, ...look.dates, name: "Dates" };
     const alone = (value: string, place: Column, style: TextStyle, above: number): Block => ({ ...this.text(value, place, style, above), keep });
@@ -210,11 +221,24 @@ class Writer {
     }
     return [{ ...this.text(title, column, job, gap), keep: true }, alone(dates, column, when, 4)];
   }
+  /** A cover letter, from its date to its signature. */
+  letter(letter: Letter, cv: Cv, column: Column, us: boolean, weight: TextStyle["weight"]): Block[] {
+    const style: TextStyle = column.width < 560 ? { size: 14, line: 1.55, name: "Details" } : { size: 15, line: 1.6, name: "Details" }, { text } = letter;
+    const part = (value: string | Span[][], gap: number, field: string, more: Partial<TextStyle> = {}): Block => ({ ...this.text(value, column, { ...style, ...more }, gap), field: `letter/${field}` });
+    const date = letterDate(letter, cv, us), reader = addressLines(letter).join("\n"), lines = text ? written(text).filter((line) => lineText(line).trim()) : [];
+    return [
+      ...(date ? [part(date, 0, "date")] : []), ...(reader ? [part(reader, 18, "recipient")] : []), { ...part(greetingOf(letter, cv), 26, "greeting"), keep: true },
+      // Each paragraph may go on over the page. A list is one text, so its numbers count on.
+      ...(text?.list && lines.length ? [part(lines, 14, "text", { list: text.list })] : lines.map((line) => part([line], 14, "text"))),
+      { ...part(signOffOf(letter, cv, us), 26, "signOff"), keep: true },
+      ...(cv.person.name ? [{ ...this.text(cv.person.name, column, { size: 22, font: "heading", color: "primary", line: 1.2, ...(weight ? { weight } : {}), name: "Signature" }, 12), field: "name" }] : []),
+    ];
+  }
   /** Contact details one under another, for a side column. */
   contact(cv: Cv, column: Column, look: ColumnLook): Block[] {
     const ways = contacts(cv.person);
     if (!ways.length) return [];
-    return [this.title("Contact", column, look, true),
+    return [this.title(this.words.contact, column, look, true),
       ...ways.map((way, index) => this.text([[way]], column, { size: 14, line: 1.5, ...look.details, name: "Details" }, index ? 3 : 11))].map((block) => ({ ...block, field: "contact" }));
   }
   /** Contact details on one line, or on more when they need it, without splitting any of them. */
@@ -268,13 +292,18 @@ function divideWords(line: Span[], fits: (word: string, bold: boolean) => boolea
 function linkBoxes(object: Textbox, lines: Span[][], x: number) {
   if (!lines.some((line) => line.some(({ link }) => link))) return [];
   const letters = lines.map(lettersOf), boxes: { box: Bounds; address: string }[] = [];
+  const rtl = object.direction === "rtl";
   for (const { line, offset, top, height, letters: places } of textRows(object)) {
     let open: { box: Bounds; address: string } | undefined;
-    places.forEach(({ left, right }, index) => {
+    places.forEach((place, index) => {
+      // Columns are measured from where lines start. That is the right edge for Arabic.
+      const left = rtl ? object.width - place.right : place.left, right = rtl ? object.width - place.left : place.right;
       const link = letters[line][offset + index]?.link, address = link && linkAddress(link);
       if (!address) { open = undefined; return; }
       if (open?.address !== address) boxes.push(open = { address, box: { left: x + left, top, width: 0, height } });
-      open.box.width = x + right - open.box.left;
+      const from = Math.min(open.box.left, x + left), to = Math.max(open.box.left + open.box.width, x + right);
+      open.box.left = from;
+      open.box.width = to - from;
     });
   }
   return boxes;
@@ -338,13 +367,20 @@ function recolored(design: CvDesign, { colors }: CvLook): CvDesign {
     ...(side ? { side: { ...side, ...(panels.side ? { panel: panels.side } : {}) } } : {}),
   };
 }
-export const cvTheme = (cv: Cv, design = cvDesign(cv.look.template)): Theme => ({ ...design.theme, ...cv.look.colors, ...cv.look.fonts });
+export function cvTheme(cv: Cv, design = cvDesign(cv.look.template)): Theme {
+  const theme = { ...design.theme, ...cv.look.colors, ...cv.look.fonts };
+  // The other fonts have no Arabic letters.
+  return cv.language === "ar" ? { ...theme, heading: arabicFont(theme.heading), body: arabicFont(theme.body) } : theme;
+}
 
 /** Draw a CV in its template. There is always at least one page. */
-export async function layoutCv(cv: Cv, paper: Paper, { photo, layerLinks = false }: Options = {}): Promise<CvPage[]> {
-  const design = recolored(cvDesign(cv.look.template), cv.look), { header, main, side } = design, theme = cvTheme(cv, design), { person } = cv;
+export async function layoutCv(cv: Cv, paper: Paper, { photo, letter, layerLinks = false }: Options = {}): Promise<CvPage[]> {
+  const design = recolored(cvDesign(cv.look.template), cv.look), { header } = design,
+    // A letter keeps the side column only when it holds the contact details. Otherwise it has the whole width.
+    side = letter && !design.side?.contact ? undefined : design.side,
+    main = letter && design.side && !side ? { ...design.main, left: Math.min(design.main.left ?? 60, design.side.left ?? 60), right: Math.min(design.main.right ?? 60, design.side.right ?? 60) } : design.main, theme = cvTheme(cv, design), { person } = cv;
   await loadFonts([theme.heading, theme.body]);
-  const writer = new Writer(theme, cv.look, layerLinks), shift = shifts[cv.look.margin], down = shift / 2;
+  const words = wordsOf(cv), writer = new Writer(theme, cv, layerLinks), shift = shifts[cv.look.margin], down = shift / 2;
   const later = LATER + down, bottom = paper.height - BOTTOM - down;
   const placed: Placed[] = [], pictures: FabricObject[] = [];
   /** Write one header line, and give back where it ends. */
@@ -375,7 +411,7 @@ export async function layoutCv(cv: Cv, paper: Paper, { photo, layerLinks = false
   };
 
   // Which sections go in the side column: the kinds it is made for, and short notes with their own title.
-  const shown = shownSections(cv);
+  const shown = letter ? [] : shownSections(cv);
   const aside = side ? shown.filter(({ kind, entries, text }) => side.takes.includes(kind) || (kind === "custom" && !entries && bodyText(text).length < 240)) : [];
   const rest = shown.filter((section) => !aside.includes(section));
   const sideBlocks = (column: Column) => {
@@ -402,12 +438,16 @@ export async function layoutCv(cv: Cv, paper: Paper, { photo, layerLinks = false
     const line = drawRule(theme, { left: place.x, top: 0, width: paper.width - place.x * 2 }, "primary", height);
     placed.push({ page: 0, top: edge, block: { gap: 0, height, parts: [{ object: line, down: 0 }], links: [] } });
     under = edge + height;
+  } else if (letter && !header.panel && !side && main.look.rule !== null) {
+    const { x, width } = move(main), edge = whole(Math.max(y, stackEnd, spot ? spot.top + spot.size : 0) + 16);
+    placed.push({ page: 0, top: edge, block: { gap: 0, height: 1, parts: [{ object: drawRule(theme, { left: x, top: 0, width }, "secondary"), down: 0 }], links: [] } });
+    under = edge + 1;
   }
   if (header.panel) under = whole(Math.max(y + writer.space(header.panel.under), stackEnd + 12, spot ? spot.top * 2 + spot.size : 0));
   else if (spot) under = Math.max(under, spot.top + spot.size);
-  const start = whole(under + writer.space(header.below));
+  const start = whole(under + writer.space(letter ? 30 : header.below));
   if (side?.first && side.top === undefined) drawSide(start);
-  placed.push(...flow(writer.sections(rest, move(main), main.look), start, later, bottom));
+  placed.push(...flow(letter ? writer.letter(letter, cv, move(main), paper.width === 816, header.name.weight) : writer.sections(rest, move(main), main.look), start, later, bottom));
   if (side && !side.first) drawSide(side.top === undefined ? start : sideTop());
 
   const count = Math.max(0, ...placed.map(({ page }) => page)) + 1;
@@ -434,9 +474,14 @@ export async function layoutCv(cv: Cv, paper: Paper, { photo, layerLinks = false
     }
     if (index && !cv.look.unnumbered) {
       const line = move(main), foot = (value: string, side: "left" | "right") =>
-        drawText(theme, value, { left: side === "left" ? line.x : line.x + line.width - 110, top: bottom + 14, width: side === "left" ? line.width - 120 : 110 }, { size: 11, align: side, name: "Page note" });
-      const note = foot(`Page ${index + 1} of ${count}`, "right");
+        drawText(theme, value, { left: side === "left" ? line.x : line.x + line.width - 110, top: bottom + 14, width: side === "left" ? line.width - 120 : 110 }, { size: 11, align: side, name: "Page note", ...(words.rtl ? { rtl: true } : {}) });
+      const note = foot(words.page(index + 1, count), "right");
       objects.push(...(person.name ? [foot(person.name.length > 60 ? `${person.name.slice(0, 59)}…` : person.name, "left")] : []), note);
+    }
+    // Arabic pages are the same design seen in a mirror, with text that starts at the right.
+    if (words.rtl) {
+      for (const object of objects) { object.set({ left: paper.width - object.left - object.getScaledWidth() }); object.setCoords(); }
+      for (const { box } of [...links, ...spots]) box.left = paper.width - box.left - box.width;
     }
     pages.push({ objects, links, spots });
   }

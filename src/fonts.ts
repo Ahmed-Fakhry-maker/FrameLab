@@ -1,4 +1,17 @@
 import { cache } from "fabric";
+import { ARABIC_RANGE } from "./arabicFonts.ts";
+import amiriRegular from "@fontsource/amiri/files/amiri-latin-400-normal.woff2?url";
+import amiriBold from "@fontsource/amiri/files/amiri-latin-700-normal.woff2?url";
+import amiriArabicRegular from "@fontsource/amiri/files/amiri-arabic-400-normal.woff2?url";
+import amiriArabicBold from "@fontsource/amiri/files/amiri-arabic-700-normal.woff2?url";
+import cairoRegular from "@fontsource/cairo/files/cairo-latin-400-normal.woff2?url";
+import cairoBold from "@fontsource/cairo/files/cairo-latin-700-normal.woff2?url";
+import cairoArabicRegular from "@fontsource/cairo/files/cairo-arabic-400-normal.woff2?url";
+import cairoArabicBold from "@fontsource/cairo/files/cairo-arabic-700-normal.woff2?url";
+import tajawalRegular from "@fontsource/tajawal/files/tajawal-latin-400-normal.woff2?url";
+import tajawalBold from "@fontsource/tajawal/files/tajawal-latin-700-normal.woff2?url";
+import tajawalArabicRegular from "@fontsource/tajawal/files/tajawal-arabic-400-normal.woff2?url";
+import tajawalArabicBold from "@fontsource/tajawal/files/tajawal-arabic-700-normal.woff2?url";
 import bebasRegular from "@fontsource/bebas-neue/files/bebas-neue-latin-400-normal.woff2?url";
 import caveatRegular from "@fontsource/caveat/files/caveat-latin-400-normal.woff2?url";
 import caveatBold from "@fontsource/caveat/files/caveat-latin-700-normal.woff2?url";
@@ -22,12 +35,15 @@ import { readCv } from "./cv.ts";
 import { isFlat, walkLayers } from "./schema.ts";
 import type { CanvasJson, Page } from "./schema.ts";
 
-type FontFile = { weight: "400" | "700"; url: string };
+type FontFile = { weight: "400" | "700"; url: string; /** The letters it is for, when a family has more than one file. */ range?: string };
 const files = (regular: string, bold?: string): FontFile[] =>
   [{ weight: "400", url: regular }, ...(bold ? [{ weight: "700" as const, url: bold }] : [])];
+const arabic = (regular: string, bold: string): FontFile[] => files(regular, bold).map((file) => ({ ...file, range: ARABIC_RANGE }));
 /** Every bundled family is published under the SIL Open Font License. */
 const bundled: Record<string, FontFile[]> = {
+  Amiri: [...files(amiriRegular, amiriBold), ...arabic(amiriArabicRegular, amiriArabicBold)],
   "Bebas Neue": files(bebasRegular),
+  Cairo: [...files(cairoRegular, cairoBold), ...arabic(cairoArabicRegular, cairoArabicBold)],
   Caveat: files(caveatRegular, caveatBold),
   "DM Sans": files(dmSansRegular, dmSansBold),
   "DM Serif Display": files(dmSerifRegular),
@@ -37,19 +53,22 @@ const bundled: Record<string, FontFile[]> = {
   Oswald: files(oswaldRegular, oswaldBold),
   "Playfair Display": files(playfairRegular, playfairBold),
   "Space Grotesk": files(spaceRegular, spaceBold),
+  Tajawal: [...files(tajawalRegular, tajawalBold), ...arabic(tajawalArabicRegular, tajawalArabicBold)],
 };
 export const bundledFonts = Object.keys(bundled);
 export const systemFonts = ["Arial", "Courier New", "Georgia", "Times New Roman", "Verdana"];
 const generic = new Set(["serif", "sans-serif", "monospace", "cursive", "fantasy", "system-ui"]);
 
 const loading = new Map<string, Promise<void>>();
+/** Whether anything has used a bundled font yet. */
+export const loadedFont = (family: string) => loading.has(family);
 export function loadFont(family: string): Promise<void> {
   const sources = bundled[family];
   if (!sources) return Promise.resolve();
   let pending = loading.get(family);
   if (!pending) {
-    pending = Promise.all(sources.map(async ({ weight, url }) => {
-      const face = new FontFace(family, `url("${url}") format("woff2")`, { weight });
+    pending = Promise.all(sources.map(async ({ weight, url, range }) => {
+      const face = new FontFace(family, `url("${url}") format("woff2")`, { weight, ...(range ? { unicodeRange: range } : {}) });
       document.fonts.add(await face.load());
     })).then(() => cache.clearFontCache(family), () => { loading.delete(family); });
     loading.set(family, pending);
@@ -112,11 +131,11 @@ export function suggestFont(family: string) {
 /** Font faces for an exported SVG, so artwork looks the same without FrameLab. */
 export async function fontFaces(families: Iterable<string>) {
   const rules: string[] = [];
-  for (const family of families) for (const { weight, url } of bundled[family] ?? []) {
+  for (const family of families) for (const { weight, url, range } of bundled[family] ?? []) {
     const bytes = new Uint8Array(await (await fetch(url)).arrayBuffer());
     let binary = "";
     for (const byte of bytes) binary += String.fromCharCode(byte);
-    rules.push(`@font-face{font-family:"${family}";font-weight:${weight};src:url(data:font/woff2;base64,${btoa(binary)}) format("woff2")}`);
+    rules.push(`@font-face{font-family:"${family}";font-weight:${weight};${range ? `unicode-range:${range};` : ""}src:url(data:font/woff2;base64,${btoa(binary)}) format("woff2")}`);
   }
   return rules.join("");
 }

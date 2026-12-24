@@ -463,16 +463,34 @@ const samples: Record<string, Sample> = {
   },
 };
 
+/** The example for CVs in Arabic, in any template. */
+export const ARABIC_SAMPLE = "arabic";
+const arabic: Sample = {
+  person: { name: "نور الشامي", headline: "مديرة عمليات", email: "nour@alshami.example", phone: "+971 4 555 0131", city: "دبي، الإمارات", links: [] },
+  sections: [
+    profile("مديرة عمليات لديها تسع سنوات من الخبرة في الخدمات اللوجستية لقطاع الأغذية والتجزئة. أبسّط طريقة تخطيط الفرق لأسبوع العمل، وأبحث عن دور إقليمي في شركة تنمو بعناية."),
+    experience([
+      ["مديرة عمليات", "شركة الواحة للأغذية", "2021 – present", "خفضت التوصيلات المتأخرة من 12% إلى 3% بإعادة بناء خطة المسارات الأسبوعية\nأقود فريقًا من 24 شخصًا في مستودعين ومكتب لخدمة العملاء\nنقلت جرد المخزون من الورق إلى نظام SAP خلال ثلاثة أشهر"],
+      ["مشرفة وردية", "أسواق النخيل", "2017 – 2021", "درّبت 40 موظفًا جديدًا وخفضت ترك العمل في الشهر الأول إلى النصف\nأدرت الوردية المسائية في موقع يشحن 9,000 طلب يوميًا"],
+      ["مساعدة مستودع", "أسواق النخيل", "2015 – 2017", "جهزت الطلبات وراجعتها، ثم درّبت زملائي على ذلك"],
+    ]),
+    education([["بكالوريوس إدارة أعمال", "جامعة المثال", "2011 – 2015", "بتقدير جيد جدًا. مشروع التخرج عن تقليل الهدر في التخزين المبرد."]]),
+    skills("تخطيط المسارات والورديات\nإدارة ميزانيات حتى 5 ملايين درهم\nMicrosoft Excel وPower BI وأنظمة المستودعات\nتدريب المشرفين الجدد"),
+    languages("العربية: اللغة الأم\nالإنجليزية: بطلاقة"),
+  ],
+};
+
 export const sampleIds = Object.keys(samples);
+export const hasSample = (id: string) => id === ARABIC_SAMPLE || id in samples;
 export const samplePhoto = (id: string) => samples[id]?.photo;
 /** A CV filled with a template's sample words, and marked so they can be found again. Its photo is added by whoever has the file. */
 export function sampleCv(id: string): Cv {
-  const sample = samples[id];
+  const sample = id === ARABIC_SAMPLE ? arabic : samples[id];
   if (!sample) throw new Error(`No sample CV called ${id}`);
   return structuredClone({
     person: sample.person,
     sections: sample.sections.map((section) => section.entries
       ? { ...section, entries: section.entries.map((item, index) => ({ ...item, id: `${section.id}-${index + 1}` })) } : section),
-    look: newLook(id), sample: id,
+    look: newLook(id === ARABIC_SAMPLE ? undefined : id), sample: id, ...(id === ARABIC_SAMPLE ? { language: "ar" as const } : {}),
   });
 }

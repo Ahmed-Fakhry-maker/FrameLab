@@ -1,23 +1,25 @@
 // What the CV form does to a CV, and the choices it offers. No browser code.
+import { later, t } from "./i18n.ts";
 import { contrast } from "./brand.ts";
 import { sampleLeft, sectionTitle, shownSections } from "./cv.ts";
 import type { Body, Cv, Entry, Section, SectionKind } from "./cv.ts";
+import type { Finding } from "./cvCheck.ts";
 import type { FontRole, ListKind, PaletteRole } from "./schema.ts";
 
-type Labels = { /** What one entry is called. */ entry: string; title: string; place?: string; /** Has a level, such as "fluent". */ level?: true; /** Has one date instead of two, or none. */ dates?: "one" | "none"; words?: string };
-/** How each kind of section is filled in. */
+type Labels = { /** On the button that adds one. */ add: string; /** One without a title yet. */ fresh: string; title: string; place?: string; /** Has a level, such as "fluent". */ level?: true; /** Has one date instead of two, or none. */ dates?: "one" | "none"; words?: string };
+/** How each kind of section is filled in. Its words are translated where they are shown. */
 export const kinds: Record<SectionKind, Labels & { /** Starts as words of its own, in this shape. */ text?: ListKind | "plain"; hint?: string }> = {
-  profile: { entry: "entry", title: "Title", text: "plain", hint: "Two or three sentences: what you do, for how long, and what you want next." },
-  experience: { entry: "job", title: "Job title", place: "Employer", words: "What you did", hint: "Start with your latest job. Say what changed because of your work, with numbers if you have them." },
-  education: { entry: "course", title: "Qualification", place: "School or university", words: "Details" },
-  skills: { entry: "skill", title: "Skill", level: true, dates: "none", text: "bullet", hint: "One skill on each line." },
-  languages: { entry: "language", title: "Language", level: true, dates: "none" },
-  certificates: { entry: "certificate", title: "Certificate", place: "Who gave it", dates: "one", words: "Details" },
-  projects: { entry: "project", title: "Project", place: "Client or team", words: "What you did" },
-  publications: { entry: "publication", title: "Title", place: "Publisher or journal", dates: "one", text: "number", words: "Details" },
-  volunteering: { entry: "role", title: "Role", place: "Organization", words: "What you did" },
-  awards: { entry: "award", title: "Award", place: "Who gave it", dates: "one", words: "Details" },
-  custom: { entry: "entry", title: "Title", place: "Place", text: "plain", words: "Details" },
+  profile: { add: later("Add an entry"), fresh: later("New entry"), title: later("Title"), text: "plain", hint: later("Two or three sentences: what you do, for how long, and what you want next.") },
+  experience: { add: later("Add a job"), fresh: later("New job"), title: later("Job title"), place: later("Employer"), words: later("What you did"), hint: later("Start with your latest job. Say what changed because of your work, with numbers if you have them.") },
+  education: { add: later("Add a course"), fresh: later("New course"), title: later("Qualification"), place: later("School or university"), words: later("Details") },
+  skills: { add: later("Add a skill"), fresh: later("New skill"), title: later("Skill"), level: true, dates: "none", text: "bullet", hint: later("One skill on each line.") },
+  languages: { add: later("Add a language"), fresh: later("New language"), title: later("Language"), level: true, dates: "none" },
+  certificates: { add: later("Add a certificate"), fresh: later("New certificate"), title: later("Certificate"), place: later("Who gave it"), dates: "one", words: later("Details") },
+  projects: { add: later("Add a project"), fresh: later("New project"), title: later("Project"), place: later("Client or team"), words: later("What you did") },
+  publications: { add: later("Add a publication"), fresh: later("New publication"), title: later("Title"), place: later("Publisher or journal"), dates: "one", text: "number", words: later("Details") },
+  volunteering: { add: later("Add a role"), fresh: later("New role"), title: later("Role"), place: later("Organization"), words: later("What you did") },
+  awards: { add: later("Add an award"), fresh: later("New award"), title: later("Award"), place: later("Who gave it"), dates: "one", words: later("Details") },
+  custom: { add: later("Add an entry"), fresh: later("New entry"), title: later("Title"), place: later("Place"), text: "plain", words: later("Details") },
 };
 export const newEntry = (): Entry => ({ id: crypto.randomUUID(), title: "" });
 /** A new section, ready to type in. */
@@ -76,21 +78,28 @@ export const fontPairs: Record<FontRole, string>[] = [
   ["Inter", "Inter"], ["Montserrat", "Inter"], ["DM Sans", "DM Sans"], ["Space Grotesk", "DM Sans"], ["Oswald", "Inter"],
   ["Lora", "DM Sans"], ["Lora", "Lora"], ["Playfair Display", "Lora"], ["DM Serif Display", "DM Sans"],
 ].map(([heading, body]) => ({ heading, body }));
+export const arabicPairs: typeof fontPairs = [
+  ["Cairo", "Cairo"], ["Tajawal", "Tajawal"], ["Cairo", "Tajawal"], ["Amiri", "Amiri"], ["Amiri", "Cairo"], ["Amiri", "Tajawal"],
+].map(([heading, body]) => ({ heading, body }));
 
 // Before sending
 
-export type Notice = { text: string; /** Where to fix it. */ field?: string };
+const mostlyArabic = (cv: Cv) => {
+  const words = JSON.stringify([cv.person.name, cv.person.headline, shownSections(cv)]);
+  return (words.match(/\p{Script=Arabic}/gu)?.length ?? 0) > (words.match(/[A-Z]/g)?.length ?? 0) * 8;
+};
 /** What someone would want to know before sending this CV. `sample` is the one it started from. */
-export function notices(cv: Cv, sample?: Cv): Notice[] {
-  const { person } = cv, found: Notice[] = [], shown = shownSections(cv);
-  if (!person.name.trim()) found.push({ text: "Your name is missing.", field: "name" });
-  if (!person.email.trim() && !person.phone.trim()) found.push({ text: "There is no email address or phone number.", field: "contact" });
-  if (!shown.length) found.push({ text: "No section has anything in it yet." });
+export function notices(cv: Cv, sample?: Cv): Finding[] {
+  const { person } = cv, found: Finding[] = [], shown = shownSections(cv);
+  if (!person.name.trim()) found.push({ text: t("Your name is missing."), field: "name" });
+  if (!person.email.trim() && !person.phone.trim()) found.push({ text: t("There is no email address or phone number."), field: "contact" });
+  if (!shown.length) found.push({ text: t("No section has anything in it yet.") });
   const left = sample ? sampleLeft(cv, sample) : [], most = left.length > 6 ? 5 : 6;
   for (const { section, text } of left.slice(0, most))
-    found.push({ text: `Example text is still here: “${text.length > 60 ? `${text.slice(0, 59)}…` : text}”`, field: section ? `${section}/title` : text === person.name ? "name" : "contact" });
-  if (left.length > most) found.push({ text: `${left.length - most} more pieces of example text are still here.` });
-  const hidden = cv.sections.filter((section) => section.hidden).map(sectionTitle);
-  if (hidden.length) found.push({ text: `Hidden, so not in the file: ${hidden.join(", ")}.` });
+    found.push({ text: t("Example text is still here: “{0}”", text.length > 60 ? `${text.slice(0, 59)}…` : text), field: section ? `${section}/title` : text === person.name ? "name" : "contact" });
+  if (left.length > most) found.push({ text: t("{0} more pieces of example text are still here.", left.length - most) });
+  if (!cv.language && mostlyArabic(cv)) found.push({ text: t("This CV is in Arabic, but its language is set to English. Choose Arabic, so that lines start on the right."), design: true });
+  const hidden = cv.sections.filter((section) => section.hidden).map((section) => sectionTitle(section, cv.language));
+  if (hidden.length) found.push({ text: t("Hidden, so not in the file: {0}.", hidden.join(", ")) });
   return found;
 }

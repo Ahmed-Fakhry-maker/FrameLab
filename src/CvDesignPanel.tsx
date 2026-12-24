@@ -1,4 +1,5 @@
 // How a CV looks: its template, colors, fonts, size, and paper. What it says stays the same.
+import { t } from "./i18n";
 import { useEffect, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { Minimize2, RotateCcw } from "lucide-react";
@@ -6,7 +7,10 @@ import { newLook, readCv, sizeRange, spacingRange, writeCv } from "./cv";
 import type { Cv, CvLook } from "./cv";
 import { cvDesign, cvDesigns, families, showsPhoto } from "./cvDesigns";
 import type { CvDesign } from "./cvDesigns";
-import { colorThemes, fontPairs, readable } from "./cvEdit";
+import { arabicFont } from "./arabicFonts";
+import { arabicPairs, colorThemes, fontPairs, readable } from "./cvEdit";
+import { cvLanguageCodes, cvLanguages } from "./cvLanguage";
+import type { CvLanguage } from "./cvLanguage";
 import type { Edit } from "./CvForm";
 import { cvTheme, fitCv } from "./cvLayout";
 import { Drawing } from "./Drawing";
@@ -43,13 +47,13 @@ function DesignCard({ design, cv, paper: { width, height }, chosen, onChoose }: 
     });
     return () => { current = false; };
   }, [near, json, width, height]);
-  const note = [design.info.ats ? "ATS-friendly" : "", showsPhoto(design) ? "Photo" : ""].filter(Boolean).join(" · ");
+  const note = [design.info.ats ? t("ATS-friendly") : "", showsPhoto(design) ? t("Photo") : ""].filter(Boolean).join(" · ");
   return (
     <button ref={card} type="button" className="cv-design" aria-pressed={chosen} onClick={onChoose}>
       <span className="cv-design-picture" style={{ aspectRatio: `${width} / ${height}` }}>
-        {picture ? <Drawing canvas={picture} /> : failed ? <small>No preview</small> : null}
+        {picture ? <Drawing canvas={picture} /> : failed ? <small>{t("No preview")}</small> : null}
       </span>
-      <strong>{design.name}</strong>{note && <small>{note}</small>}
+      <strong lang="en">{design.name}</strong>{note && <small>{note}</small>}
     </button>
   );
 }
@@ -75,7 +79,7 @@ function ColorField({ label, value, onChange }: { label: string; value: string; 
         setDarkened(color === picked ? null : color);
         onChange(color);
       }} />
-      {darkened === value && <span className="link-note" role="status">Made darker, so it can be read.</span>}
+      {darkened === value && <span className="link-note" role="status">{t("Made darker, so it can be read.")}</span>}
     </label>
   );
 }
@@ -93,65 +97,72 @@ export function CvDesignPanel({ cv, paper, count, edit, onPaper, notify }: {
       const drawn = readCv(writeCv(cv)), fitted = await fitCv(drawn, paper, await cvPhoto(drawn));
       // Someone may have changed the CV in the meantime.
       if (latest.current !== cv) return;
-      if (fitted) { change(fitted); notify("Your CV now fits on one page."); }
-      else notify("There is too much here for one page in text people can read. Shorten or hide something first.");
-    } catch { notify("The size could not be worked out. Your CV has not changed."); }
+      if (fitted) { change(fitted); notify(t("Your CV now fits on one page.")); }
+      else notify(t("There is too much here for one page in text people can read. Shorten or hide something first."));
+    } catch { notify(t("The size could not be worked out. Your CV has not changed.")); }
     finally { setFitting(false); }
   };
   const own = (role: "primary" | "accent") => (color: string) => change({ colors: { ...look.colors, [role]: color } }, role);
   const sameColors = (colors: Record<string, string>) => !!look.colors && Object.entries(colors).every(([role, color]) => look.colors![role as "primary"] === color);
-  const pair = look.fonts ? fontPairs.findIndex(({ heading, body }) => theme.heading === heading && theme.body === body) : -1;
+  const arabic = cv.language === "ar", pairs = arabic ? arabicPairs : fontPairs, [heading, body] = [design.theme.heading, design.theme.body].map((font) => (arabic ? arabicFont(font) : font));
+  const pair = look.fonts ? pairs.findIndex(({ heading, body }) => theme.heading === heading && theme.body === body) : -1;
   const size = paperSizes.find(({ width, height }) => width === paper.width && height === paper.height);
   return <>
     <section className="properties-section">
-      <div className="section-heading"><h2>Colors</h2></div>
-      <div className="cv-themes" role="group" aria-label="Color themes">
+      <div className="section-heading"><h2>{t("Colors")}</h2></div>
+      <div className="cv-themes" role="group" aria-label={t("Color themes")}>
         <button type="button" aria-pressed={!look.colors} onClick={() => change({ colors: undefined })}>
-          <i style={{ "--one": design.theme.primary, "--two": design.theme.accent } as CSSProperties} />Template</button>
+          <i style={{ "--one": design.theme.primary, "--two": design.theme.accent } as CSSProperties} />{t("Template")}</button>
         {colorThemes.map(({ name, colors }) => (
           <button type="button" key={name} aria-pressed={sameColors(colors)} onClick={() => change({ colors })}>
-            <i style={{ "--one": colors.primary, "--two": colors.accent } as CSSProperties} />{name}</button>
+            <i style={{ "--one": colors.primary, "--two": colors.accent } as CSSProperties} />{t(name)}</button>
         ))}
       </div>
       <div className="flat-pair">
-        <ColorField label="Main color" value={theme.primary} onChange={own("primary")} />
-        <ColorField label="Second color" value={theme.accent} onChange={own("accent")} />
+        <ColorField label={t("Main color")} value={theme.primary} onChange={own("primary")} />
+        <ColorField label={t("Second color")} value={theme.accent} onChange={own("accent")} />
       </div>
     </section>
     <section className="properties-section">
-      <div className="section-heading"><h2>Text and page</h2></div>
-      <label className="stacked-field">Fonts
-        <select value={!look.fonts ? "template" : pair < 0 ? "own" : pair} onChange={(event) => change({ fonts: fontPairs[Number(event.target.value)] })}>
-          <option value="template">Template: {design.theme.heading}{design.theme.heading === design.theme.body ? "" : ` and ${design.theme.body}`}</option>
-          {look.fonts && pair < 0 && <option value="own">{theme.heading} and {theme.body}</option>}
-          {fontPairs.map(({ heading, body }, index) => <option key={index} value={index}>{heading === body ? heading : `${heading} and ${body}`}</option>)}
+      <div className="section-heading"><h2>{t("Text and page")}</h2></div>
+      <label className="stacked-field">{t("Language of the CV")}
+        <select value={cv.language ?? "en"} data-cv-language onChange={(event) => { const next = event.target.value as CvLanguage; edit((now) => ({ ...now, language: next === "en" ? undefined : next })); }}>
+          {cvLanguageCodes.map((code) => <option key={code} value={code} lang={code}>{cvLanguages[code].name}</option>)}
+        </select>
+        <span className="link-note">{t("For section titles, dates, and which side lines start on. Your own words are not translated.")}</span>
+      </label>
+      <label className="stacked-field">{t("Fonts")}
+        <select value={!look.fonts ? "template" : pair < 0 ? "own" : pair} onChange={(event) => change({ fonts: pairs[Number(event.target.value)] })}>
+          <option value="template">{heading === body ? t("Template: {0}", heading) : t("Template: {0} and {1}", heading, body)}</option>
+          {look.fonts && pair < 0 && <option value="own">{t("{0} and {1}", theme.heading, theme.body)}</option>}
+          {pairs.map(({ heading, body }, index) => <option key={index} value={index}>{heading === body ? heading : t("{0} and {1}", heading, body)}</option>)}
         </select>
       </label>
-      <Slider label="Text size" value={look.size} range={sizeRange} onChange={(value) => change({ size: value }, "size")} />
-      <Slider label="Spacing" value={look.spacing} range={spacingRange} onChange={(value) => change({ spacing: value }, "spacing")} />
+      <Slider label={t("Text size")} value={look.size} range={sizeRange} onChange={(value) => change({ size: value }, "size")} />
+      <Slider label={t("Spacing")} value={look.spacing} range={spacingRange} onChange={(value) => change({ spacing: value }, "spacing")} />
       <div className="flat-pair">
-        <label className="stacked-field">Margins
+        <label className="stacked-field">{t("Margins")}
           <select value={look.margin} onChange={(event) => change({ margin: event.target.value as CvLook["margin"] })}>
-            <option value="narrow">Narrow</option><option value="normal">Normal</option><option value="wide">Wide</option>
+            <option value="narrow">{t("Narrow")}</option><option value="normal">{t("Normal")}</option><option value="wide">{t("Wide")}</option>
           </select>
         </label>
-        <label className="stacked-field">Paper
+        <label className="stacked-field">{t("Paper")}
           <select value={size?.name ?? ""} onChange={(event) => { const next = paperSizes.find(({ name }) => name === event.target.value); if (next) onPaper({ width: next.width, height: next.height }); }}>
-            {!size && <option value="">Custom</option>}
+            {!size && <option value="">{t("Custom")}</option>}
             {paperSizes.map(({ name }) => <option key={name}>{name}</option>)}
           </select>
         </label>
       </div>
-      <button type="button" className="panel-export-button" onClick={() => void fit()} disabled={fitting || !count || count < 2} aria-busy={fitting}><Minimize2 size={14} />{fitting ? "Fitting…" : "Fit to one page"}</button>
-      {resized && <button type="button" className="panel-export-button" onClick={() => change({ size: usual.size, spacing: usual.spacing, margin: usual.margin })}><RotateCcw size={14} />Reset size and spacing</button>}
-      <label className="cv-check"><input type="checkbox" checked={!look.unnumbered} onChange={(event) => change({ unnumbered: event.target.checked ? undefined : true })} />Name and page number on later pages</label>
+      <button type="button" className="panel-export-button" onClick={() => void fit()} disabled={fitting || !count || count < 2} aria-busy={fitting}><Minimize2 size={14} />{fitting ? t("Fitting…") : t("Fit to one page")}</button>
+      {resized && <button type="button" className="panel-export-button" onClick={() => change({ size: usual.size, spacing: usual.spacing, margin: usual.margin })}><RotateCcw size={14} />{t("Reset size and spacing")}</button>}
+      <label className="cv-check"><input type="checkbox" checked={!look.unnumbered} onChange={(event) => change({ unnumbered: event.target.checked ? undefined : true })} />{t("Name and page number on later pages")}</label>
     </section>
     <section className="properties-section">
-      <div className="section-heading"><h2>Template</h2></div>
-      <p className="cv-design-hint">Your words stay the same in every template.</p>
+      <div className="section-heading"><h2>{t("Template")}</h2></div>
+      <p className="cv-design-hint">{t("Your words stay the same in every template.")}</p>
       {families.map((family) => (
-        <div key={family} role="group" aria-label={family}>
-          <h3 className="cv-design-family">{family}</h3>
+        <div key={family} role="group" aria-label={t(family)}>
+          <h3 className="cv-design-family">{t(family)}</h3>
           <div className="cv-designs">
             {cvDesigns.filter((item) => item.family === family).map((item) =>
               <DesignCard key={item.id} design={item} cv={cv} paper={paper} chosen={design === item} onChoose={() => { if (design !== item) change({ template: item.id }); }} />)}

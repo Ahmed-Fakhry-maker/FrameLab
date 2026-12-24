@@ -6,6 +6,7 @@ import { dehydrate, embedMedia, hydrate, toDataUrl } from "./assets.ts";
 import { exportSVG } from "./editor.ts";
 import { fontFaces, fontsIn, loadFonts } from "./fonts.ts";
 import type { HandoutLayout } from "./handout.ts";
+import type { PdfInfo } from "./pdf.ts";
 import { renderFullPhotos } from "./photoRender.ts";
 import type { CanvasJson, Page } from "./schema.ts";
 
@@ -71,7 +72,7 @@ export async function exportPage(page: Surface, format: Exclude<ExportFormat, "P
   });
 }
 /** Write one or more artboards as a single PDF with real text. */
-export const exportPdf = async (pages: Page[], scale: number, title: string, handout?: HandoutLayout) => {
+export const exportPdf = async (pages: Page[], scale: number, title: string, handout?: HandoutLayout, info?: PdfInfo) => {
   const { writePdf } = await import("./pdf.ts");
-  return handout ? (await import("./handout.ts")).writeHandout(pages, scale, title, handout, writePdf) : writePdf(pages, scale, title);
+  return handout ? (await import("./handout.ts")).writeHandout(pages, scale, title, handout, writePdf) : writePdf(pages, scale, title, info);
 };

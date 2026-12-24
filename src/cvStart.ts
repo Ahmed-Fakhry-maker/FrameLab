@@ -44,21 +44,21 @@ export function suggest(choices: Choice[], { industry, level, country: code }: A
 
 /** Something new to open in the editor. */
 export type Start =
-  | { kind: "cv"; template: string; /** US Letter paper instead of A4. */ letterPaper?: boolean; /** Filled in with sample words. */ example?: boolean; /** With the matching cover letter. */ withLetter?: boolean }
-  | { kind: "artboard" | "board" | "doc" | "sheet" };
+  | { kind: "cv"; template: string; /** US Letter paper instead of A4. */ letterPaper?: boolean; /** Filled in with sample words. */ example?: boolean; /** With the matching cover letter. */ withLetter?: boolean; /** Written in Arabic, from right to left. */ arabic?: boolean }
+  | { kind: "artboard" | "board" | "doc" | "sheet" | /** A CV from a file. */ "import" };
 export const EDITOR = "/editor/";
 export function startLink(start: Start) {
   if (start.kind !== "cv") return `${EDITOR}?new=${start.kind}`;
-  const { template, letterPaper, example, withLetter } = start;
-  return `${EDITOR}?new=cv&template=${encodeURIComponent(template)}${letterPaper ? "&paper=letter" : ""}${example ? "&words=example" : ""}${withLetter ? "&with=letter" : ""}`;
+  const { template, letterPaper, example, withLetter, arabic } = start;
+  return `${EDITOR}?new=cv&template=${encodeURIComponent(template)}${letterPaper ? "&paper=letter" : ""}${example ? "&words=example" : ""}${withLetter ? "&with=letter" : ""}${arabic ? "&language=ar" : ""}`;
 }
 /** Read a link made by `startLink`. Anything else opens the editor as usual. */
 export function readStart(search: string): Start | null {
   const given = new URLSearchParams(search), kind = given.get("new");
-  if (kind === "artboard" || kind === "board" || kind === "doc" || kind === "sheet") return { kind };
+  if (kind === "artboard" || kind === "board" || kind === "doc" || kind === "sheet" || kind === "import") return { kind };
   if (kind !== "cv") return null;
   return {
     kind, template: given.get("template")?.slice(0, 100) || "cv-classic", letterPaper: given.get("paper") === "letter",
-    example: given.get("words") === "example", withLetter: given.get("with") === "letter",
+    example: given.get("words") === "example", withLetter: given.get("with") === "letter", ...(given.get("language") === "ar" ? { arabic: true } : {}),
   };
 }

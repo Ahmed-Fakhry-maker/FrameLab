@@ -27,7 +27,7 @@ try {
     const { problems, counts, fitted, seconds } = await page.evaluate(`checkCvs(${JSON.stringify(saved)})`);
     for (const problem of problems) console.log(problem);
     if (process.env.COUNTS) console.log(counts, fitted);
-    console.log(`${Object.keys(counts).length} CV designs drawn with 9 CVs each in ${seconds} s, ${problems.length} problems.`);
+    console.log(`${Object.keys(counts).length} CV designs drawn with 12 CVs each in ${seconds} s, ${problems.length} problems.`);
     if (problems.length) process.exitCode = 1;
   }
   if (browser.errors.length) { console.error(browser.errors); process.exitCode = 1; }

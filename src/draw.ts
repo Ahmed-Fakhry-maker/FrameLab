@@ -15,6 +15,7 @@ export type TextStyle = Common & {
   size: number; color?: Paint; font?: FontRole | (string & {}); weight?: "400" | "700";
   align?: "left" | "center" | "right"; spacing?: number; line?: number; width?: number;
   list?: ListKind; listStart?: number; link?: string;
+  /** Starts at the right. "left" and "right" then mean the start and end of a line. */ rtl?: boolean;
 };
 export type ShapeStyle = Common & { round?: number; stroke?: Paint; strokeWidth?: number };
 export type PhotoStyle = Common & { blend?: GlobalCompositeOperation; arch?: boolean; circle?: boolean; round?: number };
@@ -38,11 +39,13 @@ export function finish<T extends FabricObject>(object: T, fallback: string, styl
 }
 /** Text that wraps at a width. A single word wider than that makes the layer wider. */
 export function drawText(theme: Theme, value: string, { left, top, width }: Place, style: TextStyle, styles?: LetterStyles) {
-  const { size, color = "text", font = "body", weight = "400", align = "left", spacing = 0, line = 1.16, list, listStart, link } = style;
+  const { size, color = "text", font = "body", weight = "400", align = "left", spacing = 0, line = 1.16, list, listStart, link, rtl } = style;
   const role = fontRoles.find((item) => item === font);
   const object = new Textbox(value, {
     left, top, width, fontSize: size, fill: hex(theme, color), fontFamily: role ? theme[role] : font,
-    fontWeight: weight, textAlign: align, charSpacing: spacing, lineHeight: line,
+    fontWeight: weight, textAlign: rtl && align !== "center" ? (align === "left" ? "right" : "left") : align, lineHeight: line,
+    // Space between Arabic letters would pull words apart.
+    charSpacing: rtl ? 0 : spacing, ...(rtl ? { direction: "rtl" as const } : {}),
     ...(list ? { list } : {}), ...(listStart && listStart > 1 ? { listStart } : {}), ...(link ? { link } : {}), ...(styles ? { styles } : {}),
   });
   return finish(object, value.replace(/\s+/g, " ").slice(0, 40), style, { color: isRole(color) ? color : undefined, font: role });

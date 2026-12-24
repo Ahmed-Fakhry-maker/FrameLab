@@ -9,16 +9,20 @@ import {
 } from "pdf-lib";
 import type { PDFFont, PDFPage, PDFRef } from "pdf-lib";
 import type { DesignObject } from "./editor.ts";
+import { arabicFonts } from "./arabicFonts.ts";
+import { loadedFont } from "./fonts.ts";
+import { evenGlyphs, partsOf, shape } from "./pdfShape.ts";
+import type { Shown, Sign } from "./pdfShape.ts";
 import { linkAddress, overlaps, POINTS, readingOrder } from "./paper.ts";
 import type { Box } from "./paper.ts";
 import { renderFullPhotos } from "./photoRender.ts";
 import { withSurface } from "./render.ts";
 import type { PrintPage } from "./docLayout.ts";
-import { listMarkers } from "./text.ts";
+import { listMarkers, rtlLetters, rtlRuns } from "./text.ts";
 
 // PDF viewers need the font file itself, and the library can only trim the older WOFF format.
 const fontFiles = import.meta.glob<string>(
-  "../node_modules/@fontsource/{bebas-neue,caveat,dm-sans,dm-serif-display,inter,lora,montserrat,oswald,playfair-display,space-grotesk}/files/*-latin-{400,700}-normal.woff",
+  "../node_modules/@fontsource/{amiri,bebas-neue,cairo,caveat,dm-sans,dm-serif-display,inter,lora,montserrat,oswald,playfair-display,space-grotesk,tajawal}/files/*-{latin,arabic}-{400,700}-normal.woff",
   { eager: true, query: "?url", import: "default" });
 /** Built-in PDF fonts with the same letter widths as common system fonts. */
 const standard: Record<string, [string, string, string, string]> = {
@@ -59,9 +63,66 @@ type Laid = FabricText & {
   _getTopOffset(): number;
   getCompleteStyleDeclaration(line: number, char: number): CharStyle;
 };
+/** What a file says about itself. Files with this also carry the structure of their text, for screen readers. */
+export type PdfInfo = { author: string; subject: string; /** Such as "en". */ language: string; /** Describes the photo to people who cannot see it. */ photo?: string };
+/** What each layer of a CV or letter is, in a PDF's own terms. */
+const parts: Record<string, string> = { Name: "H1", "Section title": "H2", "Job title": "H3" };
+type Mark = { ref: PDFRef; begin: PDFOperator };
+/** The structure of a file: headings, paragraphs, lists, links, and pictures, in reading order. */
+class Outline {
+  private doc: PDFDocument;
+  private root: PDFRef;
+  private body: PDFRef;
+  private order: PDFRef[] = [];
+  /** What is on each page, by the number its marks use, and what each link belongs to. */
+  private pages = new Map<PDFPage, PDFRef[]>();
+  private links: PDFRef[] = [];
+  constructor(doc: PDFDocument) { this.doc = doc; this.root = doc.context.nextRef(); this.body = doc.context.nextRef(); }
+  private add(kind: string, parent: PDFRef, more: object) { return this.doc.context.register(this.doc.context.obj({ Type: "StructElem", S: kind, P: parent, ...more })); }
+  /** Text or a picture that is about to be written. Inside a list, `list` holds its items. */
+  mark(page: PDFPage, kind: string, more: object = {}, list?: { ref: PDFRef; items: PDFRef[] }): Mark {
+    let marks = this.pages.get(page);
+    if (!marks) this.pages.set(page, marks = []);
+    const id = marks.length, content = { Pg: page.ref, K: id, ...more };
+    let ref: PDFRef;
+    if (list) {
+      const item = this.doc.context.nextRef();
+      ref = this.add("LBody", item, content);
+      this.doc.context.assign(item, this.doc.context.obj({ Type: "StructElem", S: "LI", P: list.ref, K: [ref] }));
+      list.items.push(item);
+    } else this.order.push(ref = this.add(kind, this.body, content));
+    marks.push(ref);
+    return { ref, begin: PDFOperator.of(PDFOperatorNames.BeginMarkedContentSequence, [PDFName.of(list ? "LBody" : kind), this.doc.context.obj({ MCID: id })] as never) };
+  }
+  list(numbered: boolean) {
+    const ref = this.doc.context.nextRef(), items: PDFRef[] = [];
+    this.order.push(ref);
+    return { ref, items, end: () => this.doc.context.assign(ref, this.doc.context.obj({ Type: "StructElem", S: "L", P: this.body, K: items, A: { O: "List", ListNumbering: numbered ? "Decimal" : "Disc" } })) };
+  }
+  link(page: PDFPage, annotation: PDFRef) {
+    this.order.push(this.links[this.links.push(this.add("Link", this.body, { Pg: page.ref, K: [{ Type: "OBJR", Obj: annotation, Pg: page.ref }] })) - 1]);
+    return 10_000 + this.links.length - 1;
+  }
+  finish(language: string) {
+    const { context, catalog } = this.doc, numbers: unknown[] = [];
+    this.doc.getPages().forEach((page, index) => {
+      page.node.set(PDFName.of("StructParents"), PDFNumber.of(index));
+      page.node.set(PDFName.of("Tabs"), PDFName.of("S"));
+      numbers.push(index, this.pages.get(page) ?? []);
+    });
+    this.links.forEach((ref, index) => numbers.push(10_000 + index, ref));
+    context.assign(this.body, context.obj({ Type: "StructElem", S: "Document", P: this.root, K: this.order }));
+    context.assign(this.root, context.obj({ Type: "StructTreeRoot", K: [this.body], ParentTree: context.register(context.obj({ Nums: numbers } as never)), ParentTreeNextKey: 10_000 + this.links.length }));
+    catalog.set(PDFName.of("StructTreeRoot"), this.root);
+    catalog.set(PDFName.of("MarkInfo"), context.obj({ Marked: true }));
+    this.doc.setLanguage(language);
+  }
+}
+/** Decoration that screen readers skip. */
+const decoration = PDFOperator.of(PDFOperatorNames.BeginMarkedContent, [PDFName.of("Artifact")] as never), endMark = PDFOperator.of(PDFOperatorNames.EndMarkedContent);
 type Face = { key: string; builtIn: boolean; font: PDFFont; has: Set<number>; slant: number };
 type Glyph = { text: string; x: number };
-type Run = { glyphs: Glyph[]; end: number; y: number; style: CharStyle };
+type Run = { /** From left to right. */ glyphs: Glyph[]; /** Letters that are drawn together, in the order they are read. */ joined?: { text: string; rtl: boolean }; end: number; y: number; style: CharStyle; /** The paragraph it is in. */ line: number };
 type Words = { object: Laid; runs: Run[]; box: Box; live: boolean };
 type Graphic = { object: FabricObject; kind: "picture" | "bar" | "line"; box: Box };
 type Batch = { graphics: Graphic[]; words: Words[] };
@@ -91,18 +152,28 @@ function layOut(object: Laid): Run[] {
   const runs: Run[] = [];
   const markers = object instanceof Textbox ? listMarkers(object) : [];
   let top = object._getTopOffset();
+  if (object.direction === "rtl" && object instanceof Textbox) {
+    let last = -1;
+    for (const run of rtlRuns(object)) {
+      if (run.row !== last) for (const { glyphs, end, y, style } of markers.filter((marker) => marker.row === run.row)) runs.push({ glyphs, end, y, style: style as unknown as CharStyle, line: run.line });
+      last = run.row;
+      const glyphs = rtlLetters(object, run).map(({ text, left }) => ({ text: /\s/.test(text) ? " " : text, x: left })).sort((a, b) => a.x - b.x);
+      runs.push({ glyphs, joined: { text: run.text.replace(/\s/g, " "), rtl: run.rtl }, end: run.end, y: run.y, style: run.style as unknown as CharStyle, line: run.line });
+    }
+    return runs;
+  }
   object._textLines.forEach((line, row) => {
     const height = object.getHeightOfLine(row), left = -object.width / 2 + object._getLineLeftOffset(row);
-    const baseline = top + (height / object.lineHeight) * (1 - object._fontSizeFraction);
+    const baseline = top + (height / object.lineHeight) * (1 - object._fontSizeFraction), paragraph = (object as unknown as { _styleMap?: Record<number, { line: number }> })._styleMap?.[row]?.line ?? row;
     let key = "";
     // Each marker comes right before its own line, so copied text reads as a list.
     for (const { glyphs, end, y, style } of markers.filter((marker) => marker.row === row))
-      runs.push({ glyphs, end, y, style: style as unknown as CharStyle });
+      runs.push({ glyphs, end, y, style: style as unknown as CharStyle, line: paragraph });
     line.forEach((text, column) => {
       const style = object.getCompleteStyleDeclaration(row, column), bounds = object.__charBounds[row][column];
       if (!column || styleKey(style) !== key) {
         key = styleKey(style);
-        runs.push({ glyphs: [], end: 0, y: baseline + (style.deltaY ?? 0), style });
+        runs.push({ glyphs: [], end: 0, y: baseline + (style.deltaY ?? 0), style, line: paragraph });
       }
       const run = runs.at(-1)!;
       run.glyphs.push({ text: /\s/.test(text) ? " " : text, x: left + bounds.left });
@@ -124,21 +195,48 @@ function wordsBox(object: Laid, runs: Run[]): Box {
     .map(([x, y]) => util.transformPoint({ x, y }, matrix)));
 }
 
+/** Draw an outline. `at` turns thousandths of the text size into places on the page. */
+function outlined({ steps, x, y, unit }: Sign, at: (x: number, y: number) => [number, number]): PDFOperator[] {
+  const operators: PDFOperator[] = [], place = (px: number, py: number) => at(x + px * unit, y + py * unit);
+  let from: [number, number] = [0, 0];
+  for (const { command, args } of steps) {
+    if (command === "moveTo") operators.push(op(PDFOperatorNames.MoveTo, ...place(args[0], args[1])));
+    else if (command === "lineTo") operators.push(op(PDFOperatorNames.LineTo, ...place(args[0], args[1])));
+    else if (command === "closePath") operators.push(op(PDFOperatorNames.ClosePath));
+    else {
+      // PDFs have no curves with one control point.
+      const [a, b, c, d, e, f] = command === "bezierCurveTo" ? args : [from[0] + 2 / 3 * (args[0] - from[0]), from[1] + 2 / 3 * (args[1] - from[1]), args[2] + 2 / 3 * (args[0] - args[2]), args[3] + 2 / 3 * (args[1] - args[3]), args[2], args[3]];
+      operators.push(op(PDFOperatorNames.AppendBezierCurve, ...place(a, b), ...place(c, d), ...place(e, f)));
+    }
+    if (args.length) from = [args.at(-2)!, args.at(-1)!];
+  }
+  return operators.length ? [...operators, op(PDFOperatorNames.FillNonZero)] : [];
+}
+
 class Writer {
   readonly doc: PDFDocument;
+  /** Files that say what they are carry their structure too. */
+  readonly outline?: Outline;
+  private info?: PdfInfo;
   private faces = new Map<string, Promise<Face | undefined>>();
   private hidden = new Map<string, { code: number; text: string; width: number }>();
   private hiddenRef?: PDFRef;
   private states = new Map<number, PDFRef>();
   private names = new Map<PDFPage, Map<PDFRef, PDFName>>();
-  constructor(doc: PDFDocument) { this.doc = doc; doc.registerFontkit(fontkit); }
+  constructor(doc: PDFDocument, info?: PdfInfo) {
+    this.doc = doc;
+    doc.registerFontkit(fontkit);
+    if (info) { this.info = info; this.outline = new Outline(doc); }
+  }
+  /** Mark what `operators` draw as decoration, in files with a structure. */
+  private quiet(operators: PDFOperator[]) { return this.outline ? [decoration, ...operators, endMark] : operators; }
 
   /** The embedded font for a style, or undefined when only the browser can draw it. */
-  private face({ fontFamily, fontWeight, fontStyle }: CharStyle, spacing: number) {
+  private face({ fontFamily, fontWeight, fontStyle }: CharStyle, spacing: number, script = "latin") {
     const bold = fontWeight === "bold" || Number(fontWeight) >= 600, italic = fontStyle === "italic" || fontStyle === "oblique";
     const builtIn = standard[fontFamily]?.[(bold ? 1 : 0) + (italic ? 2 : 0)];
     const slug = fontFamily.toLowerCase().replaceAll(" ", "-");
-    const file = Object.entries(fontFiles).find(([path]) => path.endsWith(`/${slug}-latin-${bold ? 700 : 400}-normal.woff`))?.[1];
+    const file = Object.entries(fontFiles).find(([path]) => path.endsWith(`/${slug}-${script}-${bold ? 700 : 400}-normal.woff`))?.[1];
     const source = builtIn ?? file, key = builtIn ?? `${file} ${spacing}`;
     if (!source) return Promise.resolve(undefined);
     let face = this.faces.get(key);
@@ -146,6 +244,7 @@ class Writer {
       face = (async () => {
         const font = builtIn ? await this.doc.embedFont(builtIn)
           : await this.doc.embedFont(await fontFile(source), { subset: true, features: { liga: false, kern: false } });
+        if (!builtIn) evenGlyphs(font);
         if (!builtIn && spacing) widen(font, spacing);
         return { key, builtIn: !!builtIn, font, has: new Set(font.getCharacterSet()), slant: 0 };
       })();
@@ -155,9 +254,16 @@ class Writer {
   }
   /** Whether the PDF can draw this layer's text exactly as the canvas does. */
   async canWrite(object: Laid, runs: Run[]) {
-    if (!plain(object) || object.path || object.direction !== "ltr" || object.textBackgroundColor || object.backgroundColor) return false;
-    for (const { style, glyphs } of runs) {
+    if (!plain(object) || object.path || object.textBackgroundColor || object.backgroundColor) return false;
+    for (const { style, glyphs, joined } of runs) {
       if ((style.stroke && style.strokeWidth) || style.textBackgroundColor || (style.fill && typeof style.fill !== "string")) return false;
+      if (joined) {
+        for (const { arabic, text } of partsOf(joined.text, joined.rtl)) {
+          const face = await this.face(style, 0, arabic ? "arabic" : "latin");
+          if (!face || face.builtIn || [...text].some((letter) => !face.has.has(letter.codePointAt(0)!))) return false;
+        }
+        continue;
+      }
       const face = await this.face(style, object.charSpacing);
       if (!face || glyphs.some(({ text }) => [...text].length !== 1 || !face.has.has(text.codePointAt(0)!))) return false;
     }
@@ -208,14 +314,52 @@ class Writer {
       return entry.code.toString(16).padStart(4, "0");
     }).join(""));
   }
+  /** Joined letters, each part placed where the canvas drew it. */
+  private async join(page: PDFPage, { joined, style, glyphs: [{ x }], end, y }: Run): Promise<{ text: PDFOperator[]; after: PDFOperator[] }> {
+    const { text, rtl } = joined!, { fontSize } = style, parts: { face: Face; shown: Shown[]; signs: Sign[]; width: number }[] = [], after: PDFOperator[] = [];
+    for (const { arabic, text: words } of partsOf(text, rtl)) {
+      const face = (await this.face(style, 0, arabic ? "arabic" : "latin"))!;
+      parts.push({ face, ...shape(face.font, words, rtl) });
+    }
+    // The browser rounds some widths, so stretch by a hair to match.
+    const total = parts.reduce((sum, { width }) => sum + width, 0) * fontSize / 1000, ratio = (end - x) / total, stretch = ratio > 0.9 && ratio < 1.1 ? ratio : 1;
+    let left = x, right = end;
+    const written = parts.flatMap(({ face, shown, signs, width }) => {
+      const wide = width * fontSize / 1000 * stretch, start = rtl ? right -= wide : left;
+      left += wide;
+      const operators = [op(PDFOperatorNames.SetFontAndSize, this.named(page, face.font.ref, () => page.node.newFontDictionary("Font", face.font.ref)), fontSize),
+        op(PDFOperatorNames.SetTextMatrix, stretch, 0, face.slant, -1, start, y)];
+      const list = this.doc.context.obj([]);
+      for (const { code, shift } of shown) {
+        if (Math.abs(shift) > 0.05) list.push(PDFNumber.of(Number((-shift).toFixed(2))));
+        list.push(PDFHexString.of(code));
+      }
+      operators.push(PDFOperator.of(PDFOperatorNames.ShowTextAdjusted, [list as never]));
+      for (const sign of signs) after.push(...outlined(sign, (px, py) => [start + (px * stretch + py * face.slant) * fontSize / 1000, y - py * fontSize / 1000]));
+      return operators;
+    });
+    return { text: written, after };
+  }
   async write(page: PDFPage, { object, runs, live }: Words) {
     const operators = [op(PDFOperatorNames.PushGraphicsState),
       op(PDFOperatorNames.ConcatTransformationMatrix, ...object.calcTransformMatrix())];
+    const { layerName = "", list } = object as Laid & { layerName?: string; list?: string }, { outline } = this;
+    const items = outline && list ? outline.list(list === "number") : undefined;
+    let open = -1;
     for (const run of runs) {
       const { style, glyphs: [{ x }] } = run, paint = solid(style.fill);
       if (live && !paint) continue;
+      if (outline && run.line !== open) {
+        if (open >= 0) operators.push(endMark);
+        operators.push(layerName === "Page note" ? decoration : outline.mark(page, parts[layerName] ?? "P", {}, items).begin);
+        open = run.line;
+      }
       operators.push(op(PDFOperatorNames.BeginText));
-      if (live) {
+      const joined = live && run.joined ? await this.join(page, run) : undefined;
+      if (joined) {
+        const [r, g, b, alpha] = paint!;
+        operators.push(this.opacity(page, object.opacity * alpha), op(PDFOperatorNames.NonStrokingColorRgb, r / 255, g / 255, b / 255), ...joined!.text);
+      } else if (live) {
         const face = (await this.face(style, object.charSpacing))!, [r, g, b, alpha] = paint!;
         const tracked = face.builtIn && object.charSpacing !== 0;
         // Built-in fonts cannot carry the spacing themselves, so say what the letters spell.
@@ -239,8 +383,11 @@ class Writer {
           op(PDFOperatorNames.ShowText, this.hide(run)));
       }
       operators.push(op(PDFOperatorNames.EndText));
+      if (joined?.after.length) operators.push(...joined.after);
       if (live) operators.push(...this.decorate(object, run, paint!));
     }
+    if (open >= 0) operators.push(endMark);
+    items?.end();
     page.pushOperators(...operators, op(PDFOperatorNames.PopGraphicsState));
   }
   private decorate(object: Laid, { style, glyphs, end, y }: Run, fill: number[]) {
@@ -265,14 +412,14 @@ class Writer {
         op(PDFOperatorNames.SetLineWidth, object.strokeWidth), op(PDFOperatorNames.MoveTo, x1, y1),
         op(PDFOperatorNames.LineTo, x2, y2), op(PDFOperatorNames.StrokePath));
     }
-    page.pushOperators(...operators, op(PDFOperatorNames.PopGraphicsState));
+    page.pushOperators(...this.quiet([...operators, op(PDFOperatorNames.PopGraphicsState)]));
   }
   fill(page: PDFPage, [r, g, b, alpha]: number[], width: number, height: number) {
-    page.pushOperators(op(PDFOperatorNames.PushGraphicsState), this.opacity(page, alpha),
+    page.pushOperators(...this.quiet([op(PDFOperatorNames.PushGraphicsState), this.opacity(page, alpha),
       op(PDFOperatorNames.NonStrokingColorRgb, r / 255, g / 255, b / 255),
-      op(PDFOperatorNames.AppendRectangle, 0, 0, width, height), op(PDFOperatorNames.FillNonZero), op(PDFOperatorNames.PopGraphicsState));
+      op(PDFOperatorNames.AppendRectangle, 0, 0, width, height), op(PDFOperatorNames.FillNonZero), op(PDFOperatorNames.PopGraphicsState)]));
   }
-  async picture(page: PDFPage, source: HTMLCanvasElement, box: Box) {
+  async picture(page: PDFPage, source: HTMLCanvasElement, box: Box, photo = false) {
     const { width, height } = source;
     const { data } = source.getContext("2d")!.getImageData(0, 0, width, height);
     const color = new Uint8Array((width * 3 + 1) * height), alpha = new Uint8Array((width + 1) * height);
@@ -300,17 +447,22 @@ class Writer {
       }));
     };
     const image = await add(color, "DeviceRGB", 3, clear ? await add(alpha, "DeviceGray", 1) : undefined);
-    page.pushOperators(op(PDFOperatorNames.PushGraphicsState),
+    const operators = [op(PDFOperatorNames.PushGraphicsState),
       op(PDFOperatorNames.ConcatTransformationMatrix, box.width, 0, 0, -box.height, box.left, box.top + box.height),
-      op(PDFOperatorNames.DrawObject, page.node.newXObject("Picture", image)), op(PDFOperatorNames.PopGraphicsState));
+      op(PDFOperatorNames.DrawObject, page.node.newXObject("Picture", image)), op(PDFOperatorNames.PopGraphicsState)];
+    page.pushOperators(...photo && this.outline && this.info?.photo
+      ? [this.outline.mark(page, "Figure", { Alt: PDFHexString.fromText(this.info.photo) }).begin, ...operators, endMark] : this.quiet(operators));
   }
   link(page: PDFPage, { left, top, width, height }: Box, address: string) {
     const x = (value: number) => value * POINTS, y = (value: number) => page.getHeight() - value * POINTS;
-    page.node.addAnnot(this.doc.context.register(this.doc.context.obj({
+    const annotation = this.doc.context.nextRef(), parent = this.outline?.link(page, annotation);
+    this.doc.context.assign(annotation, this.doc.context.obj({
+      ...(parent === undefined ? {} : { StructParent: parent, Contents: PDFHexString.fromText(address.replace(/^(?:mailto|tel):/, "")) }),
       Type: "Annot", Subtype: "Link", Border: [0, 0, 0], F: 4,
       Rect: [x(left), y(top + height), x(left + width), y(top)],
       A: { Type: "Action", S: "URI", URI: PDFString.of(address.replace(/[^\x21-\x7e]+/gu, encodeURIComponent).replace(/[()\\]/g, (c) => `%${c.charCodeAt(0).toString(16)}`)) },
-    })));
+    }));
+    page.node.addAnnot(annotation);
   }
   async finish() {
     if (this.hiddenRef) {
@@ -340,6 +492,7 @@ endcmap CMapName currentdict /CMap defineresource pop end end`));
         Type: "Font", Subtype: "Type0", BaseFont: "FrameLabHidden", Encoding: "Identity-H", DescendantFonts: [child], ToUnicode: map,
       }));
     }
+    if (this.info) this.outline?.finish(this.info.language);
     return this.doc.save();
   }
 }
@@ -360,7 +513,19 @@ function drawPicture(canvas: StaticCanvas, leaves: FabricObject[], chosen: Graph
   }
 }
 
-async function addPage(writer: Writer, canvas: StaticCanvas, { width, height, links: areas }: PrintPage, scale: number) {
+/** A job and its dates share a line. Whichever starts the line comes first, so the two do not run together. */
+function inLines(entries: Words[]) {
+  const order = [...entries], name = ({ object }: Words) => (object as DesignObject).layerName ?? "";
+  for (let at = 1; at < order.length; at++) {
+    const [first, second] = [order[at - 1], order[at]];
+    if (![["Dates", "Job title"], ["Job title", "Dates"]].some(([one, two]) => name(first) === one && name(second) === two)) continue;
+    if (first.box.top >= second.box.top + second.box.height || second.box.top >= first.box.top + first.box.height) continue;
+    const start = ({ object, box }: Words) => (object as FabricText).direction === "rtl" ? -box.left - box.width : box.left;
+    if (start(first) > start(second)) { order[at - 1] = second; order[at] = first; at++; }
+  }
+  return order;
+}
+async function addPage(writer: Writer, canvas: StaticCanvas, { width, height, links: areas, spots }: PrintPage, scale: number) {
   const page = writer.doc.addPage([width * POINTS, height * POINTS]);
   // Work in artboard pixels from the top left, like the canvas.
   page.pushOperators(op(PDFOperatorNames.ConcatTransformationMatrix, POINTS, 0, 0, -POINTS, 0, height * POINTS));
@@ -430,11 +595,13 @@ async function addPage(writer: Writer, canvas: StaticCanvas, { width, height, li
       const box = backdrop ? whole : util.makeBoundingBoxFromPoints(chosen.flatMap(({ box: { left, top, width: w, height: h } }) =>
         [{ x: left, y: top }, { x: left + w, y: top + h }]));
       if (box.width * box.height * scale * scale > 268_000_000) throw new Error("The image is too large for this browser");
-      await writer.picture(page, drawPicture(canvas, leaves, chosen, box, scale, backdrop), box);
+      await writer.picture(page, drawPicture(canvas, leaves, chosen, box, scale, backdrop), box,
+        chosen.some(({ object }) => (object as DesignObject).layerName === "Photo"));
       backdrop = false;
       i = end;
     }
-    for (const index of readingOrder(entries.map(({ box }) => box))) await writer.write(page, entries[index]);
+    // A CV already has its words in the order they are read. Working it out from the page would mix its columns.
+    for (const entry of spots ? inLines(entries) : readingOrder(entries.map(({ box }) => box)).map((index) => entries[index])) await writer.write(page, entry);
   }
   for (const { object, address } of links)
     writer.link(page, words.get(object)?.box ?? object.getBoundingRect(), address);
@@ -442,8 +609,10 @@ async function addPage(writer: Writer, canvas: StaticCanvas, { width, height, li
 }
 
 /** Write artboards as one PDF, in order. `scale` sets the detail of pictures; text is always sharp. */
-export async function writePdf(pages: PrintPage[], scale: number, title: string): Promise<Blob> {
-  const doc = await PDFDocument.create(), writer = new Writer(doc);
+export async function writePdf(pages: PrintPage[], scale: number, title: string, info?: PdfInfo): Promise<Blob> {
+  const doc = await PDFDocument.create(), writer = new Writer(doc, info);
+  if (info?.author) doc.setAuthor(info.author);
+  if (info?.subject) doc.setSubject(info.subject);
   doc.setTitle(title, { showInWindowTitleBar: true });
   doc.setCreator("FrameLab");
   doc.setProducer("FrameLab");
@@ -456,4 +625,4 @@ export async function writePdf(pages: PrintPage[], scale: number, title: string)
 }
 
 /** Fetch the font files ahead of time, so exporting also works offline. */
-export const prepare = () => Promise.all(Object.values(fontFiles).map((file) => fontFile(file)));
+export const prepare = () => Promise.all(Object.entries(fontFiles).filter(([path]) => !arabicFonts.some((family) => path.includes(`/${family.toLowerCase()}/`) && !loadedFont(family))).map(([, file]) => fontFile(file)));

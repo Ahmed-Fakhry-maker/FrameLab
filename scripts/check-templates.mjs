@@ -5,7 +5,8 @@ import path from "node:path";
 import { createHash } from "node:crypto";
 import { pathToFileURL } from "node:url";
 import { assetsIn, parseProject, walkLayers } from "../src/schema.ts";
-import { cvCategories, industries, isStandardHeading, levels } from "../src/cvInfo.ts";
+import { atsProblems } from "../src/cvCheck.ts";
+import { cvCategories, industries, levels } from "../src/cvInfo.ts";
 import { sitePages } from "../src/site/pages.ts";
 
 const minimum = { CVs: 20, "Cover letters": 20, Posts: 10, Stories: 10, Posters: 10, Invitations: 10, "Business cards": 10, Slides: 10 };
@@ -28,16 +29,9 @@ function cvProblems(entry, layers) {
   // Sidebars list contact details as text under a "Contact" heading.
   if (!named("Contact").length && !named("Section title").some(({ text }) => text === "Contact")) problems.push("needs contact details");
   if (!cv.ats || entry.category !== "CVs") return problems;
-  // Tracking systems read text in order and skip pictures, so keep to one column.
-  if (layers.some((layer) => layer.type === "Image" || layer.type === "Group")) problems.push("is marked ATS-friendly but has a picture or group");
-  const titles = named("Section title");
-  for (const { text } of titles) if (!isStandardHeading(text)) problems.push(`is marked ATS-friendly but uses a section title tracking systems may not know, ${text}`);
-  const has = (...options) => titles.some(({ text }) => options.some((option) => option.toLowerCase() === text.toLowerCase()));
-  if (!has("Experience", "Work experience", "Professional experience")) problems.push("is marked ATS-friendly but has no experience section");
-  if (!has("Education")) problems.push("is marked ATS-friendly but has no education section");
-  const lefts = new Set([...titles, ...named("Details")].map(({ left }) => Math.round(left)));
-  if (lefts.size > 1) problems.push(`is marked ATS-friendly but its sections are in ${lefts.size} columns`);
-  return problems;
+  // The editor checks people's own CVs with the same rules.
+  const said = { picture: "has a picture or group", heading: "uses a section title tracking systems may not know", experience: "has no experience section", education: "has no education section", columns: "its sections are in more than one column" };
+  return [...problems, ...atsProblems(layers).map(({ kind, title }) => `is marked ATS-friendly but ${said[kind]}${title ? `, ${title}` : ""}`)];
 }
 
 export function checkTemplates(root = "public") {

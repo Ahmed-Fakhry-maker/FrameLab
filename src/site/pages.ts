@@ -112,7 +112,9 @@ const questions: [string, string][] = [
   ["Can applicant tracking systems (ATS) read it?", `Many companies use software that reads CVs before a person does. ${listed.filter(({ info }) => info.ats).length} of the ${listed.length} templates are marked ATS-friendly: one column, no pictures, and section titles that software recognises. No template can promise a result, because each system works in its own way.`],
   ["Where is my CV saved?", "In this browser, on this device. It is never sent to us or to anyone else. If you clear the browser's data, it is gone, so download a copy when you finish. You can open that copy later on any computer."],
   ["Can I use my phone?", "Yes. The form fills the screen, and one button shows the page."],
-  ["What do I send to employers?", "A PDF. Its text can be selected and searched, and your email address and links open when someone clicks them. There is no Word file yet."],
+  ["What do I send to employers?", "A PDF. Its text can be selected and searched, and your email address and links open when someone clicks them. If a form or an agency asks for Word, you can download that too, in a plain layout with the same words."],
+  ["Can I bring in the CV I already have?", "Yes, from a PDF, a Word file, plain text, or JSON Resume. The file is read on your device, and you check the result before you use it. Its old design and photo are not kept."],
+  ["Can I write my CV in Arabic?", "Yes. Every template also runs from right to left, with Arabic section titles, months, and fonts, and the form itself can be in Arabic. The rest of FrameLab is in English."],
   ["Can I change the template later?", "Whenever you like. Your words stay, and FrameLab lays them out again."],
 ];
 const landing: SitePage = {
@@ -147,6 +149,7 @@ const start: SitePage = {
   body: `<section class="band"><h1>Start your CV</h1>
 <p class="lead">Pick a template to open it. Your answers only change the suggestions, and you can switch templates later without typing anything again.</p>
 <div class="answers" id="answers">${jobs}${stages}${field("country", "Country", `<option value="">Another country</option>${countries.map(({ code, name }) => `<option value="${code}">${esc(name)}</option>`).join("")}`)}
+${field("language", "Language of the CV", `<option value="">English</option><option value="ar">Arabic (العربية)</option>`)}
 <fieldset><legend>Begin with</legend><label><input type="radio" name="words" value="" autocomplete="off" checked />An empty form</label><label><input type="radio" name="words" value="example" autocomplete="off" />An example to change</label></fieldset></div>
 <p id="advice" class="note" role="status"></p>
 <ul class="cards three" id="suggestions">${listed.map((design) => {
@@ -154,6 +157,7 @@ const start: SitePage = {
     return `<li class="card" data-id="${id}" data-industry="${esc(design.info.industry)}" data-level="${esc(design.info.level)}" data-ats="${design.info.ats}" data-photo="${showsPhoto(design)}"${shown < 0 ? " hidden" : ""}>
 <a href="${esc(startLink({ kind: "cv", template: id }))}"><img src="/templates/large/${id}.webp" width="${design.size.width}" height="${design.size.height}" loading="lazy" alt="" /><strong>${esc(name)}</strong> <span class="use">Use this template</span></a><p class="why">${design.info.ats ? "ATS-friendly" : ""}</p></li>`;
   }).join("")}</ul>
+<p>Already have a CV? <a href="${EDITOR}?new=import">Import it from a PDF or Word file</a>, and check it before you use it.</p>
 <p>Want something else? <a href="/cv-templates/">Browse all ${listed.length} templates</a>. Already have a FrameLab backup? <a href="${EDITOR}">Open the editor</a>, then choose <strong>My CVs</strong> and <strong>Open a backup</strong>.</p></section>`,
 };
 
