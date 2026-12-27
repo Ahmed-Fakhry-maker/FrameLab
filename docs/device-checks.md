@@ -10,11 +10,13 @@ A script walked through the CV journey on the production build, the way a person
 | --- | --- | --- |
 | Chrome 159 | Desktop, and a Pixel 7 with touch | All steps pass, no console errors |
 | Firefox 162 | Desktop, and 390 px wide | All steps pass after the bold fix below, no console errors |
-| Safari | | Not checked. Windows has no Safari; WebKit for testing would need a download. |
+| WebKit 27.2, Safari's engine | Desktop, and an iPhone 15 with touch | All steps pass, no console errors |
 
-The Arabic CV draws the same in Chrome and Firefox. On the phone sizes, nothing scrolls sideways and every control in the form is at least 44 px high.
+The Arabic CV draws the same in Chrome, Firefox, and WebKit. On the phone sizes, nothing scrolls sideways and every control in the form is at least 44 px high.
 
-Accessibility was checked with axe-core 4.14 (WCAG 2.2 A and AA, and best practice) on the landing page, start page, gallery, a template page, every step of the editor, My CVs, and Import: light and dark, desktop and phone, Chrome and Firefox, and the Arabic editor. After the fixes below, nothing fails. Every control reached with Tab shows a focus ring. My CVs and Import take focus, keep it inside, close with Escape, and give focus back.
+Windows has no Safari, so Safari was checked with Playwright's WebKit for Windows: the engine that lays out, draws, and runs pages in Safari 27.2. It is not Safari itself: it has no on-screen keyboard, it does not apply Safari's rules for deleting saved data, and it does not handle focus and the Tab key the way a Mac does. The iPhone checks below cover those.
+
+Accessibility was checked with axe-core 4.14 (WCAG 2.2 A and AA, and best practice) on the landing page, start page, gallery, a template page, every step of the editor, My CVs, and Import: light and dark, desktop and phone, Chrome, Firefox, and WebKit, and the Arabic editor. After the fixes below, nothing fails. Every control reached with Tab shows a focus ring. My CVs and Import take focus, keep it inside, close with Escape, and give focus back.
 
 ### Fixed
 
@@ -30,7 +32,7 @@ Accessibility was checked with axe-core 4.14 (WCAG 2.2 A and AA, and best practi
 
 ## Still needs a person
 
-An emulated phone has no on-screen keyboard, no real fingers, and no Safari, and a script cannot tell whether a screen reader makes sense. These checks need about an hour.
+An emulated phone has no on-screen keyboard and no real fingers, WebKit on Windows is not quite Safari, and a script cannot tell whether a screen reader makes sense. These checks need about an hour.
 
 **Open the site at an https address**, such as this branch's Vercel preview. A plain `http://` address on the local network, such as `vite preview --host`, is not secure, so the browser turns off things the editor needs, like `crypto.randomUUID()`, and the checks fail for the wrong reason.
 
@@ -48,7 +50,7 @@ An emulated phone has no on-screen keyboard, no real fingers, and no Safari, and
 
 ### With a screen reader
 
-Use NVDA (free) or Narrator (Ctrl + Windows + Enter) with Firefox or Chrome on Windows, and VoiceOver on the iPhone.
+Use NVDA (free) or Narrator (Ctrl + Windows + Enter) with Firefox or Chrome on Windows, and VoiceOver on the iPhone. With Safari on a Mac, Tab skips buttons and links unless **Press Tab to highlight each item on a webpage** is on in Safari's Advanced settings; Option + Tab reaches them either way.
 
 1. On the landing page, the main heading and the **Create my CV** button are read out.
 2. In the editor, list the headings (NVDA: Insert + F7): "CV editor", then the CV's sections.
