@@ -21,7 +21,7 @@ type Drawn = { json: string; spots: NonNullable<PrintPage["spots"]> };
 
 function Findings({ items, onGo }: { items: Finding[]; onGo: (finding: Finding) => void }) {
   return <ul className="cv-notices">{items.map((item, index) => (
-    <li key={index}><span>{item.text}</span>{(item.field || item.design) && <button type="button" className="text-button" aria-label={t("Go to: {0}", item.text)} onClick={() => onGo(item)}>{item.design ? t("Open Design") : t("Go there")}</button>}</li>
+    <li key={index}><span>{item.text}</span>{(item.field || item.design) && <button type="button" className="text-button" aria-label={item.design ? t("Open Design: {0}", item.text) : t("Go there: {0}", item.text)} onClick={() => onGo(item)}>{item.design ? t("Open Design") : t("Go there")}</button>}</li>
   ))}</ul>;
 }
 
@@ -90,7 +90,7 @@ export function CvFinish({ cv, page, sheets, advert, onAdvert, onlyPage, onPage,
       <div className="section-heading"><h2>{t("Before you send it")}</h2></div>
       {missing.length ? <Findings items={missing} onGo={onGo} /> : <p className="link-note">{t("Nothing is missing. Read it once more, or ask someone else to.")}</p>}
       {letters.length > 0 && <ul className="cv-notices">{letters.map(({ letter, count }) => (
-        <li key={letter.id}><span>{count === 1 ? t("Letter “{0}” has one thing to look at.", letterName(letter)) : t("Letter “{1}” has {0} things to look at.", count, letterName(letter))}</span><button type="button" className="text-button" aria-label={t("Open letter: {0}", letterName(letter))} onClick={() => onLetter(letter.id)}>{t("Go there")}</button></li>))}</ul>}
+        <li key={letter.id}><span>{count === 1 ? t("Letter “{0}” has one thing to look at.", letterName(letter)) : t("Letter “{1}” has {0} things to look at.", count, letterName(letter))}</span><button type="button" className="text-button" aria-label={t("Go there: letter “{0}”", letterName(letter))} onClick={() => onLetter(letter.id)}>{t("Go there")}</button></li>))}</ul>}
       <p className="link-note">{t("To change your CV later on another computer, keep a backup too: open My CVs.")}</p>
     </section>
     <section className="properties-section">

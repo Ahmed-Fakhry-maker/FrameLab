@@ -2591,7 +2591,7 @@ const sections = {
     await s.fill('[data-field="letter/company"]', "Acme"); await settled();
     assert.match(await panel(), /mentions “Ridge & Trail”, which is in another of your letters/);
     await s.click("#cv-tab-finish"); await s.until(`${form}.innerText.includes('Letter “Acme” has')`, "the last step names the letter");
-    await s.evaluate("document.querySelector('[aria-label=\"Open letter: Acme\"]').click()"); await s.until("document.querySelector('[data-field=\"letter/company\"]')?.value === 'Acme'", "the letter opens");
+    await s.evaluate("document.querySelector('[aria-label=\"Go there: letter “Acme”\"]').click()"); await s.until("document.querySelector('[data-field=\"letter/company\"]')?.value === 'Acme'", "the letter opens");
     await s.clickText("Delete letter"); await settled();
     assert.equal((await letters()).length, 1);
     await s.undo(); assert.equal((await letters()).length, 2, "a deleted letter comes back");
@@ -2674,7 +2674,7 @@ const sections = {
     const left = await english();
     for (const step of ["design", "letters", "finish"]) { await s.click(`#cv-tab-${step}`); await sleep(700); await s.look(`cv-arabic-${step}`); left.push(...await english()); }
     await s.click("#cv-tab-letters"); await s.click("[data-letter]"); await sleep(400); left.push(...await english()); await s.look("cv-arabic-letter");
-    await s.click("#cv-tab-content"); await s.evaluate("[...document.querySelectorAll('.cv-sections > .cv-row > .cv-row-head > .cv-row-title')][1].click()"); await sleep(200);
+    await s.click("#cv-tab-content"); await s.evaluate("[...document.querySelectorAll('.cv-sections > .cv-row > .cv-row-head .cv-row-title')][1].click()"); await sleep(200);
     await s.evaluate("document.querySelector('.cv-entries .cv-row-title').click()"); await sleep(200); await s.look("cv-arabic-form"); left.push(...await english());
     assert.deepEqual([...new Set(left)], [], "English left in the Arabic form");
     // In a form that runs from right to left, the next step is on the left.

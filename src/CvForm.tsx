@@ -67,7 +67,7 @@ function SectionFields({ section, language, edit, notify, opened: { open, toggle
         {entries.map((entry, index) => {
           const title = entryTitle(entry, language) || t(labels.fresh);
           return (
-            <Row key={entry.id} id={entry.id} index={index} count={entries.length} drag={drag} open={open.has(entry.id)} hidden={entry.hidden} title={title}
+            <Row key={entry.id} id={entry.id} index={index} count={entries.length} drag={drag} open={open.has(entry.id)} hidden={entry.hidden} title={title} level={3}
               note={[entryDates(entry, language), entry.level].filter(Boolean).join(" · ") || undefined}
               onOpen={() => toggle(entry.id)} onMove={(to) => list(moveItem(entries, index, to))}
               onCopy={entries.length < ENTRY_LIMIT ? () => list([...entries.slice(0, index + 1), copyEntry(entry), ...entries.slice(index + 1)]) : undefined}
@@ -120,16 +120,18 @@ export function CvForm({ cv, edit, target, notify }: Shared & { cv: Cv; target: 
   const remove = (section: Section, index: number) => {
     change(sections.filter((item) => item !== section));
     notify(t("{0} removed. Undo brings it back.", sectionTitle(section, language)));
-    requestAnimationFrame(() => root.current?.querySelectorAll<HTMLElement>(".cv-sections > .cv-row > .cv-row-head > .cv-row-title")[Math.max(0, index - 1)]?.focus());
+    requestAnimationFrame(() => root.current?.querySelectorAll<HTMLElement>(".cv-sections > .cv-row > .cv-row-head .cv-row-title")[Math.max(0, index - 1)]?.focus());
   };
   const personOpen = open.has("person"), more = sectionKinds.filter((kind) => kind === "custom" || !sections.some((section) => section.kind === kind));
   return (
     <div ref={root}>
       <div className={`cv-row ${personOpen ? "open" : ""}`}>
         <div className="cv-row-head">
-          <button type="button" className="cv-row-title" aria-expanded={personOpen} onClick={() => toggle("person")}>
-            <ChevronRight size={15} /><span><strong>{t("Contact details")}</strong>{cv.person.name && <small>{cv.person.name}</small>}</span>
-          </button>
+          <h2 className="cv-row-heading">
+            <button type="button" className="cv-row-title" aria-expanded={personOpen} onClick={() => toggle("person")}>
+              <ChevronRight size={15} /><span><strong>{t("Contact details")}</strong>{cv.person.name && <small>{cv.person.name}</small>}</span>
+            </button>
+          </h2>
         </div>
         {personOpen && <div className="cv-row-body"><PersonFields cv={cv} edit={edit} notify={notify} /></div>}
       </div>

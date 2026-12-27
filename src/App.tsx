@@ -415,7 +415,10 @@ function App() {
     document.addEventListener("keydown", trap, true);
     return () => {
       document.removeEventListener("keydown", trap, true);
-      if (previous?.isConnected) previous.focus();
+      if (previous?.isConnected && previous !== document.body) previous.focus();
+      // A dialog opened from the project menu outlives the menu, so go back to the menu's button,
+      // unless what the dialog did has put focus somewhere already.
+      else if (modal && (!document.activeElement || document.activeElement === document.body)) document.querySelector<HTMLElement>('[aria-controls="project-menu"]')?.focus();
     };
   }, [modal, activeDrawer, setModal]);
   useEffect(() => {
@@ -1973,7 +1976,7 @@ function App() {
           id="editor"
           tabIndex={-1}
           inert={!!activeDrawer}
-          aria-label="Design editor"
+          aria-label={activePage.type === "cv" ? "CV editor" : "Design editor"}
         >
           {activePage.type === "doc" ? <DocEditor key={activePage.id} page={activePage} {...flatProps} />
             : activePage.type === "sheet" ? <SheetEditor key={activePage.id} page={activePage} {...flatProps} onImport={(file) => void openCsv(file)} onPlace={(chart, page) => void placeChart(chart, page)} save={saveFile} />

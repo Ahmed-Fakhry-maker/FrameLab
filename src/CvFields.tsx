@@ -13,19 +13,23 @@ import type { useDrag } from "./useDrag";
 const months = [later("January"), later("February"), later("March"), later("April"), later("May"), later("June"), later("July"), later("August"), later("September"), later("October"), later("November"), later("December")];
 
 /** A part of the CV that opens to show its fields. */
-export function Row({ id, index, count, title, note, open, hidden, drag, onOpen, onMove, onCopy, onHide, onRemove, children }: {
-  id: string; index: number; count: number; title: string; note?: string; open: boolean; hidden?: boolean; drag: ReturnType<typeof useDrag>;
-  onOpen: () => void; onMove: (to: number) => void; onCopy?: () => void; onHide: () => void; onRemove: () => void; children: ReactNode;
+export function Row({ id, index, count, title, note, open, hidden, level = 2, drag, onOpen, onMove, onCopy, onHide, onRemove, children }: {
+  id: string; index: number; count: number; title: string; note?: string; open: boolean; hidden?: boolean;
+  /** Sections are headings of level 2, and the entries inside them of level 3, so a screen reader can jump between them. */ level?: 2 | 3;
+  drag: ReturnType<typeof useDrag>; onOpen: () => void; onMove: (to: number) => void; onCopy?: () => void; onHide: () => void; onRemove: () => void; children: ReactNode;
 }) {
   const moves = [{ label: t("Move up"), icon: ArrowUp, to: index - 1 }, { label: t("Move down"), icon: ArrowDown, to: index + 1 }];
   const about = [hidden ? t("Hidden") : "", note].filter(Boolean).join(" · ");
+  const Heading = level === 3 ? "h3" : "h2";
   return (
     <div className={`cv-row ${open ? "open" : ""} ${hidden ? "hidden-part" : ""} ${drag.mark(index)}`} data-row={id}>
       <div className="cv-row-head">
         <span className="cv-grip" aria-hidden="true" {...drag.handle(index)}><GripVertical size={15} /></span>
-        <button type="button" className="cv-row-title" aria-expanded={open} onClick={onOpen}>
-          <ChevronRight size={15} /><span><strong>{title}</strong>{about && <small>{about}</small>}</span>
-        </button>
+        <Heading className="cv-row-heading">
+          <button type="button" className="cv-row-title" aria-expanded={open} onClick={onOpen}>
+            <ChevronRight size={15} /><span><strong>{title}</strong>{about && <small>{about}</small>}</span>
+          </button>
+        </Heading>
       </div>
       {open && <div className="cv-row-body">
         {children}

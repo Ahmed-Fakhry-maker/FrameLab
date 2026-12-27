@@ -128,6 +128,8 @@ export function CvEditor({ page, pages, pendingRef, onChange, onPage, onTravel, 
   };
   const count = sheets?.length ?? null, side = { lang: language, dir: language === "ar" ? "rtl" : "ltr" }, other = language === "ar" ? "en" : "ar";
   return <>
+    {/* Outside the form, which phones hide while the page is shown. */}
+    <h1 className="visually-hidden" {...side}>{t("CV editor")}</h1>
     <div className="flat-toolbar" {...side} role="toolbar" aria-label={t("CV tools")}>
       <ToolButton label={t("Undo (Ctrl Z)")} icon={Undo2} onRun={() => onTravel(-1)} disabled={!canUndo} />
       <ToolButton label={t("Redo (Ctrl Shift Z)")} icon={Redo2} onRun={() => onTravel(1)} disabled={!canRedo} />

@@ -254,7 +254,7 @@ Decide on this only after modules 1 to 7 are in use.
 
 ### Module 11 · Quality, throughout (S per release)
 
-**Status: tests and documents are up to date for modules 1 to 9.** Still open: real phones (11.4), a screen reader, Safari, and Firefox.
+**Status: tests and documents are up to date for modules 1 to 9.** Firefox and an automated accessibility check pass, after five fixes ([device checks](device-checks.md)). Still open: real phones (11.4), Safari, and a person using a screen reader. The device checks list the steps.
 
 - **11.1 Tests:** unit tests for data, layout, and checks, plus browser tests for each module's "done when"
 - **11.2 Accessibility:** keyboard, screen reader, contrast, and reduced motion
