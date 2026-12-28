@@ -89,7 +89,7 @@ export async function boot() {
     }
   }
   await kits;
-  const start = readStart(location.search);
+  const start = readStart(location.search, location.hash);
   if (project || !start) restore(project ?? await starterProject(), notice);
   if (start) {
     // Reloading the page must not add it again.

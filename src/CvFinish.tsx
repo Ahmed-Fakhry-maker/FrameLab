@@ -3,6 +3,7 @@ import { t } from "./i18n";
 import { useMemo, useState } from "react";
 import { PenTool, ScanText } from "lucide-react";
 import { CvDownload } from "./CvDownload";
+import { CvShare } from "./CvShare";
 import { atsFindings, writingFindings } from "./cvCheck";
 import type { Finding } from "./cvCheck";
 import type { Cv } from "./cv";
@@ -86,6 +87,7 @@ export function CvFinish({ cv, page, sheets, advert, onAdvert, onlyPage, onPage,
   const letters = useMemo(() => (cv.letters ?? []).map((letter) => ({ letter, count: letterFindings(cv, letter).length })).filter(({ count }) => count), [cv]);
   return <>
     <CvDownload cv={cv} beforeExport={beforeExport} save={save} notify={notify} />
+    <CvShare cv={cv} beforeExport={beforeExport} notify={notify} />
     <section className="properties-section">
       <div className="section-heading"><h2>{t("Before you send it")}</h2></div>
       {missing.length ? <Findings items={missing} onGo={onGo} /> : <p className="link-note">{t("Nothing is missing. Read it once more, or ask someone else to.")}</p>}

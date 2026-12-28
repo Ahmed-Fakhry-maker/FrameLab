@@ -17,6 +17,8 @@ export function setUiLanguage(next: UiLanguage) {
   try { localStorage.setItem(KEY, next); } catch { /* It lasts until the page closes. */ }
   watchers.forEach((tell) => tell());
 }
+/** Words in this language on this page only, without changing the editor's saved choice. */
+export function setPageLanguage(next: UiLanguage) { language = next; watchers.forEach((tell) => tell()); }
 /** The language for someone who has not chosen one yet. */
 export function suggestUiLanguage(next: UiLanguage) { if (!saved()) setUiLanguage(next); }
 export const watchUiLanguage = (tell: () => void) => { watchers.add(tell); return () => { watchers.delete(tell); }; };

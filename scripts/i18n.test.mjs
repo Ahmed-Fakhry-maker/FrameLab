@@ -8,7 +8,7 @@ import { setUiLanguage, t } from "../src/i18n.ts";
 import { arabic } from "../src/i18nArabic.ts";
 
 const folder = new URL("../src/", import.meta.url), used = new Set([...families, ...colorThemes.map(({ name }) => name)]);
-for (const file of fs.readdirSync(folder)) if (/\.tsx?$/.test(file) && !file.startsWith("i18n"))
+for (const file of fs.readdirSync(folder, { recursive: true }).map((name) => name.replaceAll("\\", "/"))) if (/\.tsx?$/.test(file) && !/(^|\/)i18n/.test(file))
   for (const [, words] of fs.readFileSync(new URL(file, folder), "utf8").matchAll(/\b(?:t|later|say)\(\s*("(?:[^"\\]|\\.)*")/g)) used.add(JSON.parse(words));
 const values = (text) => [...new Set(text.match(/\{\d\}/g) ?? [])].sort().join();
 

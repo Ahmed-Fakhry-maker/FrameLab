@@ -91,7 +91,7 @@ export default defineConfig({
   plugins: [react(), tailwindcss(), website(), licenses(), pdfFiles()],
   build: {
     rolldownOptions: {
-      input: { editor: "editor/index.html", site: "src/site/site.ts" },
+      input: { editor: "editor/index.html", view: "view/index.html", site: "src/site/site.ts" },
       output: {
         codeSplitting: {
           groups: [

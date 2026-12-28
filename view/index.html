@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>A shared CV · FrameLab</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="description" content="A CV shared with a link. The CV is inside the link itself, so FrameLab never receives it." />
+    <meta name="theme-color" content="#ffffff" />
+    <!-- Each shared CV is private to the people who have its link. -->
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="referrer" content="no-referrer" />
+    <link rel="icon" type="image/svg+xml" href="/framelab-icon.svg" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <script src="/theme.js"></script>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="top"><a class="brand" href="/?home"><img src="/framelab-icon.svg" width="36" height="36" alt="" />FrameLab</a>
+      <nav aria-label="Main"><a class="button" href="/start/" data-view="make">Create my CV</a></nav></header>
+    <main id="main" class="view">
+      <div class="view-bar" hidden>
+        <div class="view-actions">
+          <button type="button" class="button" data-view="pdf">Download PDF</button>
+          <button type="button" class="button quiet" data-view="keep">Save a copy to My CVs</button>
+        </div>
+        <p class="note" data-view="about">This CV was shared with a link. The CV is inside the link itself, so FrameLab's server never received it.</p>
+        <p class="note" role="status" data-view="status"></p>
+      </div>
+      <p class="view-wait" data-view="wait">Opening the CV…</p>
+      <div class="view-problem" role="alert" hidden>
+        <h1 data-view="problem-title">This CV could not be opened</h1>
+        <p data-view="problem"></p>
+        <p><a class="button" href="/start/" data-view="problem-make">Make your own CV</a></p>
+      </div>
+      <article class="view-text" data-view="text"></article>
+      <div class="view-pages" data-view="pages" aria-hidden="true"></div>
+    </main>
+    <noscript>This page needs JavaScript to show the CV. Turn it on in your browser, then reload this page.</noscript>
+    <script type="module" src="/src/view/view.ts"></script>
+  </body>
+</html>

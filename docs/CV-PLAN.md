@@ -241,13 +241,13 @@ The sitemap and full sharing addresses appear once the build knows the site's ad
 
 ### Module 10 · Optional online services (L)
 
-**Status: not started.** Each part needs decisions about cost, a server, and privacy. The [next plan](NEXT-PLAN.md) puts them in order: 10.3 in phase 2, 10.1 in phase 3, 10.2 in phase 4, and 10.4 in phase 6.
+**Status: 10.3 built; the rest not started.** Each part needs decisions about cost, a server, and privacy. The [next plan](NEXT-PLAN.md) puts them in order: 10.3 in phase 2, 10.1 in phase 3, 10.2 in phase 4, and 10.4 in phase 6.
 
 Decide on this only after modules 1 to 7 are in use.
 
 - **10.1 Writing help with AI:** improve a bullet, shorten a profile, or draft a letter. This needs a small server, usage limits, and clear consent before any text is sent.
 - **10.2 Accounts and sync** between devices
-- **10.3 Share by link,** with an expiry date
+- **10.3 Share by link:** built on 28 December 2026 (next plan, module 2.2), with no expiry date, since a real one needs a server.
 - **10.4 Payments,** if the site should earn money
 
 **Done when** the site still works fully without any of these switched on.
