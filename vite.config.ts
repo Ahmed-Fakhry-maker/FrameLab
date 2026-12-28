@@ -55,6 +55,15 @@ const website = (): Plugin => ({
   },
 });
 
+/** While developing, AI writing help answers from a stand-in, so nothing is sent anywhere. */
+const writing = (): Plugin => ({
+  name: "framelab-writing",
+  async configureServer(server) {
+    const { fakeWriter } = await import("./server/fake.js"), write = fakeWriter();
+    server.middlewares.use((request, response, next) => { write(request, response).then((done) => { if (!done) next(); }, next); });
+  },
+});
+
 /** Publish the license of every package and font that is part of the build. */
 const licenses = (): Plugin => ({
   name: "framelab-licenses",
@@ -88,7 +97,7 @@ export default defineConfig({
   // Keep the development overlay from covering touch controls in the editor.
   devtools: process.env.FRAMELAB_DEVTOOLS === "1" ? { apply: "serve" } : false,
   define: { __APP_VERSION__: JSON.stringify(version) },
-  plugins: [react(), tailwindcss(), website(), licenses(), pdfFiles()],
+  plugins: [react(), tailwindcss(), website(), writing(), licenses(), pdfFiles()],
   build: {
     rolldownOptions: {
       input: { editor: "editor/index.html", view: "view/index.html", site: "src/site/site.ts" },

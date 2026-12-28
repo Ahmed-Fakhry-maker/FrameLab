@@ -30,7 +30,7 @@ The computer has 7.8 GB of memory, and browser test suites can't overlap, so run
 - **Where to build:** D: is slow, so build and test on a copy in your scratchpad on C:. Copy the repo without `node_modules`, `.git`, `.claude`, and `.taste-skill`, run `npm ci --offline --ignore-scripts` there, then copy `src`, `scripts`, and `docs` over after each edit. Never copy files back from C: to D:.
 - **Memory:** run one browser test suite at a time. Before `npm run test:browser` or `scripts/acceptance.mjs`, check that no other session is running one.
 - **Text and access:** new interface text goes through `t()`, with an Arabic translation in `src/i18nArabic.ts` (`scripts/i18n.test.mjs` checks). Everything works with a keyboard, a screen reader, and right to left.
-- **Checks:** add unit tests (`scripts/*.test.mjs`, listed in `npm test`) and an acceptance check (a section in `scripts/acceptance.mjs`). Before committing, pass `npm run build`, `npm test`, `npm run lint`, `npm run test:browser`, and `node scripts/acceptance.mjs website mycvs cv cvlooks cveditor cvimport cvletters cvdownload cvarabic cvcheck cvdata cvshare cvweb`. Try the change in Chrome, Firefox, and WebKit, as described in `C:\Users\Ahmed\.claude\projects\D--projects-FrameLab\memory\cross-browser-testing-setup.md`.
+- **Checks:** add unit tests (`scripts/*.test.mjs`, listed in `npm test`) and an acceptance check (a section in `scripts/acceptance.mjs`). Before committing, pass `npm run build`, `npm test`, `npm run lint`, `npm run test:browser`, and `node scripts/acceptance.mjs website mycvs cv cvlooks cveditor cvimport cvletters cvdownload cvarabic cvcheck cvdata cvshare cvweb cvai`. Try the change in Chrome, Firefox, and WebKit, as described in `C:\Users\Ahmed\.claude\projects\D--projects-FrameLab\memory\cross-browser-testing-setup.md`.
 - **Documents:** update your module's status line in this plan, the CV plan where it applies, and the README and `public/privacy.html` when what people are told changes.
 - **Commits:** commit and push your branch only after every check passes, then report the results.
 - **Never:** put keys or passwords in code, commits, or chat; sign up for services or enter payment details; or send real CVs to outside services. Tests use sample CVs.
@@ -165,7 +165,7 @@ Work on module 3.1, "Decisions", in docs/NEXT-PLAN.md (or D:\projects\FrameLab\d
 
 ### Module 3.2 · The server (M)
 
-**Status: not started.** Needs module 3.1. If 3.1 chose a model on the device or people's own keys, this module shrinks to what that choice needs.
+**Status: built on 29 December 2026; 3.2.2 is put off, at your choice, until module 3.3's writing buttons are built.** The function is `api/write.js`, with its parts in `server/` ([README](../README.md)). It takes one request at a time (improve, shorten, or letter), counts it, asks the model with fixed instructions, and answers. It never stores or logs what people wrote: a failure is reported by its kind only. If requests can't be counted, the model isn't asked, so spending always has a limit. A failure on our side costs nobody a request. Without its keys the function says it is unavailable, so it is safe to release first. Still to do before release: the keys, a first real answer on a Vercel preview, and comparing Haiku with Sonnet on sample CVs.
 
 - **3.2.1 Function:** one function in `api/` that handles one kind of request at a time (improve, shorten, or draft a letter) with fixed instructions, and never stores or logs CV text. On the same site, it needs no change to the security policy's `connect-src 'self'`.
 - **3.2.2 Key (needs you):** you add the key as a Vercel environment variable. It never goes in code, commits, or chat.
@@ -181,6 +181,8 @@ Work on module 3.2, "The server", in docs/NEXT-PLAN.md (or D:\projects\FrameLab\
 ### Module 3.3 · Writing tools in the editor (M)
 
 **Status: not started.** Needs module 3.2's fake model, at least.
+
+From module 3.2: `POST /api/write` takes and answers what `server/rules.js` describes. `npm run dev` and the acceptance checks answer it with the fake model, and `[decline]` or `[fail]` in the text shows those two problems. The server can't recognise a name or phone number, so the editor must leave out the person's name, contact details, and links when it sends a CV for a letter: don't send `cvText` as it is. A letter comes back as its body only, one paragraph a line, since FrameLab adds the greeting and sign-off.
 
 - **3.3.1 Improve a bullet:** from the text boxes (`src/RichText.tsx`).
 - **3.3.2 Shorten the profile.**

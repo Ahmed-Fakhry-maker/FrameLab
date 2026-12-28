@@ -2790,6 +2790,28 @@ const sections = {
     pass("A broken link says so, and an Arabic CV opens from right to left, in Arabic, on its own paper");
     await other.end();
   },
+  async cvai(url) {
+    // The editor's page asks the site's own address, answered here by a stand-in for the model.
+    const s = await session(url);
+    await s.visit();
+    const ask = (body) => s.evaluate(`fetch('/api/write', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: ${JSON.stringify(JSON.stringify(body))} })
+      .then(async (response) => ({ status: response.status, ...await response.json() }))`);
+    const request = { kind: "improve", language: "en", person: crypto.randomUUID(), text: "Was responsible for stock" };
+    const improved = await ask(request);
+    assert.deepEqual([improved.status, improved.left], [200, 19]);
+    assert.match(improved.text, /stock/);
+    assert.match((await ask({ ...request, kind: "letter", language: "ar", text: "خبرة في المبيعات" })).text, /\n/);
+    assert.deepEqual(await ask({ ...request, kind: "other" }), { status: 400, error: "invalid" });
+    assert.deepEqual(await ask({ ...request, text: "[fail]" }), { status: 503, error: "unavailable" });
+    pass("The page can ask for AI writing help under the site's security rules, and hears about problems");
+    for (let left = 17; left >= 0; left--) assert.equal((await ask(request)).left, left);
+    const over = await ask(request);
+    assert.deepEqual([over.status, over.error, over.scope], [429, "limit", "person"]);
+    assert.ok(Date.parse(over.resets) > Date.now(), over.resets);
+    assert.equal((await ask({ ...request, person: crypto.randomUUID() })).status, 200);
+    pass("AI writing help stops after 20 requests a day for one person, and says when it returns");
+    await s.end();
+  },
   async cvweb(url) {
     const at = (address) => new URL(address, url).href, named = (file) => path.basename(file).replace(/^kept-\d+-/, "");
     // Download a CV as a web page from the Finish step, then open the file with the network switched off.

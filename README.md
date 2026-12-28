@@ -54,7 +54,14 @@ npm run images      # Redraw the icons, sharing pictures, and the website's pict
 
 ## Publish on Vercel
 
-FrameLab is a static site, so it needs no server, database, or secret keys. `vercel.json` holds the build settings and security headers.
+FrameLab is a static site, and everything except AI writing help works without a server, database, or secret keys. `vercel.json` holds the build settings and security headers.
+
+AI writing help is one Vercel function, `api/write.js`. No button in the editor uses it yet. It needs these environment variables, and without all three it answers that it is unavailable:
+
+- `ANTHROPIC_API_KEY`: a Claude API key, saved in Vercel as a secret. Never put it in code, commits, or chat. In the Claude Console, use prepaid credit with automatic top-up off, and set a monthly spend limit.
+- `KV_REST_API_URL` and `KV_REST_API_TOKEN`: added by Upstash Redis from Vercel's Marketplace. They count requests: 20 a day for each person and 100 for each network, changed in `server/rules.js`.
+
+`npm run dev` and the browser checks use a stand-in for the model, so they need no keys and send nothing.
 
 1. In Vercel, choose **Add New → Project** and import this repository. Keep the settings it finds.
 2. Choose **Deploy**. Every push to `main` then updates the live site, and other branches get their own preview address.
@@ -147,6 +154,7 @@ The smoke test launches an isolated headless Chromium profile and checks 16 resp
 ## Project structure
 
 - `src/schema.ts`: project format, validation, and the version 1 reader.
+- `api/write.js`, `server/`: AI writing help's server. `server/writer.js` answers a request, `server/claude.js` holds the model's name and instructions, `server/limits.js` counts requests, `server/rules.js` says what is accepted, and `server/fake.js` stands in for the model on this computer. It is JavaScript with types in its comments, because Vercel runs it without compiling it.
 - `src/site/`: the website's pages, their style, and their small script. `src/start.ts` opens what a link from the website asks for, `src/MyCvs.tsx` is the list of saved work, and `src/backup.ts` its backup reminder.
 - `src/assets.ts` and `src/files.ts`: media storage, startup, upgrades, backups, and project files.
 - `src/bundle.ts`: writing portable project files and their size limit.

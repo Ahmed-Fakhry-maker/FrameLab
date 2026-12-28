@@ -4,6 +4,7 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { fakeWriter } from "../server/fake.js";
 
 const types = {
   ".html": "text/html; charset=utf-8", ".txt": "text/plain; charset=utf-8", ".webmanifest": "application/manifest+json", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css",
@@ -17,10 +18,12 @@ const rules = JSON.parse(fs.readFileSync(new URL("../vercel.json", import.meta.u
   .map(({ source, headers }) => ({ matches: new RegExp(`^${source}$`), headers: headers.filter(({ key }) => key !== "Cache-Control") }));
 
 export function serve(directory = "dist", port = 0) {
-  const root = path.resolve(directory), seen = [];
-  const server = http.createServer((request, response) => {
+  const root = path.resolve(directory), seen = [], write = fakeWriter();
+  const server = http.createServer(async (request, response) => {
     // Every address asked for, so checks can show what the server never receives.
     seen.push(request.url);
+    // AI writing help, answered by a stand-in for the model.
+    if (await write(request, response)) return;
     const { pathname } = new URL(request.url, "http://localhost");
     let file = path.join(root, path.normalize(decodeURIComponent(pathname)));
     if (!file.startsWith(root)) { response.writeHead(403).end(); return; }
