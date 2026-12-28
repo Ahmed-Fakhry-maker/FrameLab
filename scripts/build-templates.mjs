@@ -3,6 +3,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { createServer } from "vite";
+import { looks } from "../src/site/pages.ts";
 import { launch } from "./harness.mjs";
 import { artwork } from "./templates/art.mjs";
 
@@ -43,13 +44,15 @@ try {
   save("media/logo-light.svg", mark("#ffffff"));
   await open();
   const entries = await page.evaluate(`buildTemplates(${JSON.stringify(media)})`);
-  const templates = entries.map(({ json, preview, problems, background, credits, ...entry }) => {
+  const templates = entries.map(({ json, preview, large, problems, background, credits, ...entry }) => {
     for (const problem of problems) console.log(`${entry.id}: ${problem}`);
     const meta = { ...(background ? { background: { color: background } } : {}), ...(credits.length ? { credits } : {}) };
     save(`layouts/${entry.id}.json`, `${JSON.stringify({ json, meta }, null, 1)}\n`);
     save(`previews/${entry.id}.webp`, decode(preview));
+    if (large) save(`large/${entry.id}.webp`, decode(large));
     return { ...entry, preview: `templates/previews/${entry.id}.webp`, data: `templates/layouts/${entry.id}.json` };
   });
+  for (const [id] of looks) save(`same/${id}.webp`, decode(await page.evaluate(`sameCv("${id}")`)));
   save("catalog.json", `${JSON.stringify({ version: 1, templates }, null, 1)}\n`);
   console.log(`${templates.length} templates drawn, ${entries.filter(({ problems }) => problems.length).length} need attention.`);
   if (entries.some(({ problems }) => problems.length) || browser.errors.length) process.exitCode = 1;

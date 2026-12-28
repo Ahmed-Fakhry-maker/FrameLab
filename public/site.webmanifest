@@ -2,7 +2,7 @@
   "name": "FrameLab",
   "short_name": "FrameLab",
   "description": "Professional CV templates in your browser",
-  "start_url": "/",
+  "start_url": "/editor/",
   "display": "browser",
   "background_color": "#ffffff",
   "theme_color": "#087f75",

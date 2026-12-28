@@ -1,6 +1,7 @@
 // Brand kits change saved canvases directly, so one kit can restyle every
 // artboard, previews match results, and the whole change is one undo step.
 import { readDoc, writeDoc } from "./doc.ts";
+import { readCv, writeCv } from "./cv.ts";
 import { ASSET, isFlat } from "./schema.ts";
 import type { BrandKit, BrandLink, CanvasJson, FontRole, Layer, Page, PaletteRole } from "./schema.ts";
 
@@ -139,6 +140,11 @@ export function replaceFonts(pages: Page[], choices: Record<string, string>) {
       const doc = readDoc(page.json), { heading, body } = doc.look;
       if (!choices[heading] && !choices[body]) return page;
       return { ...page, json: writeDoc({ ...doc, look: { ...doc.look, heading: choices[heading] || heading, body: choices[body] || body } }) };
+    }
+    if (page.type === "cv") {
+      const cv = readCv(page.json), fonts = Object.fromEntries(Object.entries(cv.look.fonts ?? {}).map(([role, font]) => [role, choices[font] || font]));
+      const json = writeCv({ ...cv, look: { ...cv.look, ...(cv.look.fonts ? { fonts } : {}) } });
+      return json === page.json ? page : { ...page, json };
     }
     const canvas = JSON.parse(page.json) as CanvasJson;
     let changed = false;

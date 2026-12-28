@@ -7,8 +7,10 @@ import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { addAsset } from "./assets.ts";
 import { BASELINE } from "./chartLayers.ts";
 import { bundledFonts, fontAvailable, loadFonts, suggestFont, systemFonts } from "./fonts.ts";
+import type { Line } from "./cvImport.ts";
 import { linkAddress, paperSizes } from "./paper.ts";
 import type { Box } from "./paper.ts";
+import { pdfLines } from "./pdfLines.ts";
 import { breaksIn, familyOf, mainPiece, paragraphs, readParts } from "./pdfRead.ts";
 import type { PageParts, Paragraph, PdfFont, Picture } from "./pdfRead.ts";
 import { canonical } from "./render.ts";
@@ -49,6 +51,19 @@ export async function openPdf(file: Blob, password?: string): Promise<OpenPdf> {
     if (error instanceof pdfjs.PasswordException) throw new PdfError(error.code === pdfjs.PasswordResponses.INCORRECT_PASSWORD ? "wrong" : "password");
     throw new PdfError("damaged");
   }
+}
+
+/** The words of a PDF, in the order the file holds them. Tracking systems and copying start from this. */
+export async function pdfText(file: Blob): Promise<string> {
+  const { pdf, count, close } = await openPdf(file);
+  try {
+    const pages: string[] = [];
+    for (let number = 1; number <= count; number++) {
+      const { items } = await (await pdf.getPage(number)).getTextContent();
+      pages.push(items.map((item) => "str" in item ? `${item.str}${item.hasEOL ? "\n" : ""}` : "").join("").replace(/[ \t]+\n/g, "\n").trim());
+    }
+    return pages.filter(Boolean).join("\n\n");
+  } finally { close(); }
 }
 
 type Read = { page: PDFPageProxy; report: PageReport; parts: PageParts; viewport: ReturnType<PDFPageProxy["getViewport"]>; nameOf: (font: string) => string; pictures: Map<Picture, Drawn> };
@@ -124,6 +139,20 @@ export async function inspectPage(file: OpenPdf, number: number): Promise<PageRe
   const { page, report } = await read(file, number);
   page.cleanup();
   return report;
+}
+
+/** Where the links of a page are. */
+const linksOn = async (page: PDFPageProxy, viewport: Read["viewport"]) => (await page.getAnnotations()).flatMap((note: { subtype?: string; url?: string; unsafeUrl?: string; rect: number[] }) => {
+  const address = note.subtype === "Link" && linkAddress(note.url ?? note.unsafeUrl ?? "");
+  if (!address) return [];
+  const [x0, y0] = viewport.convertToViewportPoint(note.rect[0], note.rect[1]), [x1, y1] = viewport.convertToViewportPoint(note.rect[2], note.rect[3]);
+  return [{ address, box: { left: Math.min(x0, x1), top: Math.min(y0, y1), width: Math.abs(x1 - x0), height: Math.abs(y1 - y0) } }];
+});
+/** The lines of a page and what they look like, for reading a CV, with whether the page is only a picture. */
+export async function readLines(file: OpenPdf, number: number): Promise<{ lines: Line[]; kind: PageKind }> {
+  const { page, parts, viewport, report } = await read(file, number), links = await linksOn(page, viewport);
+  page.cleanup();
+  return { lines: pdfLines(parts.words, links), kind: report.kind };
 }
 
 /** Draw a page, or only the steps that `keep` allows. */
@@ -246,12 +275,7 @@ export async function importPage(file: OpenPdf, number: number, name: string, fo
     await loadFonts(new Set(parts.pieces.map(({ font }) => fontFor(font))));
     // Widths measured before a font arrived would be those of another font.
     cache.clearFontCache();
-    const links = (await page.getAnnotations()).flatMap((note: { subtype?: string; url?: string; unsafeUrl?: string; rect: number[] }) => {
-      const address = note.subtype === "Link" && linkAddress(note.url ?? note.unsafeUrl ?? "");
-      if (!address) return [];
-      const [x0, y0] = viewport.convertToViewportPoint(note.rect[0], note.rect[1]), [x1, y1] = viewport.convertToViewportPoint(note.rect[2], note.rect[3]);
-      return [{ address, box: { left: Math.min(x0, x1), top: Math.min(y0, y1), width: Math.abs(x1 - x0), height: Math.abs(y1 - y0) } }];
-    });
+    const links = await linksOn(page, viewport);
     const layers: { order: number; layer: Layer }[] = paragraphs(parts.pieces).map((paragraph) => ({ order: paragraph.order, layer: textLayer(paragraph, fontFor, links) }));
     for (const [picture, image] of pictures) layers.push({ order: picture.op, layer: pictureLayer(picture, await store(image), image.width, image.height) });
     widen(layers.map(({ layer }) => layer), width);

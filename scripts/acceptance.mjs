@@ -8,8 +8,13 @@ import { createHash } from "node:crypto";
 import { launch, listDownloads, sleep, waitForDownload } from "./harness.mjs";
 import { cutouts, erasures } from "./photo-fixtures.mjs";
 import { lockedPdf, samplePdf } from "./pdf-fixtures.mjs";
-import { readPdf } from "./pdf.mjs";
+import { readPdf, readPdfStructure } from "./pdf.mjs";
 import { compare, decodePng } from "./pixels.mjs";
+import { readCv, writeCv } from "../src/cv.ts";
+import { cvText, jsonResume } from "../src/cvExport.ts";
+import { cvDesign } from "../src/cvDesigns.ts";
+import { sampleCv } from "../src/cvSamples.ts";
+import { writeDocx } from "../src/docx.ts";
 import { calculate, parseCsv, readSheet } from "../src/sheet.ts";
 import { serve } from "./serve.mjs";
 
@@ -49,6 +54,11 @@ async function session(url) {
   const redo = async () => { await evaluate("document.activeElement?.blur()"); await key("z", CTRL | SHIFT); await sleep(250); };
   const waitPages = (count) => until(`JSON.parse(localStorage.getItem('${V2}')).pages.length === ${count}`, `${count} artboards`);
   const download = async (extension, start, limit) => {
+    // Moving a download can leave an empty file behind. While Windows holds it, Chrome cannot save under that name again.
+    for (const name of fs.readdirSync(downloads)) for (let tries = 0; tries < 100; tries++) {
+      try { if (!fs.statSync(path.join(downloads, name)).size) fs.rmSync(path.join(downloads, name)); break; }
+      catch (error) { if (error.code === "ENOENT") break; await sleep(100); }
+    }
     const before = listDownloads(downloads);
     await start();
     const file = await waitForDownload(downloads, before, extension, limit);
@@ -62,6 +72,8 @@ async function session(url) {
   const self = {
     ...page, browser, downloads, download, saved, ready, active, undo, redo, waitPages,
     visit: async () => { await page.goto(url); await ready(); },
+    /** Forget everything saved, as if nobody had been here. */
+    newcomer: async () => { await page.goto(new URL("/privacy.html", url).href); await evaluate("localStorage.clear()"); },
     reopen: async (saves) => { await reload(); await ready(saves); },
     /**
      * Start from the botanical poster, which new visitors saw before FrameLab opened on a CV.
@@ -82,7 +94,8 @@ async function session(url) {
     },
     menu: async (text) => { await click('[aria-label="Project menu"]'); await sleep(150); await clickText(text, "document.querySelector('#project-menu')"); },
     saveProject: (limit) => download(".framelab", () => self.menu("Download project"), limit),
-    openProject: async (file) => { await setFiles('input[accept=".framelab,.json"]', [file]);
+    /** A CV has no canvas to wait for. */
+    openProject: async (file, canvas = true) => { await setFiles('input[accept=".framelab,.json"]', [file]);
       await until(`!!document.querySelector('[data-replace-project]')`, "question before replacing", 900);
       await click("[data-replace-project]");
       const { version, name, pages } = read(file);
@@ -91,7 +104,7 @@ async function session(url) {
       const media = [...new Set(JSON.stringify(pages).match(/asset:[a-f0-9]{64}/g) ?? [])].sort().join();
       await until(`(() => { const project = JSON.parse(localStorage.getItem('${V2}')); return project.name === ${JSON.stringify(name)} && project.pages.map(({ id }) => id).join() === ${JSON.stringify(pages.map(({ id }) => id).join())}
         && (${version === 1} || [...new Set(JSON.stringify(project.pages).match(/asset:[a-f0-9]{64}/g) ?? [])].sort().join() === '${media}'); })()`, "project opens", 900);
-      await sleep(300); await ready(); },
+      await sleep(300); if (canvas) await ready(); },
     exportAs: async (format, scale = 1) => {
       await clickText("Export");
       await fill(".modal-field:nth-of-type(1) select", format);
@@ -1766,6 +1779,165 @@ const sections = {
     await s.end();
   },
 
+  async website(url) {
+    const s = await session(url), at = (address) => new URL(address, url).href, path = () => s.evaluate("location.pathname");
+    const go = async (address) => { await s.goto(at(address)); await sleep(150); };
+    const follow = async (selector, to) => { await s.click(selector); await s.until(`location.pathname === ${JSON.stringify(to)} && document.readyState === 'complete'`, to, 300); };
+    const editorReady = () => s.until(`!!document.querySelector('.cv-form') && !!localStorage.getItem('${V2}')`, "CV editor");
+    const loaded = () => s.evaluate(`performance.getEntriesByType('resource').map(({ name }) => new URL(name).pathname)`);
+
+    await s.newcomer();
+    await go("/");
+    assert.equal(await path(), "/", "a new visitor sees the landing page");
+    const scripts = (await loaded()).filter((file) => file.endsWith(".js")), sizes = await Promise.all(scripts.map(async (file) => (await (await fetch(at(file))).arrayBuffer()).byteLength));
+    assert.ok(!scripts.some((file) => /editor|react|canvas/.test(file)) && sizes.reduce((sum, size) => sum + size, 0) < 20_000, `the landing page loads only its own script: ${scripts}`);
+    await s.look("website-home");
+    await s.click('[data-look="cv-consultant"]');
+    assert.match(await s.evaluate("document.querySelector('#same').src"), /same\/cv-consultant\.webp$/);
+    assert.equal(await s.evaluate("document.querySelector('[data-look=\"cv-consultant\"]').getAttribute('aria-pressed')"), "true");
+    pass("The landing page opens without the editor's code, and shows one CV in several templates");
+
+    await follow(".hero .button", "/start/");
+    await follow(".card:not([hidden]) a", "/editor/");
+    await editorReady();
+    assert.deepEqual((await s.saved()).pages.map(({ type, name }) => [type, name]), [["cv", "My CV"]]);
+    assert.equal(await s.evaluate("location.search"), "");
+    await s.reload(); await editorReady();
+    assert.equal((await s.saved()).pages.length, 1, "reloading does not add the CV again");
+    pass("A new visitor reaches an empty, editable CV in two clicks");
+
+    await s.fill('[data-field="name"]', "Robin Test");
+    await sleep(700);
+    await s.goto(at("/"));
+    await s.until("location.pathname === '/editor/'", "back to saved work"); await editorReady();
+    assert.equal(await s.evaluate(`document.querySelector('[data-field="name"]').value`), "Robin Test");
+    await follow(".brand", "/");
+    assert.equal(await s.evaluate("document.querySelector('[data-saved]').hidden"), false, "the website links back to saved work");
+    pass("Returning visitors land on their work, and can still open the landing page");
+
+    await go("/start/");
+    await s.evaluate("(() => { const list = document.querySelector('#answers [name=language]'); list.value = 'ar'; list.dispatchEvent(new Event('change', { bubbles: true })); })()");
+    assert.ok(await s.evaluate("location.search.includes('language=ar') && document.querySelector('#suggestions .card:not([hidden]) a').href.includes('language=ar')"), "Arabic reaches the address and the links");
+    await go("/start/?industry=Healthcare&level=Mid-career&country=GB");
+    const shown = () => s.evaluate("[...document.querySelectorAll('#suggestions .card:not([hidden])')].map(({ dataset }) => dataset.id)");
+    assert.equal((await shown()).length, 3);
+    assert.equal((await shown())[0], "cv-nurse");
+    await s.fill('[name="industry"]', "Technology");
+    await s.fill('[name="country"]', "US");
+    await s.click('[name="words"][value="example"]');
+    assert.match(await s.evaluate("location.search"), /industry=Technology.*country=US.*words=example/);
+    assert.match(await s.evaluate("document.querySelector('#advice').textContent"), /US Letter/);
+    const [best] = await shown();
+    await s.look("website-start");
+    await follow(".card:not([hidden]) a", "/editor/");
+    await s.until(`JSON.parse(localStorage.getItem('${V2}')).pages.length === 2`, "the example is added");
+    const example = await s.active();
+    assert.deepEqual([example.type, example.width, JSON.parse(example.json).look.template], ["cv", 816, best]);
+    assert.ok(JSON.parse(example.json).person.name.length > 3, "the example has words");
+    assert.match((await s.saved()).pages[0].json, /Robin Test/);
+    pass("Answers change the suggestions, and an example is added beside saved work");
+
+    await go("/cv-templates/");
+    const cards = () => s.evaluate("[...document.querySelectorAll('#gallery .card:not([hidden])')].map(({ dataset }) => [dataset.industry, dataset.level, dataset.ats])");
+    const all = (await cards()).length;
+    assert.equal(await s.evaluate("document.querySelector('#count').textContent"), `${all} templates`);
+    await s.click('[name="ats"]');
+    assert.ok((await cards()).every(([, , ats]) => ats === "true") && (await cards()).length < all);
+    await s.fill('[name="industry"]', "Technology");
+    assert.ok((await cards()).every(([industry]) => industry === "Technology"));
+    await s.reload();
+    assert.ok((await cards()).length && (await cards()).every(([industry, , ats]) => industry === "Technology" && ats === "true"), "filters survive a reload");
+    await s.fill('[name="level"]', "Executive");
+    assert.equal((await cards()).length, 0);
+    await s.look("website-none");
+    await s.click("#clear");
+    assert.equal((await cards()).length, all);
+    await follow('[data-id="cv-graduate"] a', "/cv-templates/graduate/");
+    await s.look("website-template");
+    const before = (await s.saved()).pages.length;
+    await follow(".pair a", "/editor/");
+    await s.until(`JSON.parse(localStorage.getItem('${V2}')).pages.length === ${before + 1}`, "CV and letter");
+    const paired = (await s.saved()).pages.at(-1);
+    assert.equal(paired.type, "cv");
+    assert.equal(readCv(paired.json).letters.length, 1, "the letter is part of the CV");
+    pass("The gallery filters by job, stage, and ATS, and a template opens with its matching letter");
+
+    for (const kind of ["board", "doc", "sheet", "artboard"]) {
+      const count = (await s.saved()).pages.length;
+      await s.goto(at(`/editor/?new=${kind}`));
+      await s.until(`JSON.parse(localStorage.getItem('${V2}')).pages.length === ${count + 1}`, kind);
+      assert.equal((await s.active()).type, kind);
+    }
+    pass("The website's More tools links open a whiteboard, document, spreadsheet, and design");
+
+    for (const [width, height] of [[1440, 900], [390, 844]]) for (const theme of ["light", "dark"]) {
+      await s.viewport(width, height, width < 500);
+      await s.S("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: theme }] });
+      for (const file of ["/?home", "/start/", "/cv-templates/", "/cv-templates/classic/", "/cv-templates/for/finance/"]) {
+        await go(file);
+        const wide = await s.evaluate("document.documentElement.scrollWidth - innerWidth");
+        assert.ok(wide <= 0, `${file} is ${wide}px too wide at ${width}`);
+        await s.evaluate("Promise.all([...document.images].map((image) => { image.loading = 'eager'; return image.decode(); })).then(() => true)");
+        if (width < 500) await s.look(`website${file.replace(/\W+/g, "-")}${theme}`);
+      }
+    }
+    pass("Every kind of website page fits a computer and a phone in both themes, with all its pictures");
+    await s.end();
+  },
+
+  async mycvs(url) {
+    const s = await session(url), names = () => s.saved().then(({ pages }) => pages.map(({ name }) => name));
+    await s.newcomer();
+    await s.goto(new URL("?new=cv&template=cv-classic&words=example", url).href);
+    await s.until(`!!document.querySelector('.cv-form') && !!localStorage.getItem('${V2}')`, "example");
+    for (const label of ["Present from the first slide", "Add artboard", "Add whiteboard", "Sort slides", "Snapping"]) assert.equal(await s.evaluate(`!!document.querySelector('[aria-label="${label}"]')`), false, `${label} is not on a CV's screen`);
+    assert.equal(await s.evaluate("!!document.querySelector('.tool-rail')?.offsetParent"), false, "nor are the drawing tools");
+    await s.click('[aria-label="Project menu"]');
+    assert.equal(await s.evaluate("document.querySelector('.more-tools').open"), false);
+    await s.evaluate("document.querySelector('.more-tools summary').click()");
+    await s.look("more-tools");
+    await s.clickText("New document", "document.querySelector('.more-tools')");
+    await s.waitPages(2);
+    assert.equal(await s.evaluate("!!document.querySelector('[aria-label=\"Add whiteboard\"]')"), true, "other pages keep their buttons");
+    pass("CV screens leave out the general tools, which are under More tools");
+
+    await s.clickText("My CVs");
+    const modal = (expression) => s.evaluate(`document.querySelector('.cvs')${expression}`);
+    assert.match(await modal(".innerText"), /only in this browser/);
+    await s.click('[aria-label="Duplicate Classic example"]');
+    await s.waitPages(3);
+    await s.fill('[aria-label="Name of Classic example copy"]', "For the bakery");
+    assert.deepEqual(await names(), ["Classic example", "For the bakery", "Document"]);
+    await s.look("my-cvs");
+    await s.click('[aria-label="Delete Classic example"]');
+    assert.deepEqual(await names(), ["For the bakery", "Document"]);
+    assert.equal(await s.evaluate("document.activeElement.textContent"), "Undo", "the keyboard moves to Undo");
+    await s.clickText("Undo", "document.querySelector('.cvs')");
+    assert.deepEqual(await names(), ["Classic example", "For the bakery", "Document"]);
+    const file = await s.download(".framelab", () => s.clickText("Download a backup"));
+    assert.equal(read(file).pages.length, 3);
+    await s.until("/is up to date/.test(document.querySelector('.cvs').innerText)", "backup noted");
+    await s.fill('[aria-label="Name of For the bakery"]', "For the cafe");
+    assert.match(await modal(".innerText"), /changes since your last backup/);
+    await s.click('[aria-label="Open For the cafe"]');
+    assert.equal((await s.active()).name, "For the cafe");
+    pass("My CVs lists, renames, copies, deletes, restores, and opens CVs, and says when a backup is out of date");
+
+    await s.clickText("My CVs");
+    for (const name of ["Classic example", "Document", "For the cafe"]) await s.click(`[aria-label="Delete ${name}"]`);
+    assert.deepEqual(await names(), ["My CV"]);
+    assert.ok(!(await s.saved()).pages[0].json.includes("Holloway"));
+    await s.clickText("Undo", "document.querySelector('.cvs')");
+    assert.deepEqual(await names(), ["For the cafe"]);
+    await s.key("Escape");
+    await s.viewport(390, 844, true);
+    await s.menu("My CVs");
+    assert.ok(await s.evaluate("document.querySelector('.modal').scrollWidth <= document.querySelector('.modal').clientWidth"), "fits a phone");
+    await s.look("my-cvs-phone");
+    pass("Deleting the last CV leaves an empty one, undo brings it back, and the list fits a phone");
+    await s.end();
+  },
+
   async whiteboard(url) {
     const s = await session(url);
     const board = async () => (await s.saved()).pages.find(({ type }) => type === "board");
@@ -2210,6 +2382,433 @@ const sections = {
     await s.end();
   },
 
+  async cvlooks(url) {
+    const s = await session(url), id = createHash("sha256").update(fs.readFileSync("public/templates/media/portrait-sage.jpg")).digest("hex");
+    const cv = sampleCv("cv-classic"), jobs = cv.sections.find(({ kind }) => kind === "experience");
+    cv.person.photo = { src: `asset:${id}`, width: 1200, height: 1400 };
+    cv.person.links = [{ address: "https://holloway.example/work", label: "Portfolio" }];
+    jobs.entries.push(...jobs.entries.slice(0, 2).map((entry) => ({ ...entry, id: `${entry.id}-b`, title: `Acting ${entry.title}` })));
+    const json = writeCv(cv), file = path.join(s.downloads, "looks.framelab");
+    fs.writeFileSync(file, JSON.stringify({ version: 2, name: "Looks", activeId: "cv", pages: [{ id: "cv", name: "Maya CV", type: "cv", width: 794, height: 1123, json }],
+      assets: { [id]: `data:image/jpeg;base64,${fs.readFileSync("public/templates/media/portrait-sage.jpg").toString("base64")}` } }));
+    await s.openProject(file, false);
+    const sheets = (count) => s.until(`document.querySelectorAll('.cv-sheets canvas').length === ${count}`, `${count} CV pages`);
+    const choose = async (name) => { await s.evaluate(`[...document.querySelectorAll('.cv-design')].find((card) => card.querySelector('strong').textContent === ${JSON.stringify(name)}).click()`);
+      await s.until(`document.querySelector('.cv-design[aria-pressed="true"] strong')?.textContent === ${JSON.stringify(name)}`, name); await sleep(700); };
+    await sheets(2); await s.click("#cv-tab-design");
+    // Previews are drawn when they are scrolled near.
+    await s.evaluate("document.querySelector('.cv-design').scrollIntoView()");
+    await s.until(`document.querySelectorAll('.cv-design canvas').length >= 2`, "previews of this CV", 300);
+    await s.clickText("Fit to one page"); await sheets(1); await sleep(700);
+    const fitted = readCv((await s.active()).json);
+    assert.ok(fitted.look.size * 14 >= 12, "text stays readable");
+    assert.deepEqual([fitted.person, fitted.sections], [cv.person, cv.sections]);
+    await s.undo(); await sheets(2); await sleep(700);
+    assert.equal((await s.active()).json, json);
+    pass("Fitting a CV on one page keeps every word readable, and undoes in one step");
+
+    const flat = (pages) => pages.map(({ text }) => text).join(" ").replace(/\s+/g, " ");
+    // Every sentence is there, and in the order someone would read it.
+    const order = { Classic: ["Maya Holloway", "Portfolio", "Profile", "Experience", "Operations Manager, Fern & Field", "Cut late deliveries", "Acting Operations Manager", "Education", "Skills", "Languages"] };
+    order["Side headings"] = order["Dates first"] = order["Photo and one column"] = order.Classic;
+    order["Right panel"] = ["Maya Holloway", "Profile", "Experience", "Operations Manager, Fern & Field", "Cut late deliveries", "Education"];
+    for (const [name, expected] of Object.entries(order)) {
+      if (name !== "Classic") await choose(name);
+      const now = readCv((await s.active()).json);
+      assert.deepEqual([now.person, now.sections], [cv.person, cv.sections], `${name} changes no words`);
+      const pages = await readPdf(await s.exportAs("PDF")), text = flat(pages), places = expected.map((words) => text.indexOf(words));
+      assert.ok(places.every((place, index) => place > (index ? places[index - 1] : -1)), `${name} reading order: ${places}\n${text}`);
+      const links = pages.flatMap((page) => page.links.map(({ url }) => url));
+      for (const address of ["mailto:maya@holloway.example", "tel:02055500131", "https://holloway.example/work"]) assert.ok(links.includes(address), `${name} opens ${address}`);
+      if (pages.length > 1) assert.ok(pages[1].text.replace(/\s+/g, " ").includes(`Page 2 of ${pages.length}`), name);
+    }
+    pass("Changing the template keeps the words, their order, and every link");
+    for (let step = 0; step < 4; step++) await s.undo();
+    await sleep(700);
+    assert.equal((await s.active()).json, json, "each change is one step");
+    pass("Each template change undoes in one step");
+    await s.end();
+  },
+
+  async cveditor(url) {
+    const s = await session(url), insert = (text) => s.S("Input.insertText", { text }), settled = () => sleep(1100);
+    const cv = async () => readCv((await s.active()).json), focused = () => s.evaluate(`(() => { const { dataset, value, textContent, ariaLabel } = document.activeElement; return { field: dataset.field, label: ariaLabel, value: value ?? textContent }; })()`);
+    const tab = () => s.key("Tab"), enter = async () => { for (const type of ["keyDown", "keyUp"]) await s.S("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, ...(type === "keyDown" ? { text: "\r" } : {}) }); };
+    /** Tab forward to something, as someone without a mouse does. */
+    const reach = async (test, name) => { for (let tries = 0; tries < 90; tries++) { if (await s.evaluate(`(() => { const at = document.activeElement; return ${test}; })()`)) return; await tab(); } assert.fail(`Tab reaches ${name}`); };
+    const titles = () => s.evaluate(`[...document.querySelectorAll('.cv-sections > .cv-row > .cv-row-head strong')].map((item) => item.textContent)`);
+
+    await s.viewport(390, 844);
+    await s.evaluate(`document.querySelector('[aria-label="Add CV"]').focus()`); await enter();
+    await s.until(`document.activeElement.dataset.field === 'name'`, "a new CV starts at the name");
+    await insert("Sam Okafor"); await tab(); await insert("Support lead"); await tab(); await insert("sam@example.com"); await tab(); await insert("020 7946 0000"); await tab(); await insert("Leeds, UK");
+    await reach("at.textContent === 'Add a link'", "Add a link"); await enter(); await s.until(`!!document.activeElement.closest('.cv-link')`, "a link to fill in");
+    await insert("sam"); await settled();
+    assert.ok(await s.evaluate(`!!document.querySelector('.cv-link .field-error')`), "half an address is pointed out");
+    assert.deepEqual([(await cv()).person.links, (await focused()).value], [[], "sam"], "and stays in its field, not in the file");
+    await insert(".example"); await reach("at.textContent.startsWith('Experience')", "Experience"); await enter();
+    await reach("at.textContent.includes('Add a job')", "Add a job"); await enter();
+    await s.until(`document.activeElement.dataset.field?.endsWith('/title')`, "the new job");
+    await insert("Support lead"); await tab(); await insert("Northwind"); await reach("at.ariaLabel === 'Start year'", "the year"); await insert("2021");
+    await reach("at.type === 'checkbox'", "I still do this"); await s.key(" ");
+    await reach("at.isContentEditable", "What you did"); await insert("Cut reply time to 2 hours"); await enter(); await insert("Trained six people"); await settled();
+    const made = await cv(), jobs = made.sections.find(({ kind }) => kind === "experience").entries, job = jobs.at(-1);
+    assert.deepEqual([made.person.name, made.person.headline, made.person.email, made.person.phone, made.person.city, made.person.links], ["Sam Okafor", "Support lead", "sam@example.com", "020 7946 0000", "Leeds, UK", [{ address: "sam.example" }]]);
+    assert.deepEqual([job.title, job.place, job.from, job.to, job.text], ["Support lead", "Northwind", "2021", "present", { list: "bullet", lines: [[{ text: "Cut reply time to 2 hours" }], [{ text: "Trained six people" }]] }]);
+    assert.equal(await s.evaluate("document.documentElement.scrollWidth"), 390, "nothing is wider than the phone");
+    assert.deepEqual(await s.evaluate(`[...document.querySelectorAll('.cv-form button, .cv-form input:not([hidden], [type=checkbox]), .cv-form select, .cv-switch')].filter((item) => item.offsetParent && item.getBoundingClientRect().height < 43.5).map((item) => item.ariaLabel ?? item.textContent)`), [], "everything is large enough to tap");
+    const text = (await readPdf(await s.exportAs("PDF"))).map((page) => page.text).join(" ");
+    for (const words of ["Sam Okafor", "sam.example", "Support lead, Northwind", "2021 – Present", "Trained six people"]) assert.ok(text.includes(words), words);
+    await s.look("cv-editor-phone");
+    pass("A CV can be written on a phone 390 px wide with only a keyboard, then exported");
+
+    await s.viewport(1440, 900); await sleep(500);
+    const order = await titles(), json = (await s.active()).json;
+    await s.evaluate(`document.querySelector('[aria-label="Move up: Experience"]').focus()`); await enter(); await settled();
+    assert.deepEqual(await titles(), [order[1], order[0], ...order.slice(2)]);
+    assert.equal((await focused()).label, "Move up: Experience", "moving with the keyboard keeps its place");
+    await s.click('[aria-label="Hide Experience"]'); await settled();
+    assert.ok((await cv()).sections[0].hidden);
+    await s.click('[aria-label="Duplicate Experience"]'); await settled(); assert.equal((await titles()).length, order.length + 1);
+    await s.click('[aria-label="Remove Experience"]'); await settled(); assert.equal((await titles()).length, order.length);
+    for (let step = 0; step < 4; step++) await s.undo();
+    await sleep(500);
+    assert.equal((await s.active()).json, json, "each change undoes in one step"); assert.deepEqual(await titles(), order);
+    while (await s.evaluate(`(() => { const rows = [...document.querySelectorAll('.cv-form [aria-expanded="true"]')]; rows.at(-1)?.click(); return rows.length > 0; })()`)) await sleep(60);
+    const grips = await s.evaluate(`[...document.querySelectorAll('.cv-sections > .cv-row > .cv-row-head .cv-grip')].map((grip) => { const { x, y, height } = grip.getBoundingClientRect(); return { x: x + 8, y: y + height / 2 }; })`);
+    const mouse = (type, point) => s.S("Input.dispatchMouseEvent", { type, ...point, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1 });
+    await mouse("mousePressed", grips[2]); await mouse("mouseMoved", grips[1]); await mouse("mouseMoved", { x: grips[0].x, y: grips[0].y - 14 }); await sleep(100); await mouse("mouseReleased", { x: grips[0].x, y: grips[0].y - 14 }); await settled();
+    assert.deepEqual(await titles(), [order[2], order[0], order[1], ...order.slice(3)], "dragging moves a section");
+    await s.undo(); await sleep(400); assert.deepEqual(await titles(), order);
+    pass("Sections move, hide, copy, and go away, each undone in one step");
+
+    await s.click("#cv-tab-design"); await s.until(`!!document.querySelector('.cv-themes')`, "colors");
+    const press = async (left, top) => { const point = await s.evaluate(`(() => { const { x, y, width } = document.querySelector('.cv-sheet').getBoundingClientRect(); return { x: x + ${left} * width / 794, y: y + ${top} * width / 794 }; })()`);
+      for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) await s.S("Input.dispatchMouseEvent", { type, ...point, button: type === "mouseMoved" ? "none" : "left", clickCount: 1 }); };
+    await press(120, 72); await s.until(`document.activeElement.dataset.field === 'name'`, "the name on the page goes to its field");
+    pass("Clicking words on the page goes to where they are typed");
+
+    await s.click("#cv-tab-design"); await s.clickText("Burgundy"); await settled();
+    assert.equal((await cv()).look.colors.primary, "#6d1f33");
+    await s.evaluate(`(() => { const input = document.querySelector('.cv-form input[type=color]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, '#ffe066'); input.dispatchEvent(new Event('input', { bubbles: true })); })()`); await settled();
+    const { primary } = (await cv()).look.colors, light = [1, 3, 5].map((at) => parseInt(primary.slice(at, at + 2), 16) / 255).map((value) => (value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4));
+    assert.ok(1.05 / (0.2126 * light[0] + 0.7152 * light[1] + 0.0722 * light[2] + 0.05) >= 4.5, `${primary} can be read`);
+    assert.ok(await s.evaluate(`document.querySelector('.cv-form').textContent.includes('Made darker')`), "and the change is explained");
+    pass("Colors restyle the CV, and ones too light to read are made darker");
+
+    const before = (await s.active()).json, count = (await s.saved()).pages.length;
+    await s.click("#cv-tab-finish"); await s.clickText("Copy to the design editor"); await s.waitPages(count + 1); await s.ready();
+    const copy = await s.active();
+    assert.equal(copy.type ?? "artboard", "artboard"); assert.ok(layersOf(copy).some((layer) => layer.text === "Sam Okafor"));
+    assert.ok((await s.saved()).pages.some((page) => page.json === before), "the CV itself has not changed");
+    pass("A CV can be copied to the design editor without changing it");
+    await s.end();
+  },
+
+  async cvimport(url) {
+    const s = await session(url), at = (address) => new URL(address, url).href, colors = { primary: "#1f3d33", accent: "#b4532a", text: "#26302b", line: "#d5dad7" };
+    const dialog = (words) => s.until(`document.querySelector('.import-modal')?.innerText.includes(${JSON.stringify(words)})`, words, 300);
+    // From the website, with nothing saved yet.
+    await s.goto(at("/start/"));
+    await s.evaluate("localStorage.clear()");
+    await s.evaluate("document.querySelector('a[href*=\"new=import\"]').click()");
+    await dialog("Choose a file");
+    const word = path.join(s.downloads, "Maya.docx"), maya = sampleCv("cv-classic");
+    maya.sections[1].title = "My journey";
+    fs.writeFileSync(word, Buffer.from(await writeDocx(maya, { width: 794, height: 1123 }, colors, { cv: true }).arrayBuffer()));
+    await s.setFiles("[data-cv-import]", [word]); await dialog("Check your CV");
+    assert.match(await s.evaluate("document.querySelector('.import-result').innerText"), /Maya Holloway[\s\S]*My journey[\s\S]*not a usual one/);
+    await s.look("cv-import");
+    await s.fill('.import-result select[aria-label="What “My journey” is"]', "experience"); await sleep(200);
+    assert.equal(await s.evaluate("document.querySelectorAll('.import-result li.unsure').length"), 0);
+    await s.viewport(390, 844, true); await sleep(300);
+    assert.ok(await s.evaluate("document.documentElement.scrollWidth <= 390 && document.querySelector('.import-modal').scrollWidth <= 390"), "fits a phone");
+    await s.look("cv-import-phone"); await s.viewport(1440, 900);
+    await s.clickText("Use this CV"); await s.until("document.querySelectorAll('.cv-sheets canvas').length === 1", "the CV", 300); await sleep(600);
+    let [page, ...others] = (await s.saved()).pages;
+    assert.equal(others.length, 0, "the empty CV makes room");
+    assert.deepEqual([page.name, readCv(page.json).sections[1].kind, readCv(page.json).sections[1].entries.length], ["Maya Holloway CV", "experience", 3]);
+    pass("A Word file from the start page is checked beside the original, put right, and opens as an editable CV");
+
+    // CVs in several templates go out as PDFs and come back.
+    const everything = (cv) => cvText({ ...cv, language: undefined }).split("\n").map((text) => text.trim()).filter(Boolean).sort();
+    const wrong = [];
+    for (const [template, size] of [["cv-sidebar", 794], ["cv-academic", 794], ["cv-data", 816], ["cv-timeline", 794], ["cv-margin", 794], ["cv-portrait", 794]]) {
+      const cv = sampleCv(template === "cv-timeline" || template === "cv-margin" ? "cv-engineer" : template), file = path.join(s.downloads, `${template}.framelab`);
+      cv.look.template = template;
+      fs.writeFileSync(file, JSON.stringify({ version: 2, name: template, activeId: "cv", pages: [{ id: "cv", name: "CV", type: "cv", width: size, height: size === 816 ? 1056 : 1123, json: writeCv(cv) }], assets: {} }));
+      await s.openProject(file, false); await s.until("document.querySelectorAll('.cv-sheets canvas').length >= 1", template, 300);
+      await s.click("#cv-tab-finish"); await sleep(300);
+      const pdf = await s.download(".pdf", () => s.click(".cv-save"));
+      await s.click(".cvs-button"); await s.clickText("Import a CV"); await s.setFiles("[data-cv-import]", [pdf]); await dialog("Check your CV");
+      assert.ok(await s.evaluate("document.querySelectorAll('.import-source img').length") >= 1, "the original is shown");
+      if (template === "cv-sidebar") await s.look("cv-import-pdf");
+      const before = (await s.saved()).pages.length;
+      await s.clickText("Use this CV"); await s.waitPages(before + 1);
+      const { json, width } = (await s.active());
+      assert.equal(width, size, "the paper is kept");
+      const came = everything(readCv(json)), went = everything(cv);
+      if (came.join() !== went.join()) wrong.push({ template, lost: went.filter((text) => !came.includes(text)), added: came.filter((text) => !went.includes(text)) });
+    }
+    assert.deepEqual(wrong, []);
+    pass("CVs exported as PDFs in six templates come back with every word where it was");
+
+    await s.click(".cvs-button"); await s.clickText("Import a CV");
+    const broken = path.join(s.downloads, "broken.docx"), resume = path.join(s.downloads, "resume.json");
+    fs.writeFileSync(broken, "not a Word file"); fs.writeFileSync(resume, JSON.stringify(jsonResume(sampleCv("cv-sales"))));
+    await s.setFiles("[data-cv-import]", [broken]); await dialog("is damaged, or is not a Word file");
+    await s.setFiles("[data-cv-import]", [resume]); await dialog("Check your CV"); await s.clickText("Use this CV"); await sleep(600);
+    assert.deepEqual(everything(readCv((await s.active()).json)), everything(sampleCv("cv-sales")));
+    pass("JSON Resume files open, and a damaged file is refused with the reason");
+    await s.end();
+  },
+  async cvletters(url) {
+    const s = await session(url), settled = () => sleep(900), form = "document.querySelector('.cv-form-scroll')", panel = () => s.evaluate(`${form}.innerText`);
+    const cv = sampleCv("cv-classic"), letters = async () => readCv((await s.active()).json).letters ?? [];
+    delete cv.sample;
+    const file = path.join(s.downloads, "letters.framelab");
+    fs.writeFileSync(file, JSON.stringify({ version: 2, name: "Letters", activeId: "cv", pages: [{ id: "cv", name: "Maya CV", type: "cv", width: 794, height: 1123, json: writeCv(cv) }], assets: {} }));
+    await s.openProject(file, false);
+    await s.until("document.querySelectorAll('.cv-sheets canvas').length === 1", "the CV");
+    await s.click("#cv-tab-letters"); await s.clickText("New letter");
+    await s.until("document.activeElement.dataset.field === 'letter/role'", "the job title is ready to type");
+    await s.fill('[data-field="letter/role"]', "Regional manager"); await s.fill('[data-field="letter/company"]', "Ridge & Trail");
+    await s.fill('[data-field="letter/recipient"]', "Ms Patel"); await s.fill('[data-field="letter/date"]', "2027-01-14");
+    assert.equal(await s.evaluate("document.querySelector('[data-field=\"letter/greeting\"]').placeholder"), "Dear Ms Patel,");
+    await s.clickText("I am applying for the Regional manager role at Ridge & Trail.");
+    await s.clickText("At Fern & Field, I cut late deliveries from 12% to 3% by rebuilding the weekly route plan.");
+    await s.clickText("I would be glad to talk whenever suits you. Thank you for your time."); await settled();
+    const [first] = await letters();
+    assert.deepEqual([first.role, first.company, first.recipient, first.date, first.text.lines.length], ["Regional manager", "Ridge & Trail", "Ms Patel", "2027-01-14", 3]);
+    assert.match(await panel(), /Nothing stands out/);
+    assert.equal(await s.evaluate("document.querySelector('.cv-sheets').getAttribute('aria-label')"), "Letter pages");
+    await s.look("cv-letter");
+    pass("A letter is written in its own step, from sentences made of the person's own CV, and shown in the CV's template");
+
+    await s.clickText("Use for another job"); await settled();
+    assert.equal((await letters()).length, 2);
+    assert.equal(await s.evaluate("document.querySelector('[data-field=\"letter/company\"]').value"), "", "the old company is not carried over");
+    await s.fill('[data-field="letter/company"]', "Acme"); await settled();
+    assert.match(await panel(), /mentions “Ridge & Trail”, which is in another of your letters/);
+    await s.click("#cv-tab-finish"); await s.until(`${form}.innerText.includes('Letter “Acme” has')`, "the last step names the letter");
+    await s.evaluate("document.querySelector('[aria-label=\"Go there: letter “Acme”\"]').click()"); await s.until("document.querySelector('[data-field=\"letter/company\"]')?.value === 'Acme'", "the letter opens");
+    await s.clickText("Delete letter"); await settled();
+    assert.equal((await letters()).length, 1);
+    await s.undo(); assert.equal((await letters()).length, 2, "a deleted letter comes back");
+    await s.redo(); assert.equal((await letters()).length, 1);
+    pass("A letter can be used for another job, warns when it names the old company, and can be deleted and brought back");
+
+    const picture = () => s.evaluate("document.querySelector('.cv-sheets canvas').toDataURL()");
+    await s.click(".letter-list button"); await settled();
+    const before = await picture();
+    await s.click("#cv-tab-design"); await s.evaluate("[...document.querySelectorAll('.cv-design')].find((card) => card.querySelector('strong').textContent === 'Portrait panel').click()"); await settled();
+    await s.click("#cv-tab-letters"); await settled();
+    assert.notEqual(await picture(), before, "the letter follows the template");
+    await s.viewport(390, 844, true); await settled();
+    assert.ok(await s.evaluate(`document.documentElement.scrollWidth <= 390 && ${form}.scrollWidth <= 390`), "fits a phone");
+    assert.ok(await s.evaluate("[...document.querySelectorAll('.cv-steps button')].every((tab) => tab.scrollWidth <= tab.clientWidth && tab.getBoundingClientRect().right <= 390)"), "all four steps fit");
+    await s.look("cv-letter-phone");
+    pass("Letters follow the CV's template, and the four steps fit a phone");
+    await s.end();
+  },
+  async cvdownload(url) {
+    const s = await session(url), cv = sampleCv("cv-classic"), letter = { id: "one", role: "Regional manager", company: "Ridge & Trail", date: "2027-01-14", text: { lines: [[{ text: "I would like to join Ridge & Trail." }], [{ text: "Thank you." }]] } };
+    delete cv.sample;
+    cv.letters = [letter];
+    const file = path.join(s.downloads, "download.framelab");
+    fs.writeFileSync(file, JSON.stringify({ version: 2, name: "Download", activeId: "cv", pages: [{ id: "cv", name: "Maya CV", type: "cv", width: 794, height: 1123, json: writeCv(cv) }], assets: {} }));
+    await s.openProject(file, false);
+    await s.until("document.querySelectorAll('.cv-sheets canvas').length === 1", "the CV");
+    await s.click("#cv-tab-finish"); await sleep(400);
+    const get = async (part, format, extension = `.${format}`) => {
+      await s.fill('[data-download="part"]', part); await s.fill('[data-download="format"]', format);
+      const kept = await s.download(extension, () => s.click(".cv-save"));
+      return { name: path.basename(kept).replace(/^kept-\d+-/, ""), data: fs.readFileSync(kept) };
+    };
+    await s.look("cv-download");
+    const pdf = await get("cv", "pdf");
+    assert.equal(pdf.name, "Maya-Holloway-CV.pdf");
+    const { info, marked, parts } = await readPdfStructure(pdf.data), role = (kind) => parts.filter((part) => part.role === kind).map(({ text }) => text);
+    assert.deepEqual([info.Title, info.Author, info.Language, marked], ["Maya Holloway – CV", "Maya Holloway", "en", true]);
+    assert.deepEqual(role("H1"), ["Maya Holloway"]);
+    assert.deepEqual(role("H2"), ["Profile", "Experience", "Education", "Skills", "Languages"]);
+    assert.equal(role("H3")[0], "Operations Manager, Fern & Field");
+    assert.ok(role("LI").some((text) => text.includes("Cut late deliveries from 12% to 3%")), JSON.stringify(role("LI")));
+    assert.ok(role("Link").length >= 2, "links are in the structure");
+    pass("The CV's PDF is named after its owner, and says its title, author, language, headings, lists, and links");
+
+    const both = await get("both", "pdf"), pages = await readPdf(both.data);
+    assert.equal(both.name, "Maya-Holloway-CV-and-letter-Ridge-Trail.pdf");
+    assert.equal(pages.length, 2);
+    assert.match(pages[0].text, /14 January 2027[\s\S]*I would like to join[\s\S]*Yours faithfully/);
+    assert.match(pages[1].text, /Experience/);
+    const word = await get("letter", "docx");
+    assert.equal(word.name, "Maya-Holloway-Letter-Ridge-Trail.docx");
+    assert.ok(word.data.includes("<w:t xml:space=\"preserve\">I would like to join Ridge &amp; Trail.</w:t>"));
+    const text = (await get("cv", "txt")).data.toString("utf8");
+    assert.match(text, /EXPERIENCE\r\n\r\n?|EXPERIENCE\r\n/);
+    const { data: json } = await get("cv", "json");
+    assert.equal(JSON.parse(json).basics.name, "Maya Holloway");
+    const names = new Set(fs.readdirSync(s.downloads));
+    await s.fill('[data-download="part"]', "both"); await s.fill('[data-download="format"]', "pdf"); await s.click(".cv-download .cv-check input"); await s.clickText("Download two files");
+    for (let tries = 0; tries < 200 && fs.readdirSync(s.downloads).filter((name) => !names.has(name) && name.endsWith(".pdf")).length < 2; tries++) await sleep(100);
+    assert.deepEqual(fs.readdirSync(s.downloads).filter((name) => !names.has(name) && name.endsWith(".pdf")).sort(), ["Maya-Holloway-CV.pdf", "Maya-Holloway-Letter-Ridge-Trail.pdf"]);
+    pass("The CV and its letter download together or apart, and as Word, plain text, and JSON Resume");
+    await s.end();
+  },
+  async cvarabic(url) {
+    const s = await session(url), at = (address) => new URL(address, url).href, plainly = (text) => text.normalize("NFKC").replace(/[\u200e\u200f\u202a-\u202e]/g, "");
+    await s.goto(at("/editor/?new=cv&template=cv-sidebar&words=example&with=letter&language=ar"));
+    await s.until("document.querySelectorAll('.cv-sheets canvas').length === 1", "the Arabic example", 300); await sleep(900);
+    await s.look("cv-arabic");
+    assert.equal(readCv((await s.active()).json).language, "ar");
+    // The form is in Arabic too. English is only left in names, such as templates, fonts, and file types.
+    const english = () => s.evaluate(`(() => {
+      const root = document.querySelector('.cv-form'), found = [], names = /^(A4|Letter|English|PDF|Word \\(\\.docx\\)|JSON Resume)$/;
+      const see = (text) => { if (/[A-Za-z]{2}/.test(text) && !/[\\u0600-\\u06ff]/.test(text) && !names.test(text.trim()) && !/[@.]\\w|\\.\\w{3}|^[a-z]/.test(text)) found.push(text.trim()); };
+      const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      while (walk.nextNode()) { const at = walk.currentNode.parentElement; if (!at.closest('[lang=en], [contenteditable], pre, select:not([data-cv-language])')) see(walk.currentNode.data); }
+      for (const at of root.querySelectorAll('[aria-label], [title], [placeholder]')) for (const name of ['aria-label', 'title', 'placeholder']) if (at.getAttribute(name)) see(at.getAttribute(name));
+      return found; })()`);
+    assert.deepEqual(await s.evaluate("(() => { const form = document.querySelector('.cv-form'); return [form.lang, getComputedStyle(form).direction, document.querySelector('.cv-steps').innerText.split('\\n').join('|')]; })()"), ["ar", "rtl", "المحتوى|التصميم|الخطابات|الإنهاء"]);
+    const left = await english();
+    for (const step of ["design", "letters", "finish"]) { await s.click(`#cv-tab-${step}`); await sleep(700); await s.look(`cv-arabic-${step}`); left.push(...await english()); }
+    await s.click("#cv-tab-letters"); await s.click("[data-letter]"); await sleep(400); left.push(...await english()); await s.look("cv-arabic-letter");
+    await s.click("#cv-tab-content"); await s.evaluate("[...document.querySelectorAll('.cv-sections > .cv-row > .cv-row-head .cv-row-title')][1].click()"); await sleep(200);
+    await s.evaluate("document.querySelector('.cv-entries .cv-row-title').click()"); await sleep(200); await s.look("cv-arabic-form"); left.push(...await english());
+    assert.deepEqual([...new Set(left)], [], "English left in the Arabic form");
+    // In a form that runs from right to left, the next step is on the left.
+    await s.evaluate("document.querySelector('#cv-tab-content').focus()"); await s.key("ArrowLeft"); assert.equal(await s.evaluate("document.activeElement.id"), "cv-tab-design");
+    await s.click(".cv-ui-language"); await sleep(300);
+    assert.equal(await s.evaluate("document.querySelector('.cv-form').dir + document.querySelector('.cv-steps').innerText.split('\\n')[0]"), "ltrContent");
+    pass("An Arabic CV opens with the form in Arabic, from right to left, with no English left in it, and one button changes it");
+    const looks = [], wanted = sampleCv("arabic"), lines = wanted.sections.flatMap(({ text, entries = [] }) => [text, ...entries.map((entry) => entry.text)]).filter(Boolean).flatMap((body) => body.lines.map((line) => line.map(({ text }) => text).join("")));
+    for (const [template, name] of [["cv-sidebar", "Two columns"], ["cv-executive", "Amiri"], ["cv-margin", "Side headings"]]) {
+      if (template !== "cv-sidebar") {
+        await s.click("#cv-tab-design"); await sleep(200);
+        await s.evaluate(`[...document.querySelectorAll('.cv-design')].find((card) => card.querySelector('strong').textContent === ${JSON.stringify(cvDesign(template).name)}).click()`); await sleep(1200);
+      }
+      await s.click("#cv-tab-finish"); await sleep(400);
+      const pdf = await s.download(".pdf", () => s.click(".cv-save")), pages = await readPdf(fs.readFileSync(pdf)), { info, parts } = await readPdfStructure(fs.readFileSync(pdf));
+      fs.copyFileSync(pdf, path.resolve(`.taste-skill/shots/features/${template}-arabic.pdf`));
+      const text = plainly(pages.map((page) => page.text).join(" ")).replace(/\s+/g, " ");
+      const svg = await s.exportAs("SVG"), picture = await s.exportAs("PNG"), png = decodePng(picture);
+      fs.writeFileSync(path.join(shots, `${template}-arabic-page.png`), picture);
+      fs.writeFileSync(path.resolve(`.taste-skill/shots/features/${template}-arabic.svg`), svg);
+      looks.push(sameLook(pages[0], png, `${name}: PDF and page`, { mean: 1.6, clear: 0.018 }));
+      // The same amount of ink, too. Missing letters once passed every check of the text.
+      const ink = ({ data, channels }) => { let sum = 0; for (let at = 0; at < data.length; at += channels) sum += 255 - data[at + 1]; return sum; };
+      assert.ok(Math.abs(ink(pages[0]) / ink(png) - 1) < 0.03, `${name}: ink ${ink(pages[0]) / ink(png)}`);
+      assert.equal(info.Language, "ar");
+      assert.ok(!pages.some((page) => page.pictures), `${name}: no words are pictures`);
+      const missing = lines.flatMap((line) => line.split(" ")).filter((word) => !text.includes(plainly(word)));
+      assert.deepEqual(missing, [], `${name}: ${text}`);
+      assert.ok(text.includes("+971 4 555 0131") && text.includes("nour@alshami.example"), text);
+      assert.ok(parts.some(({ role, text: said }) => role === "H1" && plainly(said).includes("نور الشامي")), JSON.stringify(parts.slice(0, 4)));
+      // What was written can be read again.
+      if (template === "cv-sidebar") {
+        await s.click(".cvs-button"); await s.clickText("Import a CV"); await s.setFiles("[data-cv-import]", [pdf]);
+        await s.until("document.querySelector('.import-modal')?.innerText.includes('Check your CV')", "the import", 300);
+        await s.look("cv-arabic-import");
+        const read = await s.evaluate("document.querySelector('.import-result').innerText");
+        for (const words of ["نور الشامي", "الخبرة العملية", "مشرفة وردية، أسواق النخيل", "تدريب المشرفين الجدد"]) assert.ok(plainly(read).includes(words), `${words}: ${read}`);
+        await s.key("Escape"); await sleep(300);
+      }
+    }
+    pass("An Arabic CV starts from a link, and its PDF looks the same and has real Arabic text that can be read, searched, and imported");
+    console.log(JSON.stringify(looks));
+    await s.end();
+  },
+  async cvcheck(url) {
+    const s = await session(url), settled = () => sleep(1000), panel = () => s.evaluate("document.querySelector('.cv-form-scroll').innerText");
+    const press = (text) => s.evaluate(`[...document.querySelectorAll('.cv-notices li')].find((item) => item.textContent.includes(${JSON.stringify(text)})).querySelector('button').click()`);
+    const cv = sampleCv("cv-classic"), [work] = cv.sections.filter(({ kind }) => kind === "experience");
+    delete cv.sample;
+    work.title = "My journey";
+    work.entries[0].text = { list: "bullet", lines: [[{ text: "Responsible for the weekly route plan" }], [{ text: "Trained the team" }]] };
+    const file = path.join(s.downloads, "check.framelab");
+    fs.writeFileSync(file, JSON.stringify({ version: 2, name: "Check", activeId: "cv", pages: [{ id: "cv", name: "Maya CV", type: "cv", width: 794, height: 1123, json: writeCv(cv) }], assets: {} }));
+    await s.openProject(file, false);
+    await s.until("document.querySelectorAll('.cv-sheets canvas').length === 1", "the CV");
+    await s.click("#cv-tab-finish"); await settled();
+    for (const words of ["“My journey” is not a usual section title", "has no numbers", "starts weakly"]) assert.ok((await panel()).includes(words), `${words}: ${await panel()}`);
+    assert.ok(!/score|%/.test((await panel()).replace(/“[^”]*”/g, "")), "there is no made-up score");
+    await s.look("cv-check");
+    await press("My journey"); await s.until(`document.activeElement.dataset.field === '${work.id}/title'`, "the section's title");
+    await s.fill(`[data-field="${work.id}/title"]`, ""); await settled();
+    await s.click("#cv-tab-finish"); await s.until("document.querySelector('.cv-form-scroll').innerText.includes('systems should be able to read this CV')", "the fix is seen");
+    await press("starts weakly"); await s.until(`document.activeElement.dataset.field === '${work.entries[0].id}/text'`, "the point's box");
+    pass("The check finds an odd title, weak openings, and missing numbers in someone's own CV, and goes to each");
+
+    await s.click("#cv-tab-design"); await s.evaluate("[...document.querySelectorAll('.cv-design')].find((card) => card.querySelector('strong').textContent === 'Portrait panel').click()"); await settled();
+    await s.click("#cv-tab-finish"); await s.until("document.querySelector('.cv-form-scroll').innerText.includes('words side by side')", "two columns are pointed out");
+    await press("words side by side"); await s.until("!!document.querySelector('.cv-designs')", "the templates");
+    await s.evaluate("[...document.querySelectorAll('.cv-design')].find((card) => card.querySelector('strong').textContent === 'Classic').click()"); await settled();
+    pass("The check follows the template: two columns are pointed out, and one is not");
+
+    await s.click("#cv-tab-finish"); await s.clickText("See the text a system reads");
+    await s.until("!!document.querySelector('.cv-plain')", "the text in the PDF", 300);
+    const text = await s.evaluate("document.querySelector('.cv-plain').textContent"), order = ["Maya Holloway", "Profile", "Experience", "Operations Manager, Fern & Field", "2021 – Present", "Education", "Skills"];
+    order.reduce((from, words) => { const at = text.indexOf(words, from); assert.ok(at >= 0, `${words} comes in order: ${text}`); return at; }, 0);
+    await s.fill(".cv-advert", "Operations Manager\n- Stock control with SAP\n- SAP and Excel\n- Forklift licence"); await sleep(300);
+    const lists = () => s.evaluate("[...document.querySelectorAll('.cv-words')].map((list) => [...list.children].map((item) => item.firstChild.data))");
+    const [missing, both] = await lists();
+    assert.ok(missing.includes("SAP") && both.includes("Excel") && both.includes("Operations"), JSON.stringify([missing, both]));
+    assert.match(await panel(), /only if it is true for you/);
+    assert.ok(!JSON.stringify(await s.saved()).includes("Forklift"), "the advert is not saved");
+    await s.look("cv-match");
+    await s.viewport(390, 844, true); await settled();
+    assert.ok(await s.evaluate("document.documentElement.scrollWidth <= 390 && document.querySelector('.cv-form-scroll').scrollWidth <= 390"), "fits a phone");
+    await s.look("cv-match-phone");
+    pass("People can read the text inside their PDF, and compare their CV with a job advert that is never saved");
+    await s.end();
+  },
+
+  async cvdata(url) {
+    const s = await session(url), id = createHash("sha256").update(fs.readFileSync("public/templates/media/portrait-sage.jpg")).digest("hex");
+    const sample = sampleCv("cv-portrait"), jobs = sample.sections.find(({ kind }) => kind === "experience");
+    sample.person.photo = { src: `asset:${id}`, width: 1200, height: 1400 };
+    // Enough work for several pages, with one job that must stay private.
+    jobs.entries = [...Array.from({ length: 5 }, (_, round) => jobs.entries.map((entry) => ({ ...entry, id: `${entry.id}-${round}`, place: `${entry.place} ${round + 1}` }))).flat(),
+      { id: "secret", title: "Private job", hidden: true }];
+    const poster = { id: "poster", name: "Poster", type: "artboard", width: 540, height: 700, json: null }, json = writeCv(sample);
+    const file = path.join(s.downloads, "job-search.framelab");
+    fs.writeFileSync(file, JSON.stringify({ version: 2, name: "Job search", activeId: "cv", pages: [{ id: "cv", name: "Lina CV", type: "cv", width: 794, height: 1123, json }, poster],
+      assets: { [id]: `data:image/jpeg;base64,${fs.readFileSync("public/templates/media/portrait-sage.jpg").toString("base64")}` } }));
+    const shown = () => s.until(`document.querySelectorAll('.cv-sheets canvas').length > 1`, "all CV pages");
+    await s.openProject(file, false);
+    await shown();
+    assert.equal((await s.active()).json, json, "the CV is saved as it was written");
+    await s.reload(); await shown();
+    assert.equal((await s.active()).json, json, "and reopens the same");
+    pass("A CV opens, saves, and is still there after reloading");
+
+    await s.look("cv-page");
+    const count = await s.evaluate(`document.querySelectorAll('.cv-sheets canvas').length`);
+    const pages = await readPdf(await s.exportAs("PDF")), text = pages.map((item) => item.text).join(" ").replace(/\s+/g, " ");
+    assert.equal(pages.length, count, "the PDF has the pages shown on screen");
+    const order = ["Contact", "lina@haddad.example", "Skills", "Languages", "Arabic: native", "Interests", "Lina Haddad", "Marketing lead", "Profile", "Experience", "Marketing Lead, Casa Norte 1", "2022 – Present", "Campaign Manager, Ridge & Trail 5", "Education", `Page ${count} of ${count}`];
+    const places = order.map((words) => text.indexOf(words));
+    assert.ok(places.every((place, index) => place > (index ? places[index - 1] : -1)), `reading order: ${places}\n${text}`);
+    assert.ok(!text.includes("Private job"), "hidden parts are not exported");
+    assert.ok(pages[0].links.some(({ url }) => url === "mailto:lina@haddad.example"), "the email address opens");
+    pass("A CV exports to PDF in reading order, on as many pages as it needs, without hidden parts");
+
+    await s.click("#cv-tab-finish"); await s.clickText("Duplicate"); await s.waitPages(3);
+    assert.equal((await s.active()).json, json);
+    await s.undo(); await s.waitPages(2); await s.redo(); await s.waitPages(3); await s.undo(); await s.waitPages(2);
+    pass("Copying a CV undoes and redoes in one step");
+
+    const kept = await s.saveProject(), saved = read(kept), cv = saved.pages.find(({ type }) => type === "cv");
+    assert.deepEqual([readCv(cv.json), Object.keys(saved.assets)], [readCv(json), [id]], "a download holds the words and the photo");
+    await s.end();
+    const other = await session(url);
+    await other.openProject(kept, false);
+    await other.until(`document.querySelectorAll('.cv-sheets canvas').length === ${count}`, "the CV in another browser");
+    assert.equal((await other.active()).json, json);
+    pass("A downloaded CV opens in another browser with nothing missing");
+    await other.end();
+  },
   async documents(url) {
     const s = await session(url);
     const doc = async () => JSON.parse((await s.active()).json), status = () => s.evaluate(`document.querySelector('.flat-status').textContent`);
@@ -2625,7 +3224,7 @@ const sections = {
 // The 200 MB files go last, so a computer short on memory does not slow the other checks.
 const names = wanted.length ? wanted : Object.keys(sections).sort((a, b) => Number(a === "large") - Number(b === "large"));
 const server = process.env.TEST_URL ? null : await serve();
-const url = process.env.TEST_URL || server.url;
+const url = new URL("/editor/", process.env.TEST_URL || server.url).href;
 let failed = 0;
 for (const name of names) {
   console.log(`\n${name}`);

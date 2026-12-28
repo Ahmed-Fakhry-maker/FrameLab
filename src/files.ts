@@ -2,6 +2,7 @@
 import { StaticCanvas } from "fabric";
 import { addAsset, assetDataUrl, assetIsStored, loadAssets, removeUnusedAssets, saveBackup } from "./assets.ts";
 import { megabytes, packProject, PROJECT_FILE_LIMIT, ProjectFileError } from "./bundle.ts";
+import { readStart } from "./cvStart.ts";
 import { seedCanvas } from "./editor.ts";
 import { useKits } from "./kits.ts";
 import { serialize } from "./render.ts";
@@ -88,7 +89,17 @@ export async function boot() {
     }
   }
   await kits;
-  restore(project ?? await starterProject(), notice);
+  const start = readStart(location.search);
+  if (project || !start) restore(project ?? await starterProject(), notice);
+  if (start) {
+    // Reloading the page must not add it again.
+    history.replaceState(null, "", location.pathname);
+    try { await (await import("./start.ts")).openStart(start, !project); }
+    catch (error) {
+      if (!project) restore(await starterProject());
+      useProject.setState({ notice: error instanceof Error ? error.message : "That could not be opened. Please try again." });
+    }
+  }
   watchOtherTabs();
   const keep = projectAssets(useProject.getState().pages);
   for (const kit of useKits.getState().kits) for (const logo of kit.logos) keep.add(logo.assetId);

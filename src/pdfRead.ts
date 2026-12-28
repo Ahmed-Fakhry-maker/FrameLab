@@ -18,6 +18,7 @@ export type Piece = {
 export type Picture = { op: number; image: string; matrix: Matrix; alpha: number; /** The part that shows, when the rest is cut off. */ clip?: Box };
 export type PageParts = {
   pieces: Piece[]; pictures: Picture[];
+  /** All the words on the page, with those that have to stay part of its picture. For reading only. */ words: Piece[];
   /** Pieces of text that stay part of the background. */
   fixedText: number;
   /** Text nobody can see, such as the words under a scan. */
@@ -230,6 +231,7 @@ export function readParts({ fnArray, argsArray }: Operations, ops: Record<string
   }
   const free = items.filter(({ movable }) => movable), pictures = items.filter(({ picture }) => picture);
   return {
+    words: items.flatMap(({ pieces = [] }) => pieces),
     pieces: free.flatMap(({ pieces }) => pieces ?? []), pictures: free.flatMap(({ picture }) => picture ?? []),
     fixedText: items.filter(({ movable, pieces }) => pieces && !movable).length, hiddenText,
     covered: Math.min(1, pictures.reduce((sum, { box }) => sum + box.width * box.height, 0) / (size.width * size.height)), drawings,

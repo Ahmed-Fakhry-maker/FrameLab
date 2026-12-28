@@ -1,6 +1,6 @@
 # FrameLab
 
-FrameLab makes professional CVs and matching cover letters in the browser. New visitors start with an editable CV and can pick from 22 CV templates, filtered by industry, career stage, and whether applicant tracking systems (ATS) can read them. Every CV has a matching cover letter. Posters, slides, whiteboards, documents, and spreadsheets are still there for everything else.
+FrameLab makes professional CVs and matching cover letters in the browser. New visitors reach an editable CV in two clicks and can pick from 22 CV templates, filtered by industry, career stage, and whether applicant tracking systems (ATS) can read them. Every CV has a matching cover letter. Posters, slides, whiteboards, documents, and spreadsheets are still there for everything else.
 
 Built with React, TypeScript, Fabric.js 7, Zustand, Tailwind CSS, and Vite.
 
@@ -10,9 +10,28 @@ Built with React, TypeScript, Fabric.js 7, Zustand, Tailwind CSS, and Vite.
 - **Industries:** business and consulting, creative and design, education and research, engineering, finance, healthcare, hospitality, legal, operations, sales and marketing, and technology.
 - **Career stages:** student and graduate, mid-career, senior, executive, and career change.
 - **ATS-friendly templates** are marked in the library and can be shown on their own. The build checks that each one really is: a single column, no pictures or groups, section titles that tracking systems recognise (listed in `src/cvInfo.ts`), and both Experience and Education sections. The other CVs use sidebars, colour panels, and photos for applications that people read first.
-- PDFs keep CV text as real, selectable text in reading order, with working email and web links.
+- **Write a CV in a form** with **New CV** in the project menu. The form has four steps (Content, Design, Letters, Finish) beside the live page, and works on a phone and with only a keyboard. Click words on the page to jump to where they are typed.
+- **Restyle a CV without retyping it:** 28 templates, color themes that stay readable, font pairs, text size, spacing, margins, and paper size. **Copy to the design editor** makes a separate copy you can move piece by piece.
+- **Write a letter for each job.** Every letter takes its name, contact details, and look from the CV and follows their changes. Short prompts help with the opening, the evidence, and the ending.
+- **Check it before sending.** The Finish step looks at the CV the way a tracking system would and shows the text inside the exported PDF. It points out weak openings, missing numbers, odd dates, gaps, and leftover example text, and compares the CV with a pasted job advert. Everything runs on the device, and there is no made-up score.
+- **Download** a PDF, a Word file, plain text, or JSON Resume, with the letter in the same file or its own. PDFs keep text as real, selectable text in reading order, with headings, lists, a language, and working links. The Word file is one plain column, not a copy of the template.
+- **Import a CV** from a PDF, Word file, plain text, JSON Resume, or an older FrameLab CV. The result is shown beside the original, with uncertain parts marked. Photos and the old design are not imported, and scans have no text to read.
+- **Write in English or Arabic.** Arabic CVs run from right to left in all 28 templates, with their own section titles, months, and fonts (Cairo, Tajawal, and Amiri), and real Arabic text in PDFs. The CV form can be used in either language; the rest of FrameLab is in English.
 
-To add a CV, write it in `scripts/templates/cvs.ts` with its `cv` details (industry, career stage, ATS, and the ID of its letter), add the letter to `scripts/templates/letters.ts`, then run `npm run templates`. The build fails if a CV has no matching letter, if the names on the two differ, or if a CV marked ATS-friendly breaks one of the rules above.
+To add a CV, put its words in `src/cvSamples.ts` and its design in `src/cvDesigns.ts`, with its details (industry, career stage, ATS, and the ID of its letter), add the letter to `scripts/templates/letters.ts`, then run `npm run templates`. The build fails if a CV has no matching letter, if the names on the two differ, or if a CV marked ATS-friendly breaks one of the rules above.
+
+## Website
+
+| Address | Page |
+| --- | --- |
+| `/` | Landing page. People with saved work go straight to the editor, and `/?home` always shows it. |
+| `/start/` | Asks for the kind of job, career stage, and country, then suggests three templates. |
+| `/cv-templates/` | Gallery with filters, one page for each template, and one for each kind of job (`/cv-templates/for/…/`). |
+| `/editor/` | The editor. |
+
+The build writes the website's pages as plain HTML from `src/site/pages.ts`, so they load without the editor's code. A template added to the library gets its own page after you describe it in the `about` list there. `src/cvStart.ts` picks the suggestions and makes the links that open a template in the editor.
+
+**My CVs** in the editor lists everything saved in the browser, and says when a backup is missing or out of date. Tools that are not for CVs are under **More tools** in the project menu.
 
 ## Run locally
 
@@ -21,7 +40,7 @@ npm install
 npm run dev
 ```
 
-Open the URL printed by Vite, normally `http://localhost:5173`.
+Open the URL printed by Vite, normally `http://localhost:5173`. The editor is at `/editor/`.
 
 The floating Vite development overlay is off by default so it cannot cover the editor's touch controls. Set `FRAMELAB_DEVTOOLS=1` when starting Vite to enable it.
 
@@ -29,7 +48,7 @@ The floating Vite development overlay is off by default so it cannot cover the e
 npm run build       # Type-check and build for production
 npm run lint        # Run Oxlint
 npm run preview     # Serve the production build
-npm run images      # Redraw the icons and sharing picture, after a build
+npm run images      # Redraw the icons, sharing pictures, and the website's picture of the editor, after a build
 ```
 
 ## Publish on Vercel
@@ -40,7 +59,7 @@ FrameLab is a static site, so it needs no server, database, or secret keys. `ver
 2. Choose **Deploy**. Every push to `main` then updates the live site, and other branches get their own preview address.
 3. To use your own domain, add it under **Settings → Domains**, then redeploy so shared links show the right address.
 
-The sharing address comes from Vercel's `VERCEL_PROJECT_PRODUCTION_URL`. Set `SITE_URL` to override it or to publish somewhere else.
+The addresses in the sitemap and in shared links come from Vercel's `VERCEL_PROJECT_PRODUCTION_URL`. Without an address, the build leaves them out. Set `SITE_URL` to override it or to publish somewhere else.
 
 The security headers only allow files from the site itself. Adding analytics, stock photos, or any other outside service means adding it to `Content-Security-Policy` in `vercel.json`, and to `public/privacy.html`. The browser checks send the same headers and report anything they block.
 
@@ -112,9 +131,10 @@ These checks run the production build in a clean headless browser, so build firs
 
 ```sh
 npm run build
-npm test                  # Geometry, saved files, brand kits, and template checks
+npm test                  # Geometry, saved files, brand kits, templates, CV checks, files, and translations
+npm run test:cvs          # Every CV design with short, long, and awkward CVs, in a browser
 npm run test:browser      # Editing, phones, touch, themes, and exports
-npm run test:acceptance   # Old projects, recovery, PDFs, CVs, documents, spreadsheets, photo editing, templates, brand kits, and resizing
+npm run test:acceptance   # The website, old projects, recovery, PDFs, CVs in English and Arabic, letters, imports, documents, spreadsheets, photo editing, templates, brand kits, and resizing
 ```
 
 Run part of the acceptance suite by naming sections, for example `node scripts/acceptance.mjs brand resize`.
@@ -126,6 +146,7 @@ The smoke test launches an isolated headless Chromium profile and checks 16 resp
 ## Project structure
 
 - `src/schema.ts`: project format, validation, and the version 1 reader.
+- `src/site/`: the website's pages, their style, and their small script. `src/start.ts` opens what a link from the website asks for, `src/MyCvs.tsx` is the list of saved work, and `src/backup.ts` its backup reminder.
 - `src/assets.ts` and `src/files.ts`: media storage, startup, upgrades, backups, and project files.
 - `src/bundle.ts`: writing portable project files and their size limit.
 - `src/history.ts`, `src/commands.ts`: undo history and actions that make one undo step.
@@ -140,7 +161,14 @@ The smoke test launches an isolated headless Chromium profile and checks 16 resp
 - `src/formula.ts`, `src/sheet.ts`: formulas, and cells, sorting, filters, and CSV files. `src/SheetEditor.tsx` is the editor.
 - `src/chart.ts`, `src/chartLayers.ts`: drawing charts, and keeping them in step with their spreadsheet.
 - `src/pdfRead.ts`, `src/pdfImport.ts`, `src/PdfDialog.tsx`: what in a PDF can be edited, turning it into artboards, and the report before importing.
-- `src/print.ts`, `src/zip.ts`: the pages of a document or spreadsheet for exports, and several pictures in one file.
+- `src/cv.ts`, `src/cvSamples.ts`: what a CV says, kept apart from its look, and sample words. `src/cvDesigns.ts` describes every CV template as measurements and styles, and `src/cvLayout.ts` draws any CV in any of them, on as many pages as it needs. `src/CvEditor.tsx` is the form beside the live pages: `src/CvForm.tsx` and `src/CvFields.tsx` hold its fields, `src/RichText.tsx` its text box, `src/CvDesignPanel.tsx` its look, and `src/cvEdit.ts` what each change does. Next steps are in `docs/CV-PLAN.md`.
+- `src/cvCheck.ts`, `src/cvMatch.ts`, `src/CvFinish.tsx`: checks on a CV, comparing it with a job advert, and the Finish step.
+- `src/cvLetter.ts`, `src/letterSamples.ts`, `src/CvLetters.tsx`: cover letters, their examples, and their form.
+- `src/cvExport.ts`, `src/docx.ts`, `src/cvFiles.ts`, `src/CvDownload.tsx`: a CV as text, JSON Resume, and Word, file names, and the download choices.
+- `src/cvImport.ts`, `src/pdfLines.ts`, `src/docxRead.ts`, `src/CvImportDialog.tsx`: sorting lines into sections, reading lines from PDF and Word files, and the review step.
+- `src/cvLanguage.ts`: the words FrameLab writes in a CV. `src/bidi.ts` puts mixed Arabic and English lines in order, `src/pdfShape.ts` writes joined Arabic letters in PDFs, and `src/arabicFonts.ts` chooses their fonts.
+- `src/i18n.ts`, `src/i18nArabic.ts`: the CV form's own words. Write new ones as `t("English text")` and add the Arabic; `npm test` fails if one is missing.
+- `src/print.ts`, `src/zip.ts`: the pages of a document, spreadsheet, or CV for exports, and several pictures in one file.
 - `src/media.ts`, `src/handout.ts`: adding sound and video files, and printed handouts.
 - `src/templates.ts`, `src/brand.ts`, `src/resize.ts`, `src/layout.ts`: templates, brand kits, and resizing. `src/cvInfo.ts` lists the CV industries, career stages, and the section titles ATS-friendly templates may use.
 - `scripts/templates/`: source of the template library. Run `npm run templates` to redraw `public/templates`.
@@ -158,6 +186,6 @@ Projects from the first version are upgraded when opened. The original save stay
 
 Undo history lives in memory and resets on reload. SVG preserves vector text and shapes.
 
-PDFs keep text as text when it uses an included font, or Arial, Times New Roman, or Courier New, which use the matching fonts built into PDF viewers. Other text, such as Georgia or Arabic, is drawn as a picture with invisible words over it, so it can still be selected and searched. Photos, icons, and most shapes are pictures; plain bars and lines stay vector.
+PDFs keep text as text when it uses an included font, or Arial, Times New Roman, or Courier New, which use the matching fonts built into PDF viewers. Arabic CVs use the included Arabic fonts and are real text too. Other text, such as Georgia, or Arabic words inside an English page, is drawn as a picture with invisible words over it, so it can still be selected and searched. Photos, icons, and most shapes are pictures; plain bars and lines stay vector.
 
-Demo photographs: [botanical plant](https://images.unsplash.com/photo-1501004318641-b39e6451bec6) and [gardening tools](https://images.unsplash.com/photo-1416879595882-3373a0480b5b), from Unsplash. The other template artwork was made for FrameLab. Ten font families are included under the SIL Open Font License and work offline. They cover Latin text; other scripts use fonts from the device. The interface uses DM Sans, with a local system-font fallback; artwork uses system serif and sans-serif fonts.
+Demo photographs: [botanical plant](https://images.unsplash.com/photo-1501004318641-b39e6451bec6) and [gardening tools](https://images.unsplash.com/photo-1416879595882-3373a0480b5b), from Unsplash. The other template artwork was made for FrameLab. Thirteen font families are included under the SIL Open Font License and work offline. Ten cover Latin text and three cover Arabic; other scripts use fonts from the device. The interface uses DM Sans, with a local system-font fallback; artwork uses system serif and sans-serif fonts.

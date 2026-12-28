@@ -7,6 +7,8 @@ import { freshIds, named } from "./editor.ts";
 import type { DesignObject } from "./editor.ts";
 import { paperOf, paperSizes } from "./paper.ts";
 import { canonical } from "./render.ts";
+import { isUntouched, newCv, readCv, writeCv } from "./cv.ts";
+import type { Cv } from "./cv.ts";
 import { newDoc, writeDoc } from "./doc.ts";
 import { isFlat, refreshIds } from "./schema.ts";
 import type { Page, PageType } from "./schema.ts";
@@ -59,6 +61,16 @@ const numbered = (name: string, type: PageType) => {
   const count = state().pages.filter((page) => page.type === type).length;
   return count ? `${name} ${count + 1}` : name;
 };
+/** Add an empty CV. */
+export const addCv = () => insertPages([{ id: crypto.randomUUID(), name: numbered("CV", "cv"), type: "cv", width: paperSizes[0].width, height: paperSizes[0].height, json: writeCv(newCv()) }]);
+/** Add a CV read from a file. An empty CV that nobody has typed in makes room for it. */
+export function importCv(cv: Cv, paper: { width: number; height: number }, name: string) {
+  const { pages, activeId, commit } = state(), at = pages.findIndex((page) => page.id === activeId && page.type === "cv" && isUntouched(readCv(page.json)));
+  const page: Page = { id: crypto.randomUUID(), name: clip(name), type: "cv", width: paper.width, height: paper.height, json: writeCv(cv) };
+  if (at < 0) return insertPages([page]);
+  commit(pages.with(at, page), page.id);
+  return page.id;
+}
 /** Add an empty document, on the same paper as the page it was started from. */
 export function addDoc() {
   const { pages, activeId } = state(), current = pages.find((page) => page.id === activeId);
@@ -91,6 +103,15 @@ export function removePage(id: string) {
   const index = pages.findIndex((page) => page.id === id);
   const remaining = pages.filter((page) => page.id !== id);
   commit(remaining, activeId === id ? remaining[Math.max(0, index - 1)].id : activeId);
+}
+
+/** Delete any page. A project is never empty, so an empty CV takes the place of the last one. */
+export function discardPage(id: string) {
+  const { pages, commit } = state();
+  if (pages.length > 1) { removePage(id); return; }
+  if (pages[0]?.id !== id) return;
+  const page: Page = { id: crypto.randomUUID(), name: "My CV", type: "cv", width: paperSizes[0].width, height: paperSizes[0].height, json: writeCv(newCv()) };
+  commit([page], page.id);
 }
 
 /** Put an artboard in another place in the order, which is also the slide order. */

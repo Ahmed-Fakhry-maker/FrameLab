@@ -16,7 +16,7 @@ try {
   ]) {
     const page = await browser.openPage();
     await page.viewport(device.width, device.height, device.mobile);
-    await page.goto(server.url);
+    await page.goto(new URL("/editor/", server.url).href);
     await page.until(ready);
     await sleep(800);
     await page.evaluate(`(async () => { localStorage.clear(); localStorage.setItem('framelab-project', ${JSON.stringify(JSON.stringify(JSON.parse(fs.readFileSync(file, "utf8"))))}); })()`);

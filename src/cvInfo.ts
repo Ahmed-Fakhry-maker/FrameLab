@@ -1,6 +1,8 @@
 // What a CV or cover letter template is for. The template panel filters by it,
 // and scripts/check-templates.mjs holds every template to it.
 
+import { cvLanguages } from "./cvLanguage.ts";
+
 export const industries = [
   "Business and consulting", "Creative and design", "Education and research", "Engineering", "Finance",
   "Healthcare", "Hospitality", "Legal", "Operations", "Sales and marketing", "Technology",
@@ -29,10 +31,12 @@ export const standardHeadings = [
   "Profile", "Summary", "Professional summary", "Experience", "Work experience", "Professional experience",
   "Education", "Skills", "Key skills", "Technical skills", "Languages", "Certificates", "Certifications",
   "Licences and certifications", "Licenses and certifications", "Projects", "Publications", "Volunteering",
-  "Awards", "Training", "Memberships", "Achievements", "Board roles",
+  "Awards", "Training", "Memberships", "Achievements", "Board roles", "Interests", "References",
 ];
-export const isStandardHeading = (title: string) =>
-  standardHeadings.some((heading) => heading.toLowerCase() === title.trim().toLowerCase());
+/** Titles that say someone's work, or their studies, whatever the words around them. */
+export const experienceHeadings = ["Experience", "Work experience", "Professional experience"], educationHeadings = ["Education"];
+const known = new Set([...standardHeadings, ...Object.values(cvLanguages.ar.titles)].map((heading) => heading.toLowerCase()));
+export const isStandardHeading = (title: string) => known.has(title.trim().toLowerCase());
 
 /** Words a search can match, such as "ats", "nurse", or "graduate". */
 export const cvWords = (info: CvInfo | undefined) =>
