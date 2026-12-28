@@ -17,8 +17,10 @@ const rules = JSON.parse(fs.readFileSync(new URL("../vercel.json", import.meta.u
   .map(({ source, headers }) => ({ matches: new RegExp(`^${source}$`), headers: headers.filter(({ key }) => key !== "Cache-Control") }));
 
 export function serve(directory = "dist", port = 0) {
-  const root = path.resolve(directory);
+  const root = path.resolve(directory), seen = [];
   const server = http.createServer((request, response) => {
+    // Every address asked for, so checks can show what the server never receives.
+    seen.push(request.url);
     const { pathname } = new URL(request.url, "http://localhost");
     let file = path.join(root, path.normalize(decodeURIComponent(pathname)));
     if (!file.startsWith(root)) { response.writeHead(403).end(); return; }
@@ -36,7 +38,7 @@ export function serve(directory = "dist", port = 0) {
   return new Promise((resolve, reject) => {
     server.once("error", reject);
     server.listen(port, "127.0.0.1", () =>
-      resolve({ url: `http://localhost:${server.address().port}/`, close: () => server.close() }));
+      resolve({ url: `http://localhost:${server.address().port}/`, seen, close: () => server.close() }));
   });
 }
 

@@ -1,0 +1,21 @@
+/* The page a shared CV opens in. Colors and type come from the website's styles. */
+.view { padding: 24px max(5vw, 18px) 64px; display: grid; gap: 20px; justify-items: center; }
+.view-bar, .view-problem, .view-wait { width: min(100%, 794px); }
+.view-actions { display: flex; flex-wrap: wrap; gap: 12px; }
+.view .button.quiet { background: var(--surface); color: var(--accent); border: 2px solid var(--accent); }
+.view .note { margin-block: 12px 0; min-height: 0; }
+.view-pages { display: grid; gap: 24px; width: min(100%, 794px); }
+.view-page { display: block; width: 100%; height: auto; border: 1px solid var(--border); border-radius: 4px; box-shadow: 0 8px 28px rgb(0 0 0 / .12); background: #fff; }
+/* Read aloud, not shown, unless the pages cannot be drawn. */
+.view-text:not(.shown) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* Tabbing to a link in the text shows the text, so focus is never on something unseen. */
+.view-text.shown, .view-text:focus-within { position: static; width: min(100%, 794px); height: auto; overflow: visible; clip-path: none; white-space: normal; }
+.view-text h1 { font-size: 34px; }
+.view-text h2 { font-size: 22px; margin-top: 24px; }
+.view-text h3 { font-size: 17px; margin: 16px 0 4px; }
+.view-text ul { padding-inline-start: 20px; }
+@media print {
+  .top, .view-bar, .skip { display: none !important; }
+  .view { padding: 0; gap: 0; }
+  .view-page { border: 0; box-shadow: none; border-radius: 0; break-after: page; }
+}

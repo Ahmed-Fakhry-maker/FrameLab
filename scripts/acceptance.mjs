@@ -10,10 +10,12 @@ import { cutouts, erasures } from "./photo-fixtures.mjs";
 import { lockedPdf, samplePdf } from "./pdf-fixtures.mjs";
 import { readPdf, readPdfStructure } from "./pdf.mjs";
 import { compare, decodePng } from "./pixels.mjs";
+import { createCanvas, loadImage } from "@napi-rs/canvas";
 import { readCv, writeCv } from "../src/cv.ts";
 import { cvText, jsonResume } from "../src/cvExport.ts";
 import { cvDesign } from "../src/cvDesigns.ts";
 import { sampleCv } from "../src/cvSamples.ts";
+import { packCv } from "../src/share.ts";
 import { writeDocx } from "../src/docx.ts";
 import { calculate, parseCsv, readSheet } from "../src/sheet.ts";
 import { serve } from "./serve.mjs";
@@ -35,6 +37,18 @@ const sameLook = (a, b, label, limit = { mean: 1, clear: 0.005 }) => {
   return difference;
 };
 
+/** The pixels of a JPG or PNG file. */
+const decodePicture = async (file) => {
+  const image = await loadImage(file), canvas = createCanvas(image.width, image.height), context = canvas.getContext("2d");
+  context.drawImage(image, 0, 0);
+  return { width: image.width, height: image.height, channels: 4, data: context.getImageData(0, 0, image.width, image.height).data };
+};
+/** A downloaded picture looks like the PDF page it stands for. */
+const pictureLooksLikePdf = (picture, page, label) => {
+  const wide = Math.min(picture.width, page.width), tall = Math.min(picture.height, page.height);
+  assert.ok(Math.abs(picture.width - page.width) <= 2 && Math.abs(picture.height - page.height) <= 2, `${label}: ${picture.width}×${picture.height}, PDF ${page.width}×${page.height}`);
+  return sameLook(crop(picture, wide, tall), crop(page, wide, tall), label, { mean: 2, clear: 0.02 });
+};
 /** The top left of a picture. Viewers round odd paper sizes differently by one pixel. */
 const crop = ({ width, channels, data }, wide, tall) => ({ width: wide, height: tall, channels,
   data: Buffer.concat(Array.from({ length: tall }, (_, row) => Buffer.from(data.subarray(row * width * channels, (row * width + wide) * channels)))) });
@@ -2654,7 +2668,98 @@ const sections = {
     for (let tries = 0; tries < 200 && fs.readdirSync(s.downloads).filter((name) => !names.has(name) && name.endsWith(".pdf")).length < 2; tries++) await sleep(100);
     assert.deepEqual(fs.readdirSync(s.downloads).filter((name) => !names.has(name) && name.endsWith(".pdf")).sort(), ["Maya-Holloway-CV.pdf", "Maya-Holloway-Letter-Ridge-Trail.pdf"]);
     pass("The CV and its letter download together or apart, and as Word, plain text, and JSON Resume");
+
+    // Pictures, at about 200 dots an inch, look like the PDF: one per page, numbered when there are more.
+    const dpi = 200 / 96, cvPdf = await readPdf(pdf.data, dpi), bothPdf = await readPdf(both.data, dpi);
+    await s.fill('[data-download="format"]', "pdf"); await s.evaluate("document.querySelector('.cv-download .cv-check input')?.checked && document.querySelector('.cv-download .cv-check input').click()");
+    const png = await get("cv", "png");
+    assert.equal(png.name, "Maya-Holloway-CV.png");
+    assert.equal(png.data.subarray(1, 4).toString(), "PNG");
+    const pngPixels = decodePng(png.data);
+    assert.equal(pngPixels.width, 1654, "A4 at 200 dots an inch");
+    const looks = [pictureLooksLikePdf(pngPixels, cvPdf[0], "PNG of the CV")];
+    const before = new Set(fs.readdirSync(s.downloads));
+    await s.fill('[data-download="part"]', "both"); await s.fill('[data-download="format"]', "jpg");
+    assert.ok((await s.evaluate("document.querySelector('.cv-download').innerText")).includes("one picture for each page"), "the menu says pictures come one per page");
+    await s.click(".cv-save");
+    const fresh = () => fs.readdirSync(s.downloads).filter((name) => !before.has(name) && name.endsWith(".jpg")).sort();
+    for (let tries = 0; tries < 300 && fresh().length < 2; tries++) await sleep(100);
+    assert.deepEqual(fresh(), ["Maya-Holloway-CV-and-letter-Ridge-Trail-1.jpg", "Maya-Holloway-CV-and-letter-Ridge-Trail-2.jpg"]);
+    for (const [index, name] of fresh().entries()) {
+      const data = fs.readFileSync(path.join(s.downloads, name));
+      assert.equal(data.readUInt16BE(0), 0xffd8, `${name} is a JPG`);
+      looks.push(pictureLooksLikePdf(await decodePicture(data), bothPdf[index], `JPG page ${index + 1}`));
+    }
+    console.log(JSON.stringify(looks));
+    pass("The CV and its letter download as PNG and JPG pictures, one for each page, that look like the PDF");
     await s.end();
+  },
+  async cvshare(url) {
+    const s = await session(url), at = (address) => new URL(address, url).href;
+    await s.goto(at("/editor/?new=cv&template=cv-classic&words=example"));
+    await s.until("document.querySelectorAll('.cv-sheets canvas').length === 1", "the example CV", 300);
+    await s.click("#cv-tab-finish"); await sleep(400);
+    await s.click('[data-share="copy"]');
+    await s.until(`!!document.querySelector('[data-share="link"]')`, "the link", 100);
+    const link = await s.evaluate(`document.querySelector('[data-share="link"]').value`), cv = readCv((await s.active()).json), code = link.split("#")[1];
+    assert.ok(link.startsWith(at("/view/#1.")), link.slice(0, 60));
+    assert.ok(link.length < 4000, `${link.length} characters`);
+    await s.look("cv-share");
+    // A changed CV needs a new link, so the old one goes.
+    await s.click("#cv-tab-content"); await sleep(300);
+    await s.fill('[data-field="headline"]', "Head of Operations"); await sleep(900);
+    await s.click("#cv-tab-finish"); await sleep(400);
+    assert.equal(await s.evaluate(`!!document.querySelector('[data-share="link"]')`), false, "the old link is gone after a change");
+    await s.end();
+    pass("The Finish step copies a short link to the CV, and drops it once the CV changes");
+
+    // Another browser, with nothing saved, opens the link. A new session opens the editor first, so forget that.
+    const other = await session(url);
+    await other.newcomer();
+    const asked = server ? server.seen.length : 0;
+    await other.goto(link);
+    await other.until("!!document.body.dataset.ready", "the shared CV", 300);
+    await other.look("cv-shared-view");
+    assert.equal(await other.evaluate("localStorage.getItem('framelab-project-v2')"), null, "viewing saves nothing");
+    assert.ok(await other.evaluate("document.querySelectorAll('.view-page').length") >= 1, "the page is drawn");
+    assert.equal(await other.evaluate("document.querySelector('.view-text h1').textContent"), cv.person.name);
+    assert.deepEqual(await other.evaluate("[...document.querySelectorAll('.view-text h2')].map((heading) => heading.textContent)"), ["Profile", "Experience", "Education", "Skills", "Languages"]);
+    assert.equal(await other.evaluate("document.title"), `${cv.person.name} · FrameLab`);
+    assert.deepEqual(await other.evaluate("[...document.querySelectorAll('.view-text a')].map(({ href }) => href)"), [`mailto:${cv.person.email}`, `tel:${cv.person.phone.replace(/[^\d+]/g, "")}`]);
+    // The text version is there for screen readers, and shows itself when a link in it is reached with Tab.
+    await other.evaluate("document.querySelector('.view-text a').focus()");
+    assert.ok(await other.evaluate("document.querySelector('.view-text').getBoundingClientRect().width > 300"), "a focused link in the text can be seen");
+    // Only the viewer's own code is loaded, not the design editor's.
+    assert.equal(await other.evaluate("performance.getEntriesByType('resource').some(({ name }) => /\\/assets\\/(editor|App)-/.test(name))"), false, "the design editor is not loaded");
+    const pdf = fs.readFileSync(await other.download(".pdf", () => other.click('[data-view="pdf"]'))), [page] = await readPdf(pdf);
+    assert.ok(page.text.includes(cv.person.name) && page.text.includes("Experience"), page.text.slice(0, 200));
+    await other.click('[data-view="keep"]');
+    await other.until(`(JSON.parse(localStorage.getItem('framelab-project-v2') || 'null')?.pages ?? []).some(({ type }) => type === 'cv')`, "the copy in My CVs", 300);
+    const kept = readCv((await other.saved()).pages.find(({ type }) => type === "cv").json);
+    assert.equal(JSON.stringify(kept.sections), JSON.stringify(cv.sections));
+    assert.equal(kept.person.name, cv.person.name);
+    assert.equal(await other.evaluate("location.hash"), "", "the CV leaves the address once it is saved");
+    if (server) {
+      const words = [code.slice(2, 40), cv.person.name, encodeURIComponent(cv.person.name)], leaked = server.seen.slice(asked).filter((address) => words.some((word) => address.includes(word)));
+      assert.deepEqual(leaked, [], "the server never receives the CV");
+    }
+    pass("A shared link opens in a browser with nothing saved, draws the CV, downloads its PDF, and saves a copy, and the server never receives it");
+
+    // A new page each time: changing only the # keeps the same page.
+    await other.goto(at("/privacy.html"));
+    await other.goto(at(`/view/#${code.slice(0, code.length - 60)}`));
+    await other.until("!document.querySelector('.view-problem').hidden", "the message", 100);
+    assert.match(await other.evaluate("document.querySelector('.view-problem').innerText"), /broken or incomplete/);
+    const arabic = { ...sampleCv("arabic"), language: "ar" };
+    await other.goto(at("/privacy.html"));
+    await other.goto(at(`/view/#${await packCv(arabic, "letter")}`));
+    await other.until("!!document.body.dataset.ready", "the Arabic CV", 300);
+    assert.deepEqual(await other.evaluate("[document.documentElement.dir, document.documentElement.lang, document.querySelector('[data-view=pdf]').textContent, document.querySelector('.view-page').width / document.querySelector('.view-page').height]"),
+      ["rtl", "ar", "تنزيل PDF", 816 / 1056]);
+    await other.look("cv-shared-arabic");
+    assert.equal(await other.evaluate("localStorage.getItem('framelab-cv-editor-language')"), null, "the editor's own language is left alone");
+    pass("A broken link says so, and an Arabic CV opens from right to left, in Arabic, on its own paper");
+    await other.end();
   },
   async cvarabic(url) {
     const s = await session(url), at = (address) => new URL(address, url).href, plainly = (text) => text.normalize("NFKC").replace(/[\u200e\u200f\u202a-\u202e]/g, "");
@@ -2690,6 +2795,13 @@ const sections = {
       }
       await s.click("#cv-tab-finish"); await sleep(400);
       const pdf = await s.download(".pdf", () => s.click(".cv-save")), pages = await readPdf(fs.readFileSync(pdf)), { info, parts } = await readPdfStructure(fs.readFileSync(pdf));
+      if (template === "cv-sidebar") {
+        // A picture of an Arabic CV looks like its PDF too.
+        await s.fill('[data-download="format"]', "png");
+        const picture = await s.download(".png", () => s.click(".cv-save")), [first] = await readPdf(fs.readFileSync(pdf), 200 / 96);
+        looks.push(pictureLooksLikePdf(decodePng(fs.readFileSync(picture)), first, "Arabic PNG and PDF"));
+        await s.fill('[data-download="format"]', "pdf");
+      }
       fs.copyFileSync(pdf, path.resolve(`.taste-skill/shots/features/${template}-arabic.pdf`));
       const text = plainly(pages.map((page) => page.text).join(" ")).replace(/\s+/g, " ");
       const svg = await s.exportAs("SVG"), picture = await s.exportAs("PNG"), png = decodePng(picture);
@@ -2715,7 +2827,7 @@ const sections = {
         await s.key("Escape"); await sleep(300);
       }
     }
-    pass("An Arabic CV starts from a link, and its PDF looks the same and has real Arabic text that can be read, searched, and imported");
+    pass("An Arabic CV starts from a link, and its PDF and PNG look the same, with real Arabic text in the PDF that can be read, searched, and imported");
     console.log(JSON.stringify(looks));
     await s.end();
   },

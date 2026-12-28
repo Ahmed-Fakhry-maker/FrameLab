@@ -45,6 +45,14 @@ export async function openStart(start: Start, fresh: boolean) {
     opening.importing = true;
     return;
   }
+  if (start.kind === "shared") {
+    const { unpackCv } = await import("./share.ts"), { cv, paper } = await unpackCv(start.code), name = cv.person.name.trim();
+    const page: Page = { id: crypto.randomUUID(), type: "cv", name: name ? `${name.slice(0, 80)} (shared)` : "Shared CV", ...(paper === "letter" ? letter : a4), json: writeCv(cv) };
+    if (fresh) { restore({ version: 2, name: page.name, activeId: page.id, pages: [page] }); return; }
+    insertPages([page]);
+    useProject.setState({ notice: "" });
+    return;
+  }
   if (start.kind === "cv") {
     const { pages, missing } = await cvPages(start);
     if (missing) notice = "Some of this template could not be downloaded. Check your connection, then try it again from the website.";

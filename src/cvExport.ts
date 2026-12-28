@@ -11,6 +11,9 @@ export function fileName({ person }: Pick<Cv, "person">, what: "cv" | "letter" |
   const job = letter && (letter.company || letter.role), kind = { cv: "CV", letter: "Letter", both: "CV-and-letter" }[what];
   return [slug(person.name), kind, what === "cv" || !job ? "" : slug(job)].filter(Boolean).join("-");
 }
+/** One name per page for pictures: Name-CV.png for one page, Name-CV-1.png and on for more. */
+export const pictureNames = (base: string, pages: number, extension: string) =>
+  Array.from({ length: pages }, (_, index) => `${base}${pages > 1 ? `-${index + 1}` : ""}.${extension}`);
 /** What the file says about itself, for readers and search. */
 export const fileInfo = ({ person, language }: Cv, what: "cv" | "letter" | "both") => {
   const kind = { cv: "CV", letter: "Cover letter", both: "CV and cover letter" }[what], name = person.name.trim();

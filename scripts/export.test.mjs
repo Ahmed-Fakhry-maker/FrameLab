@@ -3,7 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { bodyText, contacts, lineText, shownSections } from "../src/cv.ts";
-import { cvText, fileInfo, fileName, jsonResume, letterText } from "../src/cvExport.ts";
+import { cvText, fileInfo, fileName, jsonResume, letterText, pictureNames } from "../src/cvExport.ts";
 import { sampleCv, sampleIds } from "../src/cvSamples.ts";
 import { writeDocx } from "../src/docx.ts";
 import { sampleLetter } from "../src/letterSamples.ts";
@@ -41,6 +41,13 @@ test("files are named after the person, what they are, and the job", () => {
   assert.equal(fileName({ person: { name: "../José O’Neil: \"x\"" } }, "cv"), "José-O-Neil-x-CV", "nothing a file name cannot hold");
   assert.equal(fileName({ person: { name: "ليلى حداد" } }, "cv"), "ليلى-حداد-CV");
   assert.deepEqual(fileInfo(cv, "cv"), { title: "Maya Holloway – CV", author: "Maya Holloway", subject: `CV: ${cv.person.headline}`, language: "en" });
+});
+
+test("pictures get one name for a single page, and numbered names for more", () => {
+  assert.deepEqual(pictureNames("Maya-Holloway-CV", 1, "png"), ["Maya-Holloway-CV.png"]);
+  assert.deepEqual(pictureNames("Maya-Holloway-CV-and-letter-Ridge-Trail", 3, "jpg"),
+    ["Maya-Holloway-CV-and-letter-Ridge-Trail-1.jpg", "Maya-Holloway-CV-and-letter-Ridge-Trail-2.jpg", "Maya-Holloway-CV-and-letter-Ridge-Trail-3.jpg"]);
+  assert.deepEqual(pictureNames("Maya-Holloway-CV", 0, "png"), []);
 });
 
 test("plain text holds every shown word of every sample, in order, and nothing hidden", () => {

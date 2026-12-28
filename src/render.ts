@@ -71,6 +71,22 @@ export async function exportPage(page: Surface, format: Exclude<ExportFormat, "P
     return (await fetch(data)).blob();
   });
 }
+/** A page as a picture to send. JPG cannot see through, so it is drawn on white. */
+export async function pagePicture(page: Surface, format: "png" | "jpg", scale: number): Promise<Blob> {
+  return withSurface(page, async (canvas) => {
+    await renderFullPhotos(canvas);
+    let picture = canvas.toCanvasElement(scale);
+    if (format === "jpg") {
+      const white = document.createElement("canvas"), context = white.getContext("2d")!;
+      white.width = picture.width; white.height = picture.height;
+      context.fillStyle = "#ffffff"; context.fillRect(0, 0, white.width, white.height); context.drawImage(picture, 0, 0);
+      picture = white;
+    }
+    const blob = await new Promise<Blob | null>((resolve) => picture.toBlob(resolve, format === "jpg" ? "image/jpeg" : "image/png", 0.92));
+    if (!blob) throw new Error("The image is too large for this browser");
+    return blob;
+  });
+}
 /** Write one or more artboards as a single PDF with real text. */
 export const exportPdf = async (pages: Page[], scale: number, title: string, handout?: HandoutLayout, info?: PdfInfo) => {
   const { writePdf } = await import("./pdf.ts");
