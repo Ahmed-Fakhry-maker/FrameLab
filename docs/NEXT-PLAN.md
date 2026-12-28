@@ -41,7 +41,7 @@ Rank: critical. Starts: now. Everything on `cv-data` gets checked where people u
 
 ### Module 1.1 · Real phones and screen readers (M)
 
-**Status: not started.** Needs you: you hold the phones and run the screen reader, and the session guides you and fixes what fails. The steps are in the [device checks](device-checks.md), under "Still needs a person".
+**Status: scripted part done on 28 December 2026; the rest needs you.** On the live site, scripts ran every step a script can: the CV journey in Chrome on a Pixel 7 and WebKit on an iPhone 15 (17 of 17 each), phone steps 2, 4, and 8, and the seven screen-reader steps read from the accessibility tree in Chrome and Firefox on a desktop and on both phones. All passed, with nothing to fix. Still needs you: the parts that need a real phone, Safari itself, or a screen reader's speech, which the device checks list. You hold the phones and run the screen reader, and the session guides you and fixes what fails. The steps are in the [device checks](device-checks.md), under "Still needs a person".
 
 - **1.1.1 iPhone with Safari:** steps 1 to 9, including moving a backup into the Home Screen app.
 - **1.1.2 Android phone with Chrome:** steps 1 to 8.
