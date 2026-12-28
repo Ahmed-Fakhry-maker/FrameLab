@@ -143,13 +143,19 @@ Rank: high. Starts: after phase 1. CV plan 10.1: improve a bullet, shorten a pro
 
 ### Module 3.1 · Decisions (S)
 
-**Status: not started.** Needs you. Nothing is built in this module.
+**Status: done on 29 December 2026.** You chose, and 3.1.5 has the decision. The options, costs, sources, and draft wording are in [decisions](decisions.md#31-ai-writing-help). Nothing was built.
 
 - **3.1.1 Where the model runs:** a small Vercel function with FrameLab's key, people's own API keys, or a model on the device, with rough monthly costs for each.
 - **3.1.2 Model:** if it is Claude, a current model chosen for cost and quality, using the claude-api skill.
 - **3.1.3 Limits:** requests per person per day, how they are counted (for example with Vercel KV), and what people see at the limit.
 - **3.1.4 Consent and wording:** what people are told before text is sent and who receives it, with drafts for the privacy page and for the landing page's "stays on your device".
-- **3.1.5 Decision:** written into this module once you choose.
+- **3.1.5 Decision (29 December 2026):** a Vercel function with FrameLab's key, using Claude Haiku 5.5, with 20 requests per person per day.
+  - **Where:** one function in `api/`. People's own keys were turned down because few job seekers have one, and a model on the device because Chrome's has no Arabic and does not run on phones.
+  - **Model:** `claude-haiku-5-5` for all three tools, with the name in one setting. About $0.50 per 1,000 requests (an estimate). Its quality on CVs is untested, so before release compare English and Arabic samples with `claude-sonnet-5-6` (about $10 per 1,000), and use Sonnet for letters only if Haiku's are weak.
+  - **Limits:** 20 requests a day for each person, counted by a random ID in their browser, and 100 a day for each IP address, stored only in scrambled form and deleted within two days. Both are counted in Upstash Redis from Vercel's Marketplace, since Vercel KV no longer exists. Vercel's one free rate-limit rule stops bursts.
+  - **Hard stop on spending:** prepaid Claude credit with automatic top-up off, and a monthly spend limit in the Claude Console. When it runs out, AI pauses and everything else works.
+  - **Consent:** off until someone turns it on, and easy to turn off. Only the text a button needs is sent, and FrameLab never adds the name, contact details, or photo. Modules 3.3 and 3.4 use the [draft wording](decisions.md#314-consent-and-wording).
+  - **Needs you in 3.2.2:** a Claude Console account with $5 of credit and automatic top-up off, its key added in Vercel, and Upstash Redis added from Vercel's Marketplace.
 
 **Done when** you have chosen and your choice is written here.
 
@@ -210,13 +216,19 @@ Rank: medium. Starts: after phase 1. CV plan 10.2. Today a CV lives in one brows
 
 ### Module 4.1 · Decision (S)
 
-**Status: not started.** Needs you. Nothing is built in this module.
+**Status: done on 29 December 2026.** You chose, and 4.1.5 has the decision. The comparison and the hard cases are in [decisions](decisions.md#41-keep-work-across-devices). Nothing was built.
 
 - **4.1.1 Folder sync, no account:** the backup saved into a folder people already sync (OneDrive, Dropbox, iCloud Drive), with the File System Access API in Chrome and Edge, and download and open elsewhere.
 - **4.1.2 People's own cloud:** Google Drive's app folder or OneDrive, signed in with OAuth. No FrameLab server, but it needs an OAuth app and the providers' review.
 - **4.1.3 FrameLab accounts:** a hosted database, encrypted end to end so FrameLab can't read CVs, with a new privacy policy and accounts deleted on request.
 - **4.1.4 Hard cases:** two devices changing the same CV, working offline, Safari deleting saved data, and an iPhone Home Screen app keeping its own storage.
-- **4.1.5 Decision:** written into this module once you choose.
+- **4.1.5 Decision (29 December 2026):** 4.1.1, folder sync with no account.
+  - **Computers with Chrome or Edge:** people pick a folder that OneDrive, Dropbox, or iCloud Drive already syncs, and FrameLab keeps the project file there up to date.
+  - **Everywhere else** (Safari, Firefox, iPhone, and Android until it is tested on a real phone): download the file, and open it on the other device, as today.
+  - **Two devices changed the same work:** nothing is overwritten. FrameLab asks whether to keep this device's, use the folder's, or keep both.
+  - **Offline, Safari deleting data, the iPhone Home Screen app, and projects over 200 MB:** as described in [hard cases](decisions.md#414-hard-cases-with-a-folder).
+  - **People are told** that the file is not encrypted, so anyone who can open the folder can read it.
+  - **Not chosen:** Google Drive sign-in (its app-folder permission avoids the long review, but Google asks for a home page on a domain you own, and sign-in needs a click to renew) and FrameLab accounts (the most work, and other people's data to look after).
 
 **Done when** you have chosen and your choice is written here.
 
@@ -281,12 +293,16 @@ Rank: low. Starts: once something worth paying for is live, such as AI writing h
 
 ### Module 6.1 · Research and decision (S)
 
-**Status: not started.** Needs you. Nothing is built in this module.
+**Status: done on 29 December 2026.** You chose, and 6.1.4 has the decision. The options, fees, and sources are in [decisions](decisions.md#61-payments). Nothing was built.
 
 - **6.1.1 Models:** tips, paid AI credits, or a one-time upgrade. Ads are out.
 - **6.1.2 Providers:** Stripe Checkout, or a merchant of record such as Paddle or Lemon Squeezy, which handles VAT and sales tax.
 - **6.1.3 What each needs:** a server for payment webhooks, accounts or license keys, refunds, tax, changes to the terms and privacy page, and fees.
-- **6.1.4 Decision:** written into this module once you choose.
+- **6.1.4 Decision (29 December 2026):** FrameLab stays free, with a tip link later. No checkout, webhook, license, or refund code.
+  - **Tip link:** GitHub Sponsors, which takes no fee from personal accounts. It is added after 3 January 2027, once you have a Sponsors page and Vercel has confirmed that its free Hobby plan, which is for "personal or non-commercial use", allows a tip link.
+  - **Look again** if AI costs pass $20 a month. The best paid option is then a one-time upgrade that raises the daily AI limit, sold through Paddle (5% + 50¢, VAT handled). It would also need Vercel Pro, from $20 a month.
+  - **Ruled out:** Lemon Squeezy, which takes no new sign-ups and closes on 31 March 2027; AI credits, since Paddle bans "stored value"; and Polar, which bans donations and closely reviews CV and AI writing tools.
+  - **Module 6.2 shrinks** to the tip link and one line about it on the privacy page. Its first step, 6.2.1, rewrites it.
 
 **Done when** you have chosen and your choice is written here.
 
