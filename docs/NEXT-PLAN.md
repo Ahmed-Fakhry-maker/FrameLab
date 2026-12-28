@@ -41,7 +41,7 @@ Rank: critical. Starts: now. Everything on `cv-data` gets checked where people u
 
 ### Module 1.1 · Real phones and screen readers (M)
 
-**Status: not started.** Needs you: you hold the phones and run the screen reader, and the session guides you and fixes what fails. The steps are in the [device checks](device-checks.md), under "Still needs a person".
+**Status: scripted part done on 28 December 2026; the rest needs you.** On the live site, scripts ran every step a script can: the CV journey in Chrome on a Pixel 7 and WebKit on an iPhone 15 (17 of 17 each), phone steps 2, 4, and 8, and the seven screen-reader steps read from the accessibility tree in Chrome and Firefox on a desktop and on both phones. All passed, with nothing to fix. Still needs you: the parts that need a real phone, Safari itself, or a screen reader's speech, which the device checks list. You hold the phones and run the screen reader, and the session guides you and fixes what fails. The steps are in the [device checks](device-checks.md), under "Still needs a person".
 
 - **1.1.1 iPhone with Safari:** steps 1 to 9, including moving a backup into the Home Screen app.
 - **1.1.2 Android phone with Chrome:** steps 1 to 8.
@@ -58,7 +58,7 @@ Work on module 1.1, "Real phones and screen readers", in docs/NEXT-PLAN.md (or D
 
 ### Module 1.2 · Ready to release (S)
 
-**Status: 1.2.3 and 1.2.4 done on 28 December 2026; 1.2.1 and 1.2.2 wait for you.** Every check passed with nothing to fix: build, 152 unit tests, lint, 28 CV designs with 12 CVs each, 64 browser checks, and all 135 acceptance checks. A complete CV was also made from the landing page, typed key by key (contact details, two links, a profile, three jobs, education, skills, languages, a check, a letter, PDF, Word, and the CV and letter in one PDF), in Chrome on a desktop and a Pixel 7, Firefox, and WebKit on an iPhone 15: 14 of 14 steps each, with no console errors, and the PDF's text read back complete and in order. The release note is in [release-cv.md](release-cv.md).
+**Status: 1.2.2, 1.2.3, and 1.2.4 done on 28 December 2026; 1.2.1 waits for you.** Every check passed with nothing to fix: build, 152 unit tests, lint, 28 CV designs with 12 CVs each, 64 browser checks, and all 135 acceptance checks. A complete CV was also made from the landing page, typed key by key (contact details, two links, a profile, three jobs, education, skills, languages, a check, a letter, PDF, Word, and the CV and letter in one PDF), in Chrome on a desktop and a Pixel 7, Firefox, and WebKit on an iPhone 15: 14 of 14 steps each, with no console errors, and the PDF's text read back complete and in order. The release note is in [release-cv.md](release-cv.md). For 1.2.2, the sample Word CV was uploaded to Google Drive and opened in Google Docs: the name, headline, and contact line with both links at the top; Profile, Experience, Education, Skills, and Languages as real headings; three jobs newest first with their dates on the right; real bullet lists; bold kept; and one page, with nothing overlapping.
 
 - **1.2.1 Arabic wording (needs you):** a native speaker reads the Arabic CV form, the Arabic sample, and the section titles (CV plan, module 9).
 - **1.2.2 Word in Google Docs (needs you):** open a downloaded Word CV in Google Docs, which the CV plan's module 7 still lists as open.
@@ -73,7 +73,7 @@ Work on module 1.2, "Ready to release", in docs/NEXT-PLAN.md (or D:\projects\Fra
 
 ### Module 1.3 · Release (S)
 
-**Status: not started.** Needs you for 1.3.2, because merging into `main` publishes the site.
+**Status: done on 28 December 2026.** Pull request #6 merged `cv-data` into `main` as `78e533c`; GitHub's check (lint, build, unit, browser, and acceptance tests) passed first. Live check on frame-lab-gold.vercel.app: a complete CV made from the landing page in Chrome passed 14 of 14 steps (contact details, profile, three jobs, education, skills, languages, the check, PDF with every part in order, Word, a letter, the CV and letter in one PDF, and a reload that kept everything), and an Arabic CV opened right to left; the console showed no errors or warnings. Modules 1 to 9 are marked as released in the CV plan.
 
 - **1.3.1 Pull request:** from `cv-data` into `main`, with the release note from 1.2.4. If `gh` isn't signed in, the session gives you the GitHub compare link instead.
 - **1.3.2 Merge (needs you):** you merge, and Vercel publishes the site.

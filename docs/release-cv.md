@@ -23,7 +23,7 @@ Older versions of FrameLab don't know CV pages. They refuse a whole project that
 ## Known limits
 
 - The Arabic wording has not yet been read by a native speaker (next plan 1.2.1).
-- Word files were opened in Word; Google Docs has not been tried yet (next plan 1.2.2).
+- Word files open in Word and in Google Docs, with headings, bullets, bold, dates, and links intact.
 - Real phones and screen readers are still to be checked by a person (next plan 1.1). Chrome, Firefox, and Safari's engine pass on a computer, including phone sizes ([device checks](device-checks.md)).
 - Arabic words inside an English CV are a picture with searchable words over it in PDFs.
 - Photos are not imported from PDF or Word files.

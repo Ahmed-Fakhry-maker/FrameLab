@@ -30,11 +30,43 @@ Accessibility was checked with axe-core 4.14 (WCAG 2.2 A and AA, and best practi
 
 **Asking the browser to keep the data (`navigator.storage.persist()`).** Safari tabs answer no ([WebKit bug 271401](https://bugs.webkit.org/show_bug.cgi?id=271401)), it is unclear whether a yes would stop Safari's 7-day deletion, and Firefox would interrupt people with a permission question. The Safari warning and the backup reminders in My CVs stay the way to keep work safe.
 
+## Checked again on the live site
+
+On 28 December 2026, after the release, scripts ran the person's steps below on https://frame-lab-gold.vercel.app, as far as a script can go.
+
+| Browser | Screen | Journey (17 steps) | Phone and reader steps |
+| --- | --- | --- | --- |
+| Chrome 159 | Pixel 7 with touch | 17 of 17 | 10 of 10 |
+| WebKit 27.2 | iPhone 15 with touch | 17 of 17 | 10 of 10 |
+| Chrome 159 | Desktop | | 7 of 7 reader steps |
+| Firefox 162 | Desktop | | 7 of 7 reader steps |
+
+The phone steps cover what can be read from the page: the email and phone fields ask for an email keyboard and a number pad (phone step 2); **See the page** and **Back to the form** work, and turned sideways nothing scrolls sideways or overlaps (step 4); and the Arabic form runs right to left, with the email field kept left to right (step 8).
+
+The reader steps check what a screen reader is given, the browser's accessibility tree, not what it says aloud:
+1. The landing page has a main heading and a **Create my CV** link.
+2. The editor's headings are "CV editor", then Contact details, Profile, Experience, Education, and Skills.
+3. Each contact field has a name. A link typed as "sam" is marked invalid, and its name includes "This is not a whole web address yet."
+4. **What you did** is a multi-line text box. Bold is in the markup, and the Bold button reports itself pressed.
+5. Arrow keys move between the four steps.
+6. The text a system reads follows the CV's order.
+7. Escape from My CVs puts focus back on the project menu's button.
+
+There were no console errors. Firefox once reported "Image corrupt or truncated" when the script left the landing page before an image had loaded; leaving any page mid-load gives the same kind of error for fonts, and with time to load it never appears.
+
 ## Still needs a person
 
-An emulated phone has no on-screen keyboard and no real fingers, WebKit on Windows is not quite Safari, and a script cannot tell whether a screen reader makes sense. These checks need about an hour.
+The live-site checks above leave only what needs real hands, real ears, or Safari itself. In the steps below, that is:
+- the field staying above the keyboard (step 2);
+- selecting a word with a finger and tapping **B** (step 3);
+- sharing the PDF to another app (step 6);
+- closing the browser completely (step 7);
+- the Home Screen backup (step 9);
+- whether the screen reader's speech makes sense (all seven reader steps).
 
-**Open the site at an https address**, such as this branch's Vercel preview. A plain `http://` address on the local network, such as `vite preview --host`, is not secure, so the browser turns off things the editor needs, like `crypto.randomUUID()`, and the checks fail for the wrong reason.
+These need about half an hour.
+
+**Open the site at an https address**, such as the live site. A plain `http://` address on the local network, such as `vite preview --host`, is not secure, so the browser turns off things the editor needs, like `crypto.randomUUID()`, and the checks fail for the wrong reason.
 
 ### On an iPhone (Safari) and an Android phone (Chrome)
 

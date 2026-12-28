@@ -51,7 +51,7 @@ Size is relative: S, M, or L.
 
 Everything else depends on this.
 
-**Status: built on 22 December 2026, on the branch `cv-data`. Not released.** Checks: `scripts/cv.test.mjs` and `acceptance.mjs cvdata`. Module 3 added the button that creates a CV page.
+**Status: built on 22 December 2026; released on 28 December 2026.** Checks: `scripts/cv.test.mjs` and `acceptance.mjs cvdata`. Module 3 added the button that creates a CV page.
 
 - **1.1 Content model** (`src/cv.ts`, no browser code)
   - 1.1.1 Person: name, headline, email, phone, city, links, optional photo
@@ -75,7 +75,7 @@ Everything else depends on this.
 
 ### Module 2 · Layout engine and templates (L)
 
-**Status: built on 22 December 2026, on the branch `cv-data`. Not released.** Any CV can be drawn in any of 28 templates. Checks: `npm run test:cvs` and `acceptance.mjs cvlooks`.
+**Status: built on 22 December 2026; released on 28 December 2026.** Any CV can be drawn in any of 28 templates. Checks: `npm run test:cvs` and `acceptance.mjs cvlooks`.
 
 - The library's 22 CVs come from the same designs, and their files did not change.
 - 2.3.3: the one-column templates are now variations of one shared layout. All of them stay in the library, because each has a matching letter.
@@ -108,7 +108,7 @@ Everything else depends on this.
 
 ### Module 3 · CV editor (L)
 
-**Status: built on 23 December 2026, on the branch `cv-data`. Not released.** Start one with **New CV** in the project menu. Margins are a choice of three (narrow, normal, wide) instead of a slider, since every template is checked at those three. Checks: `scripts/cv.test.mjs` and `acceptance.mjs cveditor`.
+**Status: built on 23 December 2026; released on 28 December 2026.** Start one with **New CV** in the project menu. Margins are a choice of three (narrow, normal, wide) instead of a slider, since every template is checked at those three. Checks: `scripts/cv.test.mjs` and `acceptance.mjs cveditor`.
 
 - **3.1 Layout**
   - 3.1.1 Form on the left, live page on the right
@@ -133,7 +133,7 @@ Everything else depends on this.
 
 ### Module 4 · Website and first visit (M)
 
-**Status: built on 23 December 2026, on the branch `cv-data`. Not released.** The editor moved to `/editor/`, and `/` is now the landing page. One part differs from the list below:
+**Status: built on 23 December 2026; released on 28 December 2026.** The editor moved to `/editor/`, and `/` is now the landing page. One part differs from the list below:
 
 - The gallery has the 22 templates with a matching letter. The six newer designs without one are still only in the editor.
 
@@ -163,7 +163,7 @@ The sitemap and full sharing addresses appear once the build knows the site's ad
 
 ### Module 5 · CV check (M)
 
-**Status: built on 23 December 2026, on the branch `cv-data`. Not released.** The Finish step shows what to look at, and each finding opens its field. Checks: `scripts/cvcheck.test.mjs` and `acceptance.mjs cvcheck`. Not tried with a real tracking system.
+**Status: built on 23 December 2026; released on 28 December 2026.** The Finish step shows what to look at, and each finding opens its field. Checks: `scripts/cvcheck.test.mjs` and `acceptance.mjs cvcheck`. Not tried with a real tracking system.
 
 - **5.1 ATS check on the user's own CV**
   - 5.1.1 Move the build rules into code that both the build and the editor use
@@ -184,7 +184,7 @@ The sitemap and full sharing addresses appear once the build knows the site's ad
 
 ### Module 6 · Cover letters (S)
 
-**Status: built on 23 December 2026, on the branch `cv-data`. Not released.** Checks: `scripts/letter.test.mjs` and `acceptance.mjs cvletters`.
+**Status: built on 23 December 2026; released on 28 December 2026.** Checks: `scripts/letter.test.mjs` and `acceptance.mjs cvletters`.
 
 - **6.1 Letter data:** recipient, company, role, greeting, body, and sign-off
 - **6.2 Shared details:** name, contact, and look come from the CV and follow its changes
@@ -195,7 +195,7 @@ The sitemap and full sharing addresses appear once the build knows the site's ad
 
 ### Module 7 · Export (M)
 
-**Status: built on 23 December 2026, on the branch `cv-data`. Not released.** Checks: `scripts/export.test.mjs` and `acceptance.mjs cvdownload`. Word files were opened in Word. Google Docs was not tried, so that part of "done when" is still open.
+**Status: built on 23 December 2026; released on 28 December 2026.** Checks: `scripts/export.test.mjs` and `acceptance.mjs cvdownload`. Word files were opened in Word. Google Docs opened one on 28 December 2026 (next plan 1.2.2): headings, bullets, bold, dates, and links came through, on one page.
 
 - **7.1 PDF**
   - 7.1.1 Language, author, and subject
@@ -212,7 +212,7 @@ The sitemap and full sharing addresses appear once the build knows the site's ad
 
 ### Module 8 · Import (M)
 
-**Status: built on 23 December 2026, on the branch `cv-data`. Not released.** Checks: `scripts/import.test.mjs` and `acceptance.mjs cvimport`. Photos and the old design are not imported. The order of a PDF's text depends on the program that made it, which is why there is a review step.
+**Status: built on 23 December 2026; released on 28 December 2026.** Checks: `scripts/import.test.mjs` and `acceptance.mjs cvimport`. Photos and the old design are not imported. The order of a PDF's text depends on the program that made it, which is why there is a review step.
 
 - **8.1 From an existing CV**
   - 8.1.1 Read PDFs with the existing `src/pdfRead.ts`
@@ -226,7 +226,7 @@ The sitemap and full sharing addresses appear once the build knows the site's ad
 
 ### Module 9 · Languages (L)
 
-**Status: built on 23 December 2026, on the branch `cv-data`. Not released.** Checks: `scripts/bidi.test.mjs`, `scripts/i18n.test.mjs`, `npm run test:cvs`, and `acceptance.mjs cvarabic`. The CV form is translated; the start page, menus, and other tools stay in English. The Arabic wording should be read by a native speaker before release. Arabic words inside an English CV are still a picture with searchable words over it in PDFs.
+**Status: built on 23 December 2026; released on 28 December 2026.** Checks: `scripts/bidi.test.mjs`, `scripts/i18n.test.mjs`, `npm run test:cvs`, and `acceptance.mjs cvarabic`. The CV form is translated; the start page, menus, and other tools stay in English. A native speaker has not yet read the Arabic wording (next plan 1.2.1). Arabic words inside an English CV are still a picture with searchable words over it in PDFs.
 
 - **9.1 CV language**
   - 9.1.1 Section titles and dates in the CV's language, separate from the interface
