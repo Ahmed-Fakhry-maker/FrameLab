@@ -2477,6 +2477,34 @@ const sections = {
     await s.look("cv-editor-phone");
     pass("A CV can be written on a phone 390 px wide with only a keyboard, then exported");
 
+    // Turned sideways, the bars used to leave the form about 100 px, and nothing once a keyboard opened.
+    await s.viewport(844, 390, true); await sleep(500);
+    const sideways = await s.evaluate(`(() => {
+      const form = document.querySelector('.cv-form'), step = document.querySelector('#cv-step');
+      scrollTo(0, form.getBoundingClientRect().top + scrollY);
+      const box = step.getBoundingClientRect();
+      return { room: Math.round(Math.min(box.bottom, innerHeight) - Math.max(box.top, 0)), across: Math.round(box.width), wide: document.documentElement.scrollWidth };
+    })()`);
+    assert.ok(sideways.room >= 300 && sideways.across >= 800, `turned sideways, the form gets ${sideways.across} × ${sideways.room} of 844 × 390 px`);
+    assert.equal(sideways.wide, 844, "nothing is wider than the phone turned sideways");
+    // A keyboard takes about half the height: the field being typed in still shows, with nothing over it.
+    await s.viewport(844, 195, true); await sleep(300);
+    const typing = await s.evaluate(`(() => {
+      const field = [...document.querySelectorAll('[data-field$="/title"]')].at(-1);
+      scrollTo(0, document.scrollingElement.scrollHeight); field.focus();
+      const box = field.getBoundingClientRect(), hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+      return { top: Math.round(box.top), bottom: Math.round(box.bottom), across: Math.round(box.width), room: innerHeight, clear: hit === field };
+    })()`);
+    assert.ok(typing.top >= 0 && typing.bottom <= typing.room && typing.across >= 600 && typing.clear, `with a keyboard open, the field is at ${JSON.stringify(typing)}`);
+    await s.viewport(844, 390, true); await sleep(300);
+    await s.evaluate(`(() => { scrollTo(0, document.scrollingElement.scrollHeight); document.querySelector('.cv-next').click(); })()`); await sleep(400);
+    assert.deepEqual(await s.evaluate(`[document.querySelector('#cv-tab-design').ariaSelected, document.querySelector('.cv-steps').getBoundingClientRect().top >= -1]`), ["true", true], "Next opens the next step at its top");
+    await s.click("#cv-tab-content"); await sleep(300);
+    await s.look("cv-editor-sideways");
+    // Changing steps closes the sections; the checks below work in Experience.
+    await s.evaluate(`[...document.querySelectorAll('.cv-row-title')].find((item) => item.textContent.startsWith('Experience')).click()`); await sleep(300);
+    pass("Turned sideways, the CV form gets the screen, and the field being typed in stays above a keyboard");
+
     await s.viewport(1440, 900); await sleep(500);
     const order = await titles(), json = (await s.active()).json;
     await s.evaluate(`document.querySelector('[aria-label="Move up: Experience"]').focus()`); await enter(); await settled();

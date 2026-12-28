@@ -109,7 +109,14 @@ export function CvEditor({ page, pages, pendingRef, onChange, onPage, onTravel, 
   /** The CV's own pages, unless a letter is still showing. */
   const sheets = drawn?.sheets ?? null, own = drawn && !drawn.letter ? drawn.sheets : null;
 
-  const open = (next: Step) => { setStep(next); setShowPage(false); pane.current?.scrollTo({ top: 0 }); };
+  /** Back to the top of the step. On short screens the whole editor scrolls instead of the form, so bring the steps into view. */
+  const toTop = () => {
+    const box = pane.current;
+    box?.scrollTo({ top: 0 });
+    const form = box?.parentElement;
+    if (form && form.getBoundingClientRect().top < 0) form.scrollIntoView({ block: "start" });
+  };
+  const open = (next: Step) => { setStep(next); setShowPage(false); toTop(); };
   const goTo = (field: string) => { setStep(field.startsWith("letter/") ? "letters" : "content"); setShowPage(false); setTarget((before) => ({ field, turn: (before?.turn ?? 0) + 1 })); };
   /** Undo works on the whole CV from any field, so it never stops at the edge of one. */
   const keys = (event: KeyboardEvent) => {
@@ -147,7 +154,7 @@ export function CvEditor({ page, pages, pendingRef, onChange, onPage, onTravel, 
         <div ref={pane} key={language} id="cv-step" className="cv-form-scroll" role="tabpanel" aria-labelledby={`cv-tab-${step}`}>
           {step === "content" ? <CvForm cv={cv} edit={edit} target={target} notify={notify} />
             : step === "design" ? <CvDesignPanel cv={cv} paper={{ width, height }} count={own?.length ?? null} edit={edit} onPaper={(paper) => { flush(); onPage(paper); }} notify={notify} />
-            : step === "letters" ? <CvLetters cv={cv} us={width === 816} open={letterId} onOpen={(id) => { setLetterId(id); pane.current?.scrollTo({ top: 0 }); }} edit={edit} target={target} notify={notify} />
+            : step === "letters" ? <CvLetters cv={cv} us={width === 816} open={letterId} onOpen={(id) => { setLetterId(id); toTop(); }} edit={edit} target={target} notify={notify} />
             : <CvFinish cv={cv} page={page} sheets={own} advert={advert} onAdvert={setAdvert} onlyPage={pages.length < 2} onPage={onPage} onCopy={onCopy} onDelete={onDelete} onExport={onExport}
               onCustomize={onCustomize} onGo={({ field, design }) => { if (design) open("design"); else if (field) goTo(field); }} onLetter={(id) => { setLetterId(id); open("letters"); }}
               beforeExport={() => { flush(); return { ...page, json: saved.current }; }} save={save} notify={notify} />}

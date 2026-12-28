@@ -2373,6 +2373,42 @@
     display: none;
   }
 }
+/* A phone turned sideways is too short for bars that stay put: they left the form 75 to 108 px
+   on an iPhone or a Pixel, and nothing once a keyboard opened. On short screens the CV editor
+   scrolls as one page, so the bars scroll away and the browser keeps the field being typed in
+   above the keyboard. Beside the form, the pages stay in view. */
+@media (max-height: 500px) {
+  .app-shell:has(.cv-editor) {
+    height: auto;
+    min-height: 100dvh;
+    overflow: visible;
+  }
+  .app-shell:has(.cv-editor) .editor-body,
+  .cv-editor,
+  .cv-editor .cv-form-scroll {
+    flex: none;
+    overflow: visible;
+  }
+  /* It still grows across the row it shares with the tool rail. */
+  .app-shell:has(.cv-editor) .main-editor {
+    overflow: visible;
+  }
+  .cv-editor {
+    align-items: flex-start;
+  }
+  .cv-editor .cv-sheets {
+    position: sticky;
+    top: 0;
+    height: 100dvh;
+  }
+}
+@media (max-height: 500px) and (max-width: 900px) {
+  .cv-editor .cv-sheets {
+    position: static;
+    height: auto;
+    overflow: visible;
+  }
+}
 @media (pointer: coarse), (max-width: 760px) {
   .cv-switch,
   .cv-steps button,
