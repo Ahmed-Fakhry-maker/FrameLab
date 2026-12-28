@@ -41,7 +41,7 @@ On 28 December 2026, after the release, scripts ran the person's steps below on 
 | Chrome 159 | Desktop | | 7 of 7 reader steps |
 | Firefox 162 | Desktop | | 7 of 7 reader steps |
 
-The phone steps cover what can be read from the page: the email and phone fields ask for an email keyboard and a number pad (phone step 2); **See the page** and **Back to the form** work, and turned sideways nothing scrolls sideways or overlaps (step 4); and the Arabic form runs right to left, with the email field kept left to right (step 8).
+The phone steps cover what can be read from the page: the email and phone fields ask for an email keyboard and a number pad (phone step 2); **See the page** and **Back to the form** work, and turned sideways nothing scrolls sideways or overlaps (step 4), though the form had too little room, as described below; and the Arabic form runs right to left, with the email field kept left to right (step 8).
 
 The reader steps check what a screen reader is given, the browser's accessibility tree, not what it says aloud:
 1. The landing page has a main heading and a **Create my CV** link.
@@ -54,10 +54,33 @@ The reader steps check what a screen reader is given, the browser's accessibilit
 
 There were no console errors. Firefox once reported "Image corrupt or truncated" when the script left the landing page before an image had loaded; leaving any page mid-load gives the same kind of error for fonts, and with time to load it never appears.
 
+A second run the same evening scripted each of the nine phone steps in turn, on a Pixel 7 in Chrome 159 and an iPhone 15 in WebKit 27.2. It selected a word and tapped **B** with a touch, closed the browser and opened it again on the same profile, and opened the downloaded backup in a browser with nothing saved, the way the Home Screen app starts. All nine passed on both phones, and the seven reader steps passed on the iPhone too.
+
+### Fixed: too little room when turned sideways
+
+The first run checked only that nothing overlapped when the phone was turned sideways, so it called the phone steps clean. Measured, the form had too little room:
+- The header, toolbar, steps, page count, and page strip stayed on screen and took about 250 px.
+- That left the form 108 px of a Pixel 7's 360 px, 91 px of an iPhone 15's 343 px, and 75 px of an iPhone SE's 320 px.
+- A keyboard sideways takes about half the height, which covered the form completely, so the field being typed in could not be seen.
+
+On screens 500 px tall or less, the CV editor now scrolls as one page. The bars scroll away with it, the form gets the whole screen, and the browser can keep the field being typed in above the keyboard. When the form and the pages sit side by side, the pages stay in view while the form scrolls. Moving to another step brings that step's top into view. The `cveditor` acceptance section checks this at 844 × 390. The form gets at least 300 px there, and the field being typed in stays visible with the screen halved. The check fails on the layout before the fix, where the form got 140 px.
+
+With the fix, turned sideways, the form gets the following room:
+- 298 px of an iPhone 15's 343 px, 275 of an iPhone SE's 320, and 335 of an iPhone 15 Pro Max's 380, in WebKit;
+- 315 px of a Pixel 7's 360, and 275 of a Galaxy S9+'s 320, in Chrome;
+- 347 px of 390 in Firefox.
+
+On each, the name, email, and phone fields stay in view with nothing over them when a keyboard takes half the height. WebKit on Windows does not scroll a field into view when it takes focus, which Safari does when its keyboard opens, so there the check scrolls the field into view itself. Taller screens are unchanged. A short window wider than 900 px keeps the pages beside the form, and they stay in view while the form scrolls.
+
+### Noted, not changed
+
+- On the landing page, a screen reader reads **Create my CV** twice in a row: the link in the header, then the main one. Both go to the same page.
+- A web address that is not finished is read as part of the field's name ("Web address This is not a whole web address yet."), not as a separate description. It is still read, and the field is marked invalid.
+
 ## Still needs a person
 
 The live-site checks above leave only what needs real hands, real ears, or Safari itself. In the steps below, that is:
-- the field staying above the keyboard (step 2);
+- the field staying above the keyboard (step 2), and again with the phone turned sideways, once the fix above is live (step 4);
 - selecting a word with a finger and tapping **B** (step 3);
 - sharing the PDF to another app (step 6);
 - closing the browser completely (step 7);
