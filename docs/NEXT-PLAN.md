@@ -58,7 +58,7 @@ Work on module 1.1, "Real phones and screen readers", in docs/NEXT-PLAN.md (or D
 
 ### Module 1.2 · Ready to release (S)
 
-**Status: not started.** Needs you for 1.2.1 and 1.2.2.
+**Status: 1.2.3 and 1.2.4 done on 28 December 2026; 1.2.1 and 1.2.2 wait for you.** Every check passed with nothing to fix: build, 152 unit tests, lint, 28 CV designs with 12 CVs each, 64 browser checks, and all 135 acceptance checks. A complete CV was also made from the landing page, typed key by key (contact details, two links, a profile, three jobs, education, skills, languages, a check, a letter, PDF, Word, and the CV and letter in one PDF), in Chrome on a desktop and a Pixel 7, Firefox, and WebKit on an iPhone 15: 14 of 14 steps each, with no console errors, and the PDF's text read back complete and in order. The release note is in [release-cv.md](release-cv.md).
 
 - **1.2.1 Arabic wording (needs you):** a native speaker reads the Arabic CV form, the Arabic sample, and the section titles (CV plan, module 9).
 - **1.2.2 Word in Google Docs (needs you):** open a downloaded Word CV in Google Docs, which the CV plan's module 7 still lists as open.
