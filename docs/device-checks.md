@@ -76,6 +76,21 @@ On each, the name, email, and phone fields stay in view with nothing over them w
 
 - On the landing page, a screen reader reads **Create my CV** twice in a row: the link in the header, then the main one. Both go to the same page.
 - A web address that is not finished is read as part of the field's name ("Web address This is not a whole web address yet."), not as a separate description. It is still read, and the field is marked invalid.
+- NVDA announces each step tab twice when the arrow keys move to it, for example "Design tab selected 2 of 4" twice. Nothing is missed, but it is said twice.
+
+## Heard with NVDA
+
+On 29 December 2026, NVDA 2026.3.3 listened while a script went through the seven reader steps in Chrome 159 on the live site. NVDA ran with its "No speech" voice, and its log recorded every word it would have said. The script moved focus the way Tab and the arrow keys do. Keys sent through the browser reach the page but not NVDA, so NVDA's own commands could not be used.
+
+| Reader step | What NVDA said | Result |
+| --- | --- | --- |
+| 1 · Landing page | "FrameLab: make a professional CV in your browser, document … main landmark … Create my CV, link" | **Create my CV** passes. The silent voice made NVDA stop reading the page early, so the main heading was not spoken |
+| 2 · Editor headings | "CV editor, main landmark", and "Experience, button, expanded, heading level 2" | Headings come with their levels. The headings list (Insert + F7) was not tried |
+| 3 · Contact details | "Full name, edit, blank", "Email, edit", "Phone, edit", "City and country, edit"; for "sam": "Web address This is not a whole web address yet., edit, invalid entry, sam" | Pass |
+| 4 · What you did | "What you did, edit, multi line"; selecting a word: "people selected" | The box passes. Bold was not announced: NVDA reports bold only with font attributes turned on, which is off by default, and the cursor could not be moved over the word through NVDA |
+| 5 · Steps by arrow keys | "Content tab, selected, 1 of 4" through "Finish tab, selected, 4 of 4" | Pass, each said twice (see above) |
+| 6 · Text a system reads | "Text in your PDF, region. Experience, Cut reply time, Trained six people" | Pass, in the CV's order |
+| 7 · My CVs, then Escape | "My CVs, dialog … Close dialog, button", then after Escape: "Project menu, button, collapsed" | Pass |
 
 ## Still needs a person
 
@@ -85,7 +100,8 @@ The live-site checks above leave only what needs real hands, real ears, or Safar
 - sharing the PDF to another app (step 6);
 - closing the browser completely (step 7);
 - the Home Screen backup (step 9);
-- whether the screen reader's speech makes sense (all seven reader steps).
+- with NVDA, the main heading read on the landing page (reader step 1), the headings list (step 2), and "bold" once font attributes are on in NVDA's document formatting settings (step 4);
+- VoiceOver on the iPhone (all seven reader steps).
 
 These need about half an hour.
 
