@@ -3,6 +3,7 @@
 // Usage: node scripts/acceptance.mjs [section ...]
 import fs from "node:fs";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { launch, listDownloads, sleep, waitForDownload } from "./harness.mjs";
@@ -2760,6 +2761,102 @@ const sections = {
     assert.equal(await other.evaluate("localStorage.getItem('framelab-cv-editor-language')"), null, "the editor's own language is left alone");
     pass("A broken link says so, and an Arabic CV opens from right to left, in Arabic, on its own paper");
     await other.end();
+  },
+  async cvweb(url) {
+    const at = (address) => new URL(address, url).href, named = (file) => path.basename(file).replace(/^kept-\d+-/, "");
+    // Download a CV as a web page from the Finish step, then open the file with the network switched off.
+    const webPage = async (s, photo = false) => {
+      await s.click("#cv-tab-finish"); await sleep(400);
+      await s.fill('[data-download="format"]', "html"); await sleep(200);
+      if (photo) { await s.click('[data-download="photo"]'); await sleep(200); }
+      return s.download(".html", () => s.click(".cv-save"));
+    };
+    const opened = async (file, label) => {
+      const reader = await session(url);
+      await reader.S("Network.enable");
+      await reader.S("Network.emulateNetworkConditions", { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 });
+      await reader.goto(pathToFileURL(file).href);
+      await reader.until("document.fonts.status === 'loaded'", `the fonts of ${label}`, 100);
+      return reader;
+    };
+    const read = (reader) => reader.evaluate(`(() => {
+      const box = (selector) => { const rect = document.querySelector(selector)?.getBoundingClientRect(); return rect && { left: rect.left, right: rect.right }; };
+      return {
+        lang: document.documentElement.lang, dir: document.documentElement.dir, title: document.title,
+        headings: [...document.querySelectorAll('h1, h2, h3')].map((heading) => heading.tagName + ' ' + heading.textContent),
+        links: [...document.querySelectorAll('a')].map(({ href }) => href),
+        person: JSON.parse(document.querySelector('script[type="application/ld+json"]').textContent),
+        fonts: [...new Set([...document.fonts].filter(({ status }) => status === 'loaded').map(({ family }) => family.replace(/"/g, '')))].sort(),
+        // Anything loaded from an address, which would fail offline.
+        fetched: performance.getEntriesByType('resource').map(({ name }) => name).filter((name) => !name.startsWith('data:')),
+        scripts: [...document.scripts].filter(({ type }) => type !== 'application/ld+json').length,
+        image: document.querySelector('header img') && { width: document.querySelector('header img').naturalWidth, alt: document.querySelector('header img').alt },
+        heading: box('.entry h3'), dates: box('.entry .dates'), wide: document.documentElement.scrollWidth <= innerWidth,
+        // A phone number's "+" is drawn before its digits, on either side of the page.
+        plusFirst: [...document.querySelectorAll('.contact a[href^="tel:"]')].map((link) => { const range = document.createRange(), text = link.firstChild; range.setStart(text, 0); range.setEnd(text, 1); const plus = range.getBoundingClientRect().left; range.setStart(text, 1); range.setEnd(text, 2); return link.textContent.startsWith('+') ? plus < range.getBoundingClientRect().left : true; }),
+      };
+    })()`);
+
+    const s = await session(url);
+    await s.goto(at("/editor/?new=cv&template=cv-classic&words=example"));
+    await s.until("document.querySelectorAll('.cv-sheets canvas').length === 1", "the example CV", 300);
+    await s.click("#cv-tab-finish"); await sleep(400);
+    await s.fill('[data-download="format"]', "html"); await sleep(200);
+    assert.match(await s.evaluate("document.querySelector('.cv-download').innerText"), /GitHub Pages[\s\S]*search engines can find it/);
+    assert.equal(await s.evaluate(`!!document.querySelector('[data-download="photo"]')`), false, "no photo choice without a photo");
+    const file = await webPage(s), cv = readCv((await s.active()).json);
+    assert.equal(named(file), "Maya-Holloway-CV.html");
+    await s.end();
+    const reader = await opened(file, "the English page"), page = await read(reader);
+    assert.deepEqual([page.lang, page.dir, page.title], ["en", "ltr", "Maya Holloway – Operations manager"]);
+    assert.deepEqual(page.headings.slice(0, 3), ["H1 Maya Holloway", "H2 Profile", "H2 Experience"]);
+    assert.ok(page.headings.includes("H3 Operations Manager, Fern & Field"), page.headings.join(" | "));
+    assert.ok(page.links.includes("mailto:maya@holloway.example") && page.links.includes("tel:02055500131"), page.links.join(" "));
+    assert.equal(page.person["@type"], "Person");
+    assert.equal(page.person.name, cv.person.name);
+    assert.deepEqual(page.fonts, ["DM Sans", "Lora"], "the template's fonts come inside the file");
+    assert.deepEqual(page.fetched, [], "nothing is loaded from elsewhere");
+    assert.equal(page.scripts, 0);
+    assert.ok(page.dates.left > page.heading.right, "dates sit at the end of the line");
+    await reader.look("cv-web-page");
+    // A phone, and paper.
+    await reader.viewport(375, 812); await sleep(300);
+    assert.equal((await read(reader)).wide, true, "nothing runs off a phone's screen");
+    await reader.look("cv-web-phone");
+    const { data } = await reader.S("Page.printToPDF", { printBackground: false }), printed = await readPdf(Buffer.from(data, "base64"));
+    assert.ok(printed.length <= 2 && printed[0].text.includes("Maya Holloway") && printed[0].text.includes("Experience"), `${printed.length} printed pages`);
+    await reader.end();
+    pass("A CV downloads as one web page that opens offline, with its template's fonts and colors, real headings and links, search data, and no scripts");
+
+    const portrait = await session(url);
+    await portrait.goto(at("/editor/?new=cv&template=cv-portrait&words=example"));
+    await portrait.until("document.querySelectorAll('.cv-sheets canvas').length >= 1", "the portrait CV", 300);
+    const plain = await webPage(portrait);
+    assert.doesNotMatch(fs.readFileSync(plain, "utf8"), /<img/, "the photo is left out unless chosen");
+    const pictured = await webPage(portrait, true), name = readCv((await portrait.active()).json).person.name;
+    await portrait.end();
+    const withPhoto = await opened(pictured, "the page with a photo"), shown = await read(withPhoto);
+    assert.deepEqual(shown.image, { width: 480, alt: `Photo of ${name}` });
+    assert.ok(fs.statSync(pictured).size < 600_000, `${fs.statSync(pictured).size} bytes`);
+    await withPhoto.look("cv-web-photo");
+    await withPhoto.end();
+
+    const arabic = await session(url);
+    await arabic.goto(at("/editor/?new=cv&template=cv-sidebar&words=example&language=ar"));
+    await arabic.until("document.querySelectorAll('.cv-sheets canvas').length >= 1", "the Arabic CV", 300);
+    const arabicFile = await webPage(arabic), wanted = readCv((await arabic.active()).json);
+    await arabic.end();
+    const rtl = await opened(arabicFile, "the Arabic page"), arabicPage = await read(rtl);
+    assert.deepEqual([arabicPage.lang, arabicPage.dir], ["ar", "rtl"]);
+    assert.equal(arabicPage.headings[0], `H1 ${wanted.person.name}`);
+    assert.ok(arabicPage.headings.some((heading) => heading.startsWith("H2 ") && /[\u0600-\u06ff]/.test(heading)), arabicPage.headings.join(" | "));
+    assert.ok(arabicPage.fonts.length && arabicPage.fonts.every((family) => ["Amiri", "Cairo", "Tajawal"].includes(family)), arabicPage.fonts.join());
+    assert.ok(arabicPage.dates.right < arabicPage.heading.left, "dates sit at the end of the line, which is the left");
+    assert.deepEqual(arabicPage.fetched, []);
+    assert.deepEqual(arabicPage.plusFirst, [true], "the phone number reads left to right on an Arabic page");
+    await rtl.look("cv-web-arabic");
+    await rtl.end();
+    pass("The photo goes in only when chosen, and an Arabic CV's page runs from right to left with Arabic fonts");
   },
   async cvarabic(url) {
     const s = await session(url), at = (address) => new URL(address, url).href, plainly = (text) => text.normalize("NFKC").replace(/[\u200e\u200f\u202a-\u202e]/g, "");
