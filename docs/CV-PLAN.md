@@ -195,7 +195,7 @@ The sitemap and full sharing addresses appear once the build knows the site's ad
 
 ### Module 7 · Export (M)
 
-**Status: built on 23 December 2026; released on 28 December 2026.** Checks: `scripts/export.test.mjs` and `acceptance.mjs cvdownload`. Word files were opened in Word. Google Docs was not tried, so that part of "done when" is still open (next plan 1.2.2).
+**Status: built on 23 December 2026; released on 28 December 2026.** Checks: `scripts/export.test.mjs` and `acceptance.mjs cvdownload`. Word files were opened in Word. Google Docs opened one on 28 December 2026 (next plan 1.2.2): headings, bullets, bold, dates, and links came through, on one page.
 
 - **7.1 PDF**
   - 7.1.1 Language, author, and subject
