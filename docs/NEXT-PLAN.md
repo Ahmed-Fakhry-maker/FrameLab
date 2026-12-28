@@ -73,7 +73,7 @@ Work on module 1.2, "Ready to release", in docs/NEXT-PLAN.md (or D:\projects\Fra
 
 ### Module 1.3 · Release (S)
 
-**Status: not started.** Needs you for 1.3.2, because merging into `main` publishes the site.
+**Status: done on 28 December 2026.** Pull request #6 merged `cv-data` into `main` as `78e533c`; GitHub's check (lint, build, unit, browser, and acceptance tests) passed first. Live check on frame-lab-gold.vercel.app: a complete CV made from the landing page in Chrome passed 14 of 14 steps (contact details, profile, three jobs, education, skills, languages, the check, PDF with every part in order, Word, a letter, the CV and letter in one PDF, and a reload that kept everything), and an Arabic CV opened right to left; the console showed no errors or warnings. Modules 1 to 9 are marked as released in the CV plan.
 
 - **1.3.1 Pull request:** from `cv-data` into `main`, with the release note from 1.2.4. If `gh` isn't signed in, the session gives you the GitHub compare link instead.
 - **1.3.2 Merge (needs you):** you merge, and Vercel publishes the site.
