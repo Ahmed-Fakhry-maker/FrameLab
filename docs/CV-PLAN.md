@@ -241,7 +241,7 @@ The sitemap and full sharing addresses appear once the build knows the site's ad
 
 ### Module 10 · Optional online services (L)
 
-**Status: not started.** Each part needs decisions about cost, a server, and privacy.
+**Status: not started.** Each part needs decisions about cost, a server, and privacy. The [next plan](NEXT-PLAN.md) puts them in order: 10.3 in phase 2, 10.1 in phase 3, 10.2 in phase 4, and 10.4 in phase 6.
 
 Decide on this only after modules 1 to 7 are in use.
 
@@ -254,7 +254,7 @@ Decide on this only after modules 1 to 7 are in use.
 
 ### Module 11 · Quality, throughout (S per release)
 
-**Status: tests and documents are up to date for modules 1 to 9.** Firefox, Safari's engine (WebKit), and an automated accessibility check pass, after five fixes ([device checks](device-checks.md)). Still open: real phones (11.4), including Safari on an iPhone, and a person using a screen reader. The device checks list the steps.
+**Status: tests and documents are up to date for modules 1 to 9.** Firefox, Safari's engine (WebKit), and an automated accessibility check pass, after five fixes ([device checks](device-checks.md)). Still open: real phones (11.4), including Safari on an iPhone, and a person using a screen reader. The device checks list the steps, and phase 1 of the [next plan](NEXT-PLAN.md) covers them.
 
 - **11.1 Tests:** unit tests for data, layout, and checks, plus browser tests for each module's "done when"
 - **11.2 Accessibility:** keyboard, screen reader, contrast, and reduced motion
