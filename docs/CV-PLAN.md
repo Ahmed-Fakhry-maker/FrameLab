@@ -247,7 +247,7 @@ Decide on this only after modules 1 to 7 are in use.
 
 - **10.1 Writing help with AI:** improve a bullet, shorten a profile, or draft a letter. This needs a small server, usage limits, and clear consent before any text is sent.
 - **10.2 Accounts and sync** between devices
-- **10.3 Share by link:** built on 28 December 2026 (next plan, module 2.2), with no expiry date, since a real one needs a server.
+- **10.3 Share by link:** built on 28 December 2026 and released on 29 December 2026 (next plan, module 2.2), with no expiry date, since a real one needs a server.
 - **10.4 Payments,** if the site should earn money
 
 **Done when** the site still works fully without any of these switched on.
