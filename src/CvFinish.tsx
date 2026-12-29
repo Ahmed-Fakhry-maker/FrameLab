@@ -75,8 +75,8 @@ function Match({ cv, advert, onAdvert }: { cv: Cv; advert: string; onAdvert: (ad
 /** How far down the page the words on it reach, from 0 to 1. */
 const filled = ({ spots }: Drawn, height: number) => Math.max(0, ...spots.map(({ box }) => box.top + box.height)) / height;
 
-export function CvFinish({ cv, page, sheets, advert, onAdvert, onlyPage, onPage, onCopy, onDelete, onExport, onCustomize, onGo, onLetter, beforeExport, save, notify }: {
-  cv: Cv; page: Page; /** The drawn pages, once there are any. */ sheets: Drawn[] | null; advert: string; onAdvert: (advert: string) => void; onlyPage: boolean;
+export function CvFinish({ cv, page, sheets, advert, onAdvert, onPage, onCopy, onDelete, onExport, onCustomize, onGo, onLetter, beforeExport, save, notify }: {
+  cv: Cv; page: Page; /** The drawn pages, once there are any. */ sheets: Drawn[] | null; advert: string; onAdvert: (advert: string) => void;
   onPage: (change: Partial<Page>, key?: string) => void; onCopy: () => void; onDelete: () => void; onExport: () => void; onCustomize: () => void;
   onGo: (finding: Finding) => void; /** Open a letter. */ onLetter: (id: string) => void;
   /** Save what was just typed, and give back the page with it. */ beforeExport: () => Page; save: (file: Blob, name: string) => void; notify: (text: string) => void;
@@ -106,7 +106,7 @@ export function CvFinish({ cv, page, sheets, advert, onAdvert, onlyPage, onPage,
       {writing.length > 0 && <p className="link-note">{t("These are suggestions. You know your work best.")}</p>}
     </section>
     <Match cv={cv} advert={advert} onAdvert={onAdvert} />
-    <PageFields page={page} kind="CV" onlyPage={onlyPage} onPage={onPage} onCopy={onCopy} onDelete={onDelete} onExport={onExport} />
+    <PageFields page={page} kind="CV" onPage={onPage} onCopy={onCopy} onDelete={onDelete} onExport={onExport} />
     <section className="properties-section">
       <div className="section-heading"><h2>{t("Design it freely")}</h2></div>
       <p className="link-note">{t("Make a copy you can move and restyle piece by piece. It is separate: changes you make in this form later will not reach the copy.")}</p>

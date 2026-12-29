@@ -504,7 +504,7 @@ export function DocEditor({ page, pages, pendingRef, onChange, onPage, onTravel,
             }}>{text}</button>)}
           </nav>
         </section>}
-        <PageFields page={page} kind="Document" onlyPage={pages.length < 2} onPage={onPage} onCopy={onCopy} onDelete={onDelete} onExport={onExport} />
+        <PageFields page={page} kind="Document" onPage={onPage} onCopy={onCopy} onDelete={onDelete} onExport={onExport} />
       </aside>
     </div>
     <div className="flat-status">
