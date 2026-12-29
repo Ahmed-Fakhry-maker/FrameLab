@@ -2272,6 +2272,69 @@
   white-space: pre-wrap;
   counter-reset: line;
 }
+.writing {
+  display: grid;
+  gap: 6px;
+  margin-top: 8px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface-soft);
+  color: var(--ink);
+  font-size: 12px;
+}
+.writing[hidden] {
+  display: none;
+}
+.writing p {
+  margin: 0;
+  color: var(--muted);
+}
+.writing h4 {
+  margin: 4px 0 0;
+  font-size: 12px;
+  font-weight: 600;
+}
+.writing-text {
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+.writing-new {
+  padding-inline-start: 8px;
+  border-inline-start: 2px solid var(--accent);
+}
+.writing-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+}
+.writing-actions button {
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--ink);
+  font-size: 12px;
+}
+.writing-actions button:hover {
+  background: var(--surface-hover);
+}
+.writing-actions .writing-use {
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 600;
+}
+.letter-draft {
+  display: grid;
+  gap: 8px;
+  margin: 10px 0;
+}
+.letter-draft > * {
+  margin: 0;
+}
 .rich-text :is(b, strong) {
   font-variation-settings: normal;
 }
@@ -2416,6 +2479,7 @@
   .cv-themes button,
   .cv-check,
   .rich-link button,
+  .writing-actions button,
   .cv-form .text-button,
   .cv-form .panel-export-button {
     min-height: 44px;

@@ -33,14 +33,18 @@ function PersonFields({ cv, edit, notify }: Shared & { cv: Cv }) {
   </>;
 }
 
-function EntryFields({ entry, kind, edit, notify }: Shared & { entry: Entry; kind: SectionKind }) {
-  const labels = kinds[kind], change = (values: Partial<Entry>, key: string) => edit((cv) => withEntry(cv, entry.id, (now) => ({ ...now, ...values })), `${entry.id}-${key}`);
+/** Sections that are lists of words have no sentences to improve. */
+const hasSentences = (kind: SectionKind) => kind !== "skills" && kind !== "languages";
+
+function EntryFields({ entry, kind, language, edit, notify }: Shared & { entry: Entry; kind: SectionKind; language: Cv["language"] }) {
+  const labels = kinds[kind], change = (values: Partial<Entry>, key?: string) => edit((cv) => withEntry(cv, entry.id, (now) => ({ ...now, ...values })), key && `${entry.id}-${key}`);
   return <>
     <TextField label={t(labels.title)} field={`${entry.id}/title`} value={entry.title} onChange={(title) => change({ title }, "title")} />
     {(labels.place || entry.place) && <TextField label={t(labels.place ?? "Place")} value={entry.place ?? ""} onChange={(place) => change({ place }, "place")} />}
     {(labels.level || entry.level) && <TextField label={t("Level (optional)")} value={entry.level ?? ""} placeholder={kind === "languages" ? t("Fluent") : undefined} onChange={(level) => change({ level }, "level")} />}
     {(labels.dates !== "none" || entryDates(entry)) && <Dates entry={entry} one={labels.dates === "one" && !entry.from} change={change} />}
-    {(labels.words || entry.text) && <RichText label={t(labels.words ?? "Details")} value={entry.text} usual="bullet" field={`${entry.id}/text`} notify={notify} onChange={(text) => change({ text }, "text")} />}
+    {(labels.words || entry.text) && <RichText label={t(labels.words ?? "Details")} value={entry.text} usual="bullet" field={`${entry.id}/text`} notify={notify}
+      writing={hasSentences(kind) ? { kind: "improve", language, role: entryTitle(entry, language) } : undefined} onChange={(text, apart) => change({ text }, apart ? undefined : "text")} />}
   </>;
 }
 
@@ -62,7 +66,8 @@ function SectionFields({ section, language, edit, notify, opened: { open, toggle
       <TextField label={t("Section title")} field={`${id}/title`} value={section.title ?? ""} placeholder={cvLanguages[language ?? "en"].titles[kind]} onChange={(title) => change({ title }, `${id}-title`)} />
       {labels.hint && <p className="link-note" id={hint}>{t(labels.hint)}</p>}
       {takesText(section) && <RichText label={t("{0} text", name)} value={section.text} usual={labels.text === "plain" ? undefined : labels.text} field={`${id}/text`}
-        describedBy={labels.hint ? hint : undefined} notify={notify} onChange={(text) => change({ text }, `${id}-text`)} />}
+        describedBy={labels.hint ? hint : undefined} notify={notify} writing={hasSentences(kind) ? { kind: kind === "profile" ? "shorten" : "improve", language } : undefined}
+        onChange={(text, apart) => change({ text }, apart ? undefined : `${id}-text`)} />}
       <div ref={drag.list} className="cv-entries">
         {entries.map((entry, index) => {
           const title = entryTitle(entry, language) || t(labels.fresh);
@@ -77,7 +82,7 @@ function SectionFields({ section, language, edit, notify, opened: { open, toggle
                 notify(t("{0} removed. Undo brings it back.", title));
                 requestAnimationFrame(() => box.current?.querySelector<HTMLElement>(".cv-add-entry")?.focus());
               }}>
-              <EntryFields entry={entry} kind={kind} edit={edit} notify={notify} />
+              <EntryFields entry={entry} kind={kind} language={language} edit={edit} notify={notify} />
             </Row>
           );
         })}

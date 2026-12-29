@@ -3,14 +3,18 @@
 import { later, t } from "./i18n";
 import { useEffect, useRef, useState } from "react";
 import type { ClipboardEvent, FormEvent, KeyboardEvent } from "react";
-import { AlignLeft, Bold, Italic, Link2, List, ListOrdered } from "lucide-react";
-import { LINE_LIMIT } from "./cv";
+import { AlignLeft, Bold, Italic, Link2, List, ListOrdered, Sparkles } from "lucide-react";
+import { LINE_LIMIT, lineText } from "./cv";
 import type { Body } from "./cv";
+import type { CvLanguage } from "./cvLanguage";
 import { joinSpans } from "./doc";
 import type { Span } from "./doc";
 import { linkAddress } from "./paper";
 import type { ListKind } from "./schema";
 import { ToolButton } from "./ToolButton";
+import { useWriting, writingOn } from "./useWriting";
+import { saidIn, tooLong } from "./writing";
+import { WritingHelp } from "./WritingHelp";
 
 type Marks = Omit<Span, "text">;
 const shapes = [
@@ -68,11 +72,16 @@ function showLines(root: HTMLElement, lines: Span[][]) {
 }
 const marker = /^\s*(?:[•●▪◦‣·*–-]|\d{1,2}[.)])\s+/;
 
-export function RichText({ label, value, usual, field, describedBy, onChange, notify }: {
+/** A profile shorter than this has little to cut. */
+const SHORT = 25;
+
+export function RichText({ label, value, usual, field, describedBy, writing, onChange, notify }: {
   label: string; value: Body | undefined; /** The shape an empty box starts in. */ usual?: ListKind; field?: string; describedBy?: string;
-  onChange: (body: Body) => void; notify: (text: string) => void;
+  /** What AI can do with these words, once it is on. `role` is the job they are about. */ writing?: { kind: "improve" | "shorten"; language?: CvLanguage; role?: string };
+  /** `apart` is a change to undo by itself. */ onChange: (body: Body, apart?: boolean) => void; notify: (text: string) => void;
 }) {
-  const root = useRef<HTMLDivElement>(null), given = useRef<string | null>(null), kept = useRef<Range | null>(null);
+  const root = useRef<HTMLDivElement>(null), given = useRef<string | null>(null), kept = useRef<Range | null>(null), last = useRef<{ row: number; text: string } | null>(null);
+  const { help, start, close } = useWriting();
   const [linking, setLinking] = useState<string | null>(null), [marks, setMarks] = useState({ bold: false, italic: false, link: false });
   const list = value ? value.list : usual, shown = JSON.stringify(value?.lines ?? []);
   useEffect(() => {
@@ -89,7 +98,17 @@ export function RichText({ label, value, usual, field, describedBy, onChange, no
     const node = getSelection()?.anchorNode, element = node instanceof Element ? node : node?.parentElement;
     return element && root.current?.contains(element) ? element.closest("a") : null;
   };
-  const look = () => setMarks({ bold: document.queryCommandState("bold"), italic: document.queryCommandState("italic"), link: !!linkHere() });
+  /** The line the cursor is in. */
+  const lineHere = () => {
+    let node = getSelection()?.anchorNode;
+    if (!node || node === root.current || !root.current?.contains(node)) return null;
+    while (node.parentNode !== root.current) node = node.parentNode!;
+    return { row: [...root.current.childNodes].indexOf(node as ChildNode), text: (node.textContent ?? "").replace(/\u00a0/g, " ").trim() };
+  };
+  const look = () => {
+    last.current = lineHere() ?? last.current;
+    setMarks({ bold: document.queryCommandState("bold"), italic: document.queryCommandState("italic"), link: !!linkHere() });
+  };
   const read = () => {
     const element = root.current!;
     // After everything is deleted, some browsers leave no line to type in.
@@ -126,6 +145,21 @@ export function RichText({ label, value, usual, field, describedBy, onChange, no
     else document.execCommand("unlink");
     read();
   };
+  const suggest = () => {
+    const { kind, language = "en", role } = writing!, body = { lines: readLines(root.current!) }, lines = body.lines.map((line) => lineText(line).trim());
+    let before = saidIn(body), line: number | undefined;
+    if (kind === "improve") {
+      // The line with the cursor, or the only one there is.
+      const here = lineHere() ?? last.current, filled = lines.flatMap((text, index) => text ? [index] : []);
+      line = here?.text ? lines[here.row] === here.text ? here.row : lines.indexOf(here.text) : -1;
+      if (line < 0 && filled.length === 1) [line] = filled;
+      if (line < 0) { notify(filled.length ? t("Put the cursor in the line to improve first.") : t("Write something first, and AI can help you improve it.")); return; }
+      before = lines[line];
+    } else if (before.split(/\s+/).length < SHORT) { notify(t("This is already short.")); return; }
+    const long = tooLong(kind, before);
+    if (long) { notify(long); return; }
+    void start({ kind, language, text: before, ...(role?.trim() ? { role: role.trim().slice(0, 200) } : {}) }, { kind, before, line });
+  };
   const key = (event: KeyboardEvent) => {
     if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
     const letter = event.key.toLowerCase();
@@ -146,6 +180,7 @@ export function RichText({ label, value, usual, field, describedBy, onChange, no
         <ToolButton keepFocus label={t("Bold (Ctrl B)")} icon={Bold} active={marks.bold} onRun={() => run("bold")} />
         <ToolButton keepFocus label={t("Italic (Ctrl I)")} icon={Italic} active={marks.italic} onRun={() => run("italic")} />
         <ToolButton keepFocus label={t("Link (Ctrl K)")} icon={Link2} active={marks.link} onRun={openLink} />
+        {writing && writingOn() && <span className="writing-start"><ToolButton keepFocus label={writing.kind === "improve" ? t("Improve this line with AI") : t("Shorten with AI")} icon={Sparkles} onRun={suggest} /></span>}
         <span className="flat-space" />
         {shapes.map(({ list: shape, label: name, icon }) =>
           <ToolButton key={name} keepFocus label={t(name)} icon={icon} active={list === shape} onRun={() => give(readLines(root.current!), shape)} />)}
@@ -160,6 +195,8 @@ export function RichText({ label, value, usual, field, describedBy, onChange, no
       <div ref={root} dir="auto" className="rich-text" data-list={list ?? "none"} data-field={field} contentEditable suppressContentEditableWarning
         role="textbox" aria-multiline="true" aria-label={label} aria-describedby={describedBy}
         onInput={read} onKeyDown={key} onKeyUp={look} onMouseUp={look} onPaste={paste} onDrop={(event) => event.preventDefault()} />
+      {writing && writingOn() && <WritingHelp help={help} body={value} onAgain={() => void start(help!.ask, help!.spot)} onClose={() => { close(); root.current!.focus(); }}
+        onUse={(body) => { close(); onChange(body, true); root.current!.focus(); notify(t("Suggestion used. Undo brings your words back.")); }} />}
     </div>
   );
 }

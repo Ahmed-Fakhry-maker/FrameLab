@@ -1,14 +1,41 @@
 // The cover letters that go with a CV, one for each job. They take their name, contact details, and
 // look from the CV, so only what is different about each job is filled in here.
 import { t } from "./i18n";
-import { useEffect, useRef } from "react";
-import { ArrowLeft, Copy, FileText, Plus, Trash2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { ArrowLeft, Copy, FileText, Plus, Sparkles, Trash2 } from "lucide-react";
 import { LETTER_LIMIT } from "./cv";
-import type { Cv, Letter } from "./cv";
+import type { Body, Cv, Letter } from "./cv";
 import type { Edit, Target } from "./CvForm";
 import { TextField } from "./CvFields";
 import { evidence, evidenceSentence, firstSentence, greetingOf, lastSentence, letterFindings, letterName, newLetter, nextLetter, signOffOf, withParagraph } from "./cvLetter";
 import { RichText } from "./RichText";
+import { useWriting, writingOn } from "./useWriting";
+import { letterAsk, saidIn } from "./writing";
+import { WritingHelp } from "./WritingHelp";
+import { ADVERT_LIMIT } from "../server/rules.js";
+
+/** A first draft from the CV. The advert is pasted here on purpose: the one in Finish is promised to stay on the device. */
+function LetterDraft({ cv, letter, onUse, notify }: { cv: Cv; letter: Letter; onUse: (text: Body) => void; notify: (text: string) => void }) {
+  const [open, setOpen] = useState(false), [advert, setAdvert] = useState(""), { help, start, close } = useWriting(), button = useRef<HTMLButtonElement>(null);
+  const write = () => {
+    const ask = letterAsk(cv, letter, advert);
+    if (!ask) { notify(t("Fill in your CV first. The letter is written from it.")); return; }
+    void start(ask, { kind: "letter", before: saidIn(letter.text) });
+  };
+  return (
+    <div className="letter-draft">
+      <button ref={button} type="button" className="panel-export-button" aria-expanded={open} onClick={() => { if (open) close(); setOpen(!open); }}><Sparkles size={14} />{t("Draft this letter with AI")}</button>
+      {open && <>
+        <label className="stacked-field">{t("Job advert (optional)")}
+          <textarea className="cv-advert" rows={4} maxLength={ADVERT_LIMIT} dir="auto" value={advert} onChange={(event) => setAdvert(event.target.value)} /></label>
+        <p className="link-note">{t("Your CV’s text, the job above, and this advert are sent to write the draft. Your name, contact details, and photo are left out.")}</p>
+        <button type="button" className="panel-export-button writing-start" onClick={write}>{t("Write a draft")}</button>
+        <WritingHelp help={help} body={letter.text} onAgain={write} onClose={() => { close(); button.current?.focus(); }}
+          onUse={(text) => { close(); setOpen(false); onUse(text); notify(t("Suggestion used. Undo brings your words back.")); }} />
+      </>}
+    </div>
+  );
+}
 
 function LetterForm({ cv, letter, us, edit, notify, onNext, onRemove }: {
   cv: Cv; letter: Letter; us: boolean; edit: Edit; notify: (text: string) => void; onNext: () => void; onRemove: () => void;
@@ -33,6 +60,7 @@ function LetterForm({ cv, letter, us, edit, notify, onNext, onRemove }: {
     <section className="properties-section">
       <div className="section-heading"><h2>{t("The letter")}</h2></div>
       <TextField label={t("Greeting")} field="letter/greeting" value={letter.greeting ?? ""} placeholder={greetingOf({ ...letter, greeting: undefined }, cv)} onChange={(greeting) => change({ greeting }, "greeting")} />
+      {writingOn() && <LetterDraft cv={cv} letter={letter} notify={notify} onUse={(text) => { change({ text }); document.querySelector<HTMLElement>('[data-field="letter/text"]')?.focus(); }} />}
       <RichText label={t("What you want to say")} value={letter.text} field="letter/text" describedBy="letter-hints" notify={notify} onChange={(text) => change({ text }, "text")} />
       <div id="letter-hints" className="letter-hints">
         <h3>{t("Start")}</h3>

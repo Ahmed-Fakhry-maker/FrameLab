@@ -56,7 +56,7 @@ npm run images      # Redraw the icons, sharing pictures, and the website's pict
 
 FrameLab is a static site, and everything except AI writing help works without a server, database, or secret keys. `vercel.json` holds the build settings and security headers.
 
-AI writing help is one Vercel function, `api/write.js`. No button in the editor uses it yet. It needs these environment variables, and without all three it answers that it is unavailable:
+AI writing help is one Vercel function, `api/write.js`. The editor uses it to improve a line, shorten a profile, and draft a cover letter (`src/writing.ts`, `src/WritingHelp.tsx`). Those buttons stay hidden on the live site until people can agree to it (module 3.4 of `docs/NEXT-PLAN.md`); `npm run dev` shows them. It needs these environment variables, and without all three it answers that it is unavailable:
 
 - `ANTHROPIC_API_KEY`: a Claude API key, saved in Vercel as a secret. Never put it in code, commits, or chat. In the Claude Console, use prepaid credit with automatic top-up off, and set a monthly spend limit.
 - `KV_REST_API_URL` and `KV_REST_API_TOKEN`: added by Upstash Redis from Vercel's Marketplace. They count requests: 20 a day for each person and 100 for each network, changed in `server/rules.js`.

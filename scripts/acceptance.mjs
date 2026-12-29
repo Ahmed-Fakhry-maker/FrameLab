@@ -2812,6 +2812,100 @@ const sections = {
     pass("AI writing help stops after 20 requests a day for one person, and says when it returns");
     await s.end();
   },
+  async cvwriting(url) {
+    const s = await session(url), settled = () => sleep(700), sent = "window.asked", panel = ".writing:not([hidden])";
+    const cv = async () => readCv((await s.active()).json), experience = async () => (await cv()).sections.find(({ kind }) => kind === "experience").entries[0].text.lines.map((line) => line.map(({ text }) => text).join(""));
+    const says = () => s.evaluate(`document.querySelector('${panel}')?.innerText ?? ''`), press = (name) => s.evaluate(`[...document.querySelectorAll('${panel} button')].find((item) => item.textContent === ${JSON.stringify(name)}).click()`);
+    const ready = (words = "Suggestion ready") => s.until(`document.querySelector('${panel} [role=status]')?.textContent.includes(${JSON.stringify(words)})`, words);
+    const open = async (made, language) => {
+      const file = path.join(s.downloads, `writing-${language}.framelab`);
+      fs.writeFileSync(file, JSON.stringify({ version: 2, name: "Writing", activeId: "cv", pages: [{ id: "cv", name: "CV", type: "cv", width: 794, height: 1123, json: writeCv(made) }], assets: {} }));
+      await s.openProject(file, false);
+      await s.until("document.querySelectorAll('.cv-sheets canvas').length === 1", "the CV", 300);
+      // Remember what is sent, to check it.
+      await s.evaluate(`window.asked = []; window.realFetch ??= window.fetch; window.fetch = (address, options) => { if (address === '/api/write') window.asked.push(JSON.parse(options.body)); return window.realFetch(address, options); }; 0`);
+    };
+    const row = async (section, entry) => { for (const at of [section, entry]) if (at) { await s.evaluate(`document.querySelector('[data-field="${at}/title"]') || [...document.querySelectorAll('.cv-row-title')].find((item) => item.closest('[data-id="${at}"]') || item.textContent.startsWith(${JSON.stringify(at)})).click()`); await sleep(300); } };
+    /** Put the cursor in a line of a text box, as a click does. */
+    const cursor = (field, line) => s.evaluate(`(() => { const box = document.querySelector('[data-field="${field}"]'); box.focus(); getSelection().collapse(box.childNodes[${line}].firstChild ?? box.childNodes[${line}], 0); box.dispatchEvent(new MouseEvent('mouseup', { bubbles: true })); })()`);
+    const start = (field) => `document.querySelector('[data-field="${field}"]').closest('.rich').querySelector('.writing-start button')`;
+
+    const maya = sampleCv("cv-classic"), work = maya.sections.find(({ kind }) => kind === "experience"), profile = maya.sections.find(({ kind }) => kind === "profile"), job = work.entries[0], field = `${job.id}/text`;
+    delete maya.sample;
+    profile.text = { lines: [[{ text: "I run a busy shop with twelve people in it. " + "Every week I plan the stock, the staff, and the deliveries for all of it. ".repeat(3) }]] };
+    await open(maya, "en");
+    await row("Experience", job.title);
+    assert.equal(await s.evaluate("document.querySelectorAll('.writing, .writing-start').length"), 0);
+    pass("AI writing help does not show until it is turned on");
+
+    await s.evaluate("localStorage.setItem('framelab-writing', 'on')"); await s.click("#cv-tab-design"); await s.click("#cv-tab-content"); await settled();
+    await row("Experience", job.title);
+    const before = await experience();
+    await cursor(field, 1); await s.evaluate(`${start(field)}.click()`); await ready();
+    assert.deepEqual(await s.evaluate(`${sent}.map(({ person, ...rest }) => rest)`), [{ kind: "improve", language: "en", text: before[1], role: `${job.title}, ${job.place}` }], "only the line and its job are sent");
+    assert.ok((await says()).includes(before[1]) && (await says()).includes(`Better: ${before[1]}`), "both versions show");
+    await settled(); assert.deepEqual(await experience(), before, "nothing changes by itself");
+    await press("Keep mine"); await settled(); assert.deepEqual([await experience(), await says()], [before, ""]);
+    await cursor(field, 1); await s.evaluate(`${start(field)}.click()`); await ready(); await press("Use this"); await settled();
+    assert.deepEqual(await experience(), before.map((text, index) => index === 1 ? `Better: ${text}` : text));
+    assert.equal(await s.evaluate("document.activeElement.dataset.field"), field, "the cursor is back in the text");
+    await s.undo(); await settled(); assert.deepEqual(await experience(), before, "one undo brings the words back");
+    await s.redo(); await settled(); assert.equal((await experience())[1], `Better: ${before[1]}`); await s.undo(); await settled();
+    pass("A line is improved next to its first version, changes only when it is accepted, and one undo brings it back");
+
+    // With only the keyboard: Tab back from the text to the button, and Enter.
+    const enter = async () => { for (const type of ["keyDown", "keyUp"]) await s.S("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, ...(type === "keyDown" ? { text: "\r" } : {}) }); };
+    await cursor(field, 0); for (let tries = 0; tries < 8 && !await s.evaluate("!!document.activeElement.closest('.writing-start')"); tries++) await s.key("Tab", 8);
+    assert.match(await s.evaluate("document.activeElement.ariaLabel ?? document.activeElement.title"), /Improve this line with AI/);
+    await enter(); await ready();
+    assert.deepEqual(await s.evaluate(`(() => { const at = document.activeElement; return [at.matches('${panel}'), at.ariaLabel, document.getElementById(at.getAttribute('aria-describedby')).textContent, at.querySelector('[role=status]').textContent] })()`), [true, "Suggestion", `Better: ${before[0]}`, "Suggestion ready. Nothing changes until you use it."], "focus moves to the suggestion, which is read out");
+    await s.key("Escape"); await sleep(200); assert.deepEqual([await says(), await s.evaluate("document.activeElement.dataset.field")], ["", field]);
+    await cursor(field, 0); await s.evaluate(`${start(field)}.focus()`); await enter(); await ready(); await s.key("Tab"); await enter(); await settled();
+    assert.equal((await experience())[0], `Better: ${before[0]}`); await s.undo(); await settled();
+    pass("Suggestions can be asked for, heard, used, and refused with only a keyboard");
+
+    await cursor(field, 0); await s.evaluate(`${start(field)}.click()`); await ready();
+    await s.evaluate(`document.querySelector('[data-field="${field}"]').focus()`); await cursor(field, 0); await s.S("Input.insertText", { text: "Now " }); await sleep(300);
+    assert.match(await says(), /no longer fits/); assert.doesNotMatch(await says(), /Use this/); await press("Close"); await settled();
+    for (const [mark, words] of [["[fail]", "cannot be reached"], ["[decline]", "did not write anything"]]) {
+      await cursor(field, 0); await s.S("Input.insertText", { text: `${mark} ` }); await settled(); const now = await experience();
+      await cursor(field, 0); await s.evaluate(`${start(field)}.click()`); await ready(words); await settled();
+      assert.deepEqual(await experience(), now, "a problem leaves the words alone"); await press("Close"); await s.undo(); await settled();
+    }
+    pass("A suggestion for words that changed cannot be used, and problems are explained and change nothing");
+
+    await row("Profile"); const about = `${profile.id}/text`, long = async () => (await cv()).sections.find(({ kind }) => kind === "profile").text.lines[0][0].text;
+    await s.evaluate(`${start(about)}.click()`); await ready(); await s.look("cv-writing"); await press("Use this"); await settled();
+    assert.equal(await long(), "I run a busy shop with twelve people in it."); await s.undo(); await settled(); assert.ok((await long()).length > 200);
+    pass("A profile is shortened, and one undo brings the long one back");
+
+    const draft = async (name) => { await s.click("#cv-tab-letters"); await settled(); await s.click(".letter-new"); await s.until("document.activeElement.dataset.field === 'letter/role'", "a new letter"); await s.fill('[data-field="letter/role"]', name); await s.click(".letter-draft > button"); await sleep(200); };
+    await draft("Regional manager"); await s.fill(".letter-draft textarea", "We need a manager."); await s.click(".letter-draft .writing-start"); await ready(); await press("Use this"); await settled();
+    assert.deepEqual((await cv()).letters[0].text.lines.map((line) => line[0].text), ["I am applying for the Regional manager role.", "This is a test letter.", "Thank you for your time."]);
+    const asked = await s.evaluate(`${sent}.at(-1)`);
+    assert.deepEqual([asked.kind, asked.role, asked.advert], ["letter", "Regional manager", "We need a manager."]);
+    for (const own of [maya.person.name, maya.person.email, maya.person.phone]) assert.ok(own && !asked.text.includes(own), `${own} is not sent`);
+    await s.undo(); await settled(); assert.ok(!(await cv()).letters[0].text?.lines.some((line) => line.length), "one undo takes the draft away");
+    pass("A letter is drafted from the CV and the advert, without sending the person's name or contact details");
+
+    await s.viewport(390, 844); await sleep(400); await s.click(".letter-draft > button"); if (!await s.evaluate("!!document.querySelector('.letter-draft textarea')")) await s.click(".letter-draft > button");
+    await s.click(".letter-draft .writing-start"); await ready();
+    assert.deepEqual(await s.evaluate(`[document.documentElement.scrollWidth, [...document.querySelectorAll('.letter-draft button')].filter((item) => item.getBoundingClientRect().height < 40).map((item) => item.textContent)]`), [390, []], "it fits a phone, with buttons big enough to touch");
+    await press("Keep mine"); await s.viewport(1440, 900); await sleep(400);
+
+    const salma = sampleCv("arabic"); delete salma.sample;
+    await open(salma, "ar"); await s.click("#cv-tab-content"); await s.evaluate("[...document.querySelectorAll('.cv-ui-language')].find((item) => item.lang === 'ar')?.click()"); await settled();
+    const task = salma.sections.find(({ kind }) => kind === "experience").entries[0], arabicField = `${task.id}/text`;
+    await s.evaluate(`[...document.querySelectorAll('.cv-sections > .cv-row > .cv-row-head .cv-row-title')].find((item) => item.textContent.includes('الخبر')).click()`); await sleep(300);
+    await s.evaluate(`[...document.querySelectorAll('.cv-entries .cv-row-title')].find((item) => item.textContent.includes(${JSON.stringify(task.title)})).click()`); await sleep(300);
+    await cursor(arabicField, 0); await s.evaluate(`${start(arabicField)}.click()`); await ready("الاقتراح جاهز");
+    assert.deepEqual(await s.evaluate(`(() => { const text = document.querySelector('${panel} .writing-new'); return [text.lang, getComputedStyle(text).direction, text.textContent.startsWith('صياغة أفضل:'), ${sent}.at(-1).language] })()`), ["ar", "rtl", true, "ar"]);
+    await s.look("cv-writing-arabic"); await press("استخدام الاقتراح"); await settled(); assert.match((await experience())[0], /^صياغة أفضل:/);
+    await draft("مديرة مشاريع"); await s.click(".letter-draft .writing-start"); await ready("الاقتراح جاهز"); await press("استخدام الاقتراح"); await settled();
+    assert.match((await cv()).letters[0].text.lines[0][0].text, /^أتقدم بطلبي لوظيفة مديرة مشاريع/);
+    pass("An Arabic CV gets Arabic suggestions, read from right to left, with everything around them in Arabic");
+    await s.end();
+  },
   async cvweb(url) {
     const at = (address) => new URL(address, url).href, named = (file) => path.basename(file).replace(/^kept-\d+-/, "");
     // Download a CV as a web page from the Finish step, then open the file with the network switched off.
