@@ -83,7 +83,7 @@ import { cvArtboards, firstPage, printPages } from "./print";
 import { zip } from "./zip";
 import { markManual, paint, replaceFonts } from "./brand";
 import {
-  addBlankPage, addBoard, addCv, addDoc, addSheet, duplicatePage, insertObject, insertPages, movePage, nudge, pasteObject, PAGE_LIMIT, removePage, setPageSize,
+  addBlankPage, addBoard, addCv, addDoc, addSheet, discardPage, duplicatePage, insertObject, insertPages, movePage, nudge, pasteObject, PAGE_LIMIT, setPageSize,
   toggleGroup, updatePage,
   importCv,
 } from "./commands";
@@ -1095,7 +1095,8 @@ function App() {
   const copyPage = () => tryCommand(async () =>
     showPage(await duplicatePage(useProject.getState().activeId), `${pageKind} duplicated`));
   const deletePage = () => tryCommand(() => {
-    removePage(useProject.getState().activeId);
+    // The last page makes way for an empty CV, so a project is never empty.
+    discardPage(useProject.getState().activeId);
     focusBoard(useProject.getState().activeId, zoom);
     notify(`${pageKind} deleted. Undo brings it back.`);
   });
@@ -2631,7 +2632,7 @@ function App() {
                       </button>}
                       <div>
                         <button className="small-button" onClick={() => void copyPage()}><Copy size={14} />Duplicate</button>
-                        <button className="small-button" disabled={project.pages.length < 2}
+                        <button className="small-button"
                           aria-label="Delete artboard" onClick={() => void deletePage()}><Trash2 size={14} />Delete</button>
                       </div>
                     </div>
