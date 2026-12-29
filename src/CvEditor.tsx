@@ -11,6 +11,7 @@ import type { Edit, Target } from "./CvForm";
 import { CvFinish } from "./CvFinish";
 import { FormDivider } from "./CvDivider";
 import { savedFormWidth, turnPage, usePageAt, usePanZoom, useSwipe } from "./cvGestures";
+import { wordsOf } from "./cvLanguage";
 import type { Anchor, ZoomControl } from "./cvGestures";
 import { CvLetters } from "./CvLetters";
 import type { FlatProps } from "./DocEditor";
@@ -36,7 +37,7 @@ const TAKING_TURNS = "(max-width: 599px)";
 const sharpness = (zoom: Zoom, ratio: number) => Math.min(4, Math.max(1.5, Math.ceil((zoom === "fit" ? 1 : zoom / 100) * ratio * 2) / 2));
 
 /** The pages, as they export. Clicking words goes to where they are typed. */
-function Pages({ sheets, failed, width, height, zoom, onPick }: { sheets: Sheet[] | null; failed: boolean; width: number; height: number; zoom: Zoom; onPick: (field: string) => void }) {
+function Pages({ sheets, failed, width, height, zoom, rtl, onPick }: { sheets: Sheet[] | null; failed: boolean; width: number; height: number; zoom: Zoom; rtl: boolean; onPick: (field: string) => void }) {
   /** The smallest part under the pointer. */
   const spotAt = (event: MouseEvent<HTMLElement>, { spots }: Sheet) => {
     const frame = event.currentTarget.getBoundingClientRect(), scale = width / frame.width, x = (event.clientX - frame.left) * scale, y = (event.clientY - frame.top) * scale;
@@ -47,7 +48,7 @@ function Pages({ sheets, failed, width, height, zoom, onPick }: { sheets: Sheet[
   if (!sheets) return <p role="status">{t("Drawing the page…")}</p>;
   // The form reaches every part with a keyboard, so the pictures are only a shortcut.
   return sheets.map((sheet, index) => (
-    <div key={sheet.id} className={`cv-sheet ${over?.sheet === sheet.id ? "over" : ""}`} style={{ "--page-width": `${width}px`, ...(zoom === "fit" ? {} : { "--zoom-width": `${Math.round(width * zoom / 100)}px` }) } as CSSProperties} onMouseMove={(event) => { const spot = spotAt(event, sheet); if (spot !== over?.spot) setOver(spot ? { sheet: sheet.id, spot } : null); }}
+    <div key={sheet.id} className={`cv-sheet ${over?.sheet === sheet.id ? "over" : ""}`} data-dir={rtl ? "rtl" : "ltr"} style={{ "--page-width": `${width}px`, ...(zoom === "fit" ? {} : { "--zoom-width": `${Math.round(width * zoom / 100)}px` }) } as CSSProperties} onMouseMove={(event) => { const spot = spotAt(event, sheet); if (spot !== over?.spot) setOver(spot ? { sheet: sheet.id, spot } : null); }}
       onMouseLeave={() => setOver(null)} onClick={(event) => { const spot = spotAt(event, sheet); if (spot) onPick(spot.field); }}>
       <Drawing canvas={sheet.picture} label={t("Page {0} of {1}", index + 1, sheets.length)} />
       {over?.sheet === sheet.id && <i aria-hidden="true" style={{
@@ -230,7 +231,7 @@ export function CvEditor({ page, pages, pendingRef, onChange, onPage, onTravel, 
       </div>
       <FormDivider onWidth={setFormWidth} />
       <div ref={view} className={`doc-scroll cv-sheets ${zoom === "fit" ? "" : "zoomed"}`} tabIndex={0} role="region" aria-label={letter ? t("Letter pages") : t("CV pages")}>
-        <Pages sheets={sheets} failed={failed} width={width} height={height} zoom={zoom} onPick={goTo} />
+        <Pages sheets={sheets} failed={failed} width={width} height={height} zoom={zoom} rtl={!!wordsOf(cv).rtl} onPick={goTo} />
       </div>
     </div>
     <div className="flat-status" {...side}>
