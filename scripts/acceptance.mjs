@@ -1815,11 +1815,15 @@ const sections = {
     await follow(".hero .button", "/start/");
     await follow(".card:not([hidden]) a", "/editor/");
     await editorReady();
-    assert.deepEqual((await s.saved()).pages.map(({ type, name }) => [type, name]), [["cv", "My CV"]]);
+    // A template opens filled in, as its picture shows.
+    const [opened, ...more] = (await s.saved()).pages;
+    assert.deepEqual([opened.type, more.length], ["cv", 0]);
+    assert.match(opened.name, / example$/);
+    assert.ok(readCv(opened.json).person.name.length > 3, "the CV has the example's words");
     assert.equal(await s.evaluate("location.search"), "");
     await s.reload(); await editorReady();
     assert.equal((await s.saved()).pages.length, 1, "reloading does not add the CV again");
-    pass("A new visitor reaches an empty, editable CV in two clicks");
+    pass("A new visitor reaches a filled-in, editable CV in two clicks");
 
     await s.fill('[data-field="name"]', "Robin Test");
     await sleep(700);
@@ -1875,7 +1879,8 @@ const sections = {
     const paired = (await s.saved()).pages.at(-1);
     assert.equal(paired.type, "cv");
     assert.equal(readCv(paired.json).letters.length, 1, "the letter is part of the CV");
-    pass("The gallery filters by job, stage, and ATS, and a template opens with its matching letter");
+    assert.ok(readCv(paired.json).person.name.length > 3, "the template opens filled in, as its picture shows");
+    pass("The gallery filters by job, stage, and ATS, and a template opens filled in, with its matching letter");
 
     for (const kind of ["board", "doc", "sheet", "artboard"]) {
       const count = (await s.saved()).pages.length;

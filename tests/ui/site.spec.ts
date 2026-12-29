@@ -165,6 +165,11 @@ test.describe("start page", () => {
     await page.getByLabel("Country").selectOption({ label: "United States" });
     await expect(page.locator("#advice")).toHaveText(/US Letter/);
     await expect(page.locator("#advice")).toHaveAttribute("role", "status");
+    // A template opens filled in, as its picture shows, unless the person asks for an empty form.
+    await expect(page.getByLabel("An example to change")).toBeChecked();
+    await page.getByLabel("An empty form").check();
+    await expect(shown.first().locator(".use")).toHaveText("Use this template");
+    await expect(shown.first().locator("a")).not.toHaveAttribute("href", /words=example/);
     await page.getByLabel("An example to change").check();
     await expect(shown.first().locator(".use")).toHaveText("Start from this example");
     await expect(shown.first().locator("a")).toHaveAttribute("href", /words=example/);
@@ -214,7 +219,9 @@ test.describe("template gallery", () => {
     await page.locator("#gallery .card a").first().click();
     await expect(page).toHaveURL(/\/cv-templates\/[a-z0-9-]+\/$/);
     await expect(page.getByRole("navigation", { name: "Where you are" })).toBeVisible();
-    await expect(page.getByRole("link", { name: "Use this template" })).toHaveAttribute("href", /\/editor\/\?new=cv&template=/);
+    // The template opens as it is shown, filled in, with an empty form a click away.
+    await expect(page.getByRole("link", { name: "Use this template" })).toHaveAttribute("href", /\/editor\/\?new=cv&template=.*words=example/);
+    await expect(page.getByRole("link", { name: "Start with an empty form" })).not.toHaveAttribute("href", /words=example/);
   });
 });
 
