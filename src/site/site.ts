@@ -50,7 +50,8 @@ if (answers) {
   select("level").value = known(given.get("level"), levels);
   select("country").value = given.has("country") ? country(given.get("country"))?.code ?? "" : countryOf(navigator.language) ?? "";
   select("language").value = known(given.get("language"), ["ar"]);
-  if (given.get("words") === "example") find<HTMLInputElement>('input[value="example"]', answers)!.checked = true;
+  // The example is the default: people pick a template for how it looks, filled in.
+  if (given.get("words") === "empty") find<HTMLInputElement>('input[value="empty"]', answers)!.checked = true;
   const show = () => {
     const [industry, level, code] = ["industry", "level", "country"].map((name) => select(name).value), place = country(code);
     const arabic = select("language").value === "ar", example = find<HTMLInputElement>('input[value="example"]', answers)!.checked, best = suggest(choices, { industry, level, country: code });
@@ -64,7 +65,7 @@ if (answers) {
       list.append(card);
     }
     advice.textContent = !place ? "" : `${place.name}: your CV will be on ${place.letter ? "US Letter" : "A4"} paper${place.photo === "avoid" ? ", with no photo, as is usual there" : place.photo === "usual" ? ". Many employers there expect a photo" : ""}.`;
-    return { industry, level, country: code, words: example ? "example" : "", language: arabic ? "ar" : "" };
+    return { industry, level, country: code, words: example ? "example" : "empty", language: arabic ? "ar" : "" };
   };
   answers.addEventListener("change", () => remember(show()));
   show();

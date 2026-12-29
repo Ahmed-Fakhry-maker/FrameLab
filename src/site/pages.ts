@@ -157,12 +157,12 @@ const start: SitePage = {
 <p class="lead">Pick a template to open it. Your answers only change the suggestions, and you can switch templates later without typing anything again.</p>
 <div class="answers" id="answers">${jobs}${stages}${field("country", "Country", `<option value="">Another country</option>${countries.map(({ code, name }) => `<option value="${code}">${esc(name)}</option>`).join("")}`)}
 ${field("language", "Language of the CV", `<option value="">English</option><option value="ar">Arabic (العربية)</option>`)}
-<fieldset><legend>Begin with</legend><label><input type="radio" name="words" value="" autocomplete="off" checked />An empty form</label><label><input type="radio" name="words" value="example" autocomplete="off" />An example to change</label></fieldset></div>
+<fieldset><legend>Begin with</legend><label><input type="radio" name="words" value="example" autocomplete="off" checked />An example to change</label><label><input type="radio" name="words" value="empty" autocomplete="off" />An empty form</label></fieldset></div>
 <p id="advice" class="note" role="status"></p>
 <ul class="cards three" id="suggestions">${listed.map((design) => {
     const { id, name } = design, shown = suggest(choices, {}).findIndex((item) => item.id === id);
     return `<li class="card" data-id="${id}" data-industry="${esc(design.info.industry)}" data-level="${esc(design.info.level)}" data-ats="${design.info.ats}" data-photo="${showsPhoto(design)}"${shown < 0 ? " hidden" : ""}>
-<a href="${esc(startLink({ kind: "cv", template: id }))}"><img src="/templates/large/${id}.webp" width="${design.size.width}" height="${design.size.height}" loading="lazy" alt="" /><strong>${esc(name)}</strong> <span class="use">Use this template</span></a><p class="why">${design.info.ats ? "ATS-friendly" : ""}</p></li>`;
+<a href="${esc(startLink({ kind: "cv", template: id, example: true }))}"><img src="/templates/large/${id}.webp" width="${design.size.width}" height="${design.size.height}" loading="lazy" alt="" /><strong>${esc(name)}</strong> <span class="use">Start from this example</span></a><p class="why">${design.info.ats ? "ATS-friendly" : ""}</p></li>`;
   }).join("")}</ul>
 <p>Already have a CV? <a href="${EDITOR}?new=import">Import it from a PDF or Word file</a>, and check it before you use it.</p>
 <p>Want something else? <a href="/cv-templates/">Browse all ${listed.length} templates</a>. Already have a FrameLab backup? <a href="${EDITOR}">Open the editor</a>, then choose <strong>My CVs</strong> and <strong>Open a backup</strong>.</p></section>`,
@@ -199,12 +199,12 @@ const templatePage = (design: CvDesign): SitePage => {
     body: `<section class="band">${trail(["CV templates", "/cv-templates/"], [info.industry, industryPath(info.industry)])}
 <div class="template"><img class="sheet" src="/templates/large/${id}.webp" width="${size.width}" height="${size.height}" fetchpriority="high" alt="${esc(name)} CV template, filled in with an example${twoPages(design) ? ". The first of two pages" : ""}" />
 <div><h1>${esc(name)} CV template</h1><p class="lead">${esc(about[id])}</p>
-<div class="actions"><a class="button" href="${esc(startLink({ kind: "cv", template: id, letterPaper }))}">Use this template</a>
-<a class="button quiet" href="${esc(startLink({ kind: "cv", template: id, letterPaper, example: true }))}">Start from this example</a></div>
+<div class="actions"><a class="button" href="${esc(startLink({ kind: "cv", template: id, letterPaper, example: true }))}">Use this template</a>
+<a class="button quiet" href="${esc(startLink({ kind: "cv", template: id, letterPaper }))}">Start with an empty form</a></div>
 <dl>${facts.map(([term, text]) => `<div><dt>${term}</dt><dd>${esc(text)}</dd></div>`).join("")}</dl>
 ${info.pair ? `<div class="pair"><img src="/templates/large/${info.pair}.webp" width="${size.width}" height="${size.height}" loading="lazy" alt="The matching cover letter" />
 <div><h2>With a matching letter</h2><p>The same name, header, colors, and fonts, so both look like one application.</p>
-<a href="${esc(startLink({ kind: "cv", template: id, letterPaper, withLetter: true }))}">Use the CV and the letter</a></div></div>` : ""}</div></div></section>
+<a href="${esc(startLink({ kind: "cv", template: id, letterPaper, example: true, withLetter: true }))}">Use the CV and the letter</a></div></div>` : ""}</div></div></section>
 <section class="band soft"><h2>Similar templates</h2><ul class="cards">${others.map((other) => card(other)).join("")}</ul></section>`,
   };
 };

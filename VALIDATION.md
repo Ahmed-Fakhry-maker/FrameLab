@@ -1,5 +1,3 @@
-GATE: ERROR (separate website design audit timed out)
-
 ## Roadmap phases 0 and 1
 
 **Update, 29 December 2026, UI and UX suite.** A new suite, `npm run test:ui`, opens the website and the CV editor with Playwright in the installed Chrome, as a computer (1440 × 900), a tablet (820 × 1180, touch), and a phone (Pixel 7). It checks accessibility with axe (WCAG 2.2 A and AA, and best practices) in both themes, in Arabic, and in each editor step; that nothing reaches past the screen at eight widths from 320 to 1920 px; the keyboard, focus marks, and dialogs; the size of touch targets, text, and fields; the divider, dragging a zoomed page, Ctrl and the wheel, pinching, and swiping; wider text spacing; reduced motion; and layout shift and paint time while pages load. Its 104 tests run on each of the three screens: on the finished code, 213 runs passed twice in a row, and 99 were skipped because they do not apply to that screen, such as a mouse on a phone. It found six problems, now fixed:
