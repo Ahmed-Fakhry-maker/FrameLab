@@ -11,6 +11,7 @@ import { fitCv, layoutCv } from "../../src/cvLayout.ts";
 import type { CvPage } from "../../src/cvLayout.ts";
 import { sampleCv, sampleIds, samplePhoto } from "../../src/cvSamples.ts";
 import { addressLines, greetingOf, letterDate, signOffOf } from "../../src/cvLetter.ts";
+import { linkAddress } from "../../src/paper.ts";
 import { sampleLetter } from "../../src/letterSamples.ts";
 import { serialize, withSurface } from "../../src/render.ts";
 import { refreshIds } from "../../src/schema.ts";
@@ -46,6 +47,10 @@ function awkwardCv(): Cv {
         { id: "e5", title: "Only a place follows", place: "Here", level: "part time" }] },
       { id: "s", kind: "skills", entries: [{ id: "s1", title: "Donaudampfschifffahrtselektrizitätenhauptbetriebswerkbauunterbeamtengesellschaft", level: "expert" }, { id: "s2", title: "Tea" }] },
       { id: "x", kind: "custom", title: "Notes", text: { list: "number", lines: many(12, (index) => `Note ${index + 1}`) } },
+      { id: "pr", kind: "projects", entries: [
+        { id: "pr1", title: "A project with every tool there is", from: "2023", tags: Array.from({ length: 12 }, (_, index) => `Framework number ${index + 1} with a long name`),
+          links: [{ address: "https://code.example/maximiliana/a-repository-with-a-name-that-goes-on-and-on-and-on/tree/main" }, { address: "demo.example", label: "Demo" }], text: { lines: [line("Built it.")] } },
+        { id: "pr2", title: "Only links", links: [{ address: "only.example/links" }] }] },
       { id: "h", kind: "awards", text: { lines: [line("Hidden words")] }, hidden: true },
     ],
   });
@@ -56,7 +61,7 @@ function expected(cv: Cv, letter?: Letter, us = false) {
   if (letter) return [...text, letterDate(letter, cv, us), ...addressLines(letter), greetingOf(letter, cv), bodyText(letter.text), signOffOf(letter, cv, us), person.name].join("");
   for (const section of shownSections(cv)) {
     text.push(sectionTitle(section, cv.language), bodyText(section.text));
-    for (const entry of section.entries ?? []) text.push(entryTitle(entry, cv.language), entry.level ?? "", entryDates(entry, cv.language), bodyText(entry.text));
+    for (const entry of section.entries ?? []) text.push(entryTitle(entry, cv.language), entry.level ?? "", entryDates(entry, cv.language), ...(entry.tags ?? []), ...(entry.links ?? []).map(({ address, label }) => label || address), bodyText(entry.text));
   }
   return text.join("");
 }
@@ -69,7 +74,10 @@ function problemsOf(cv: Cv, pages: CvPage[], paper: { width: number; height: num
   const own = words.map(({ text }) => text).join(""), titled = words.some(({ text, layerName }: Textbox & { layerName?: string }) => layerName === "Section title" && text.toLowerCase() === wordsOf(cv).contact.toLowerCase()) ? wordsOf(cv).contact : "";
   if (letters(own) !== letters(wanted + titled)) problems.push(`words differ: ${letters(own).length} letters drawn, ${letters(wanted + titled).length} expected`);
   // A word divided over two lines must not show a gap when both parts end up on one.
-  const source = [wanted, ...cv.person.links.map(({ address }) => address)].join(" ").toLowerCase();
+  const source = [wanted, ...cv.person.links.map(({ address }) => address), ...shownSections(cv).flatMap(({ entries = [] }) => entries.flatMap(({ links = [] }) => links.map(({ address }) => address)))].join(" ").toLowerCase();
+  // A project's links open from the PDF.
+  if (!letter) for (const { address } of shownSections(cv).flatMap(({ entries = [] }) => entries.flatMap(({ links = [] }) => links)))
+    if (!pages.some(({ links }) => links.some((link) => link.address === linkAddress(address)))) problems.push(`the link to ${address} does not open`);
   for (const text of words) for (const row of (text as unknown as { _textLines: string[][] })._textLines) {
     const parts = row.join("").toLowerCase().split(/\s+/).filter(Boolean);
     parts.slice(1).forEach((part, at) => { if (source.includes(parts[at] + part) && !source.includes(`${parts[at]} ${part}`)) problems.push(`"${parts[at]} ${part}" has a gap in it`); });

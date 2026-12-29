@@ -5,7 +5,7 @@ import type { FabricObject } from "fabric";
 import { arabicFont } from "./arabicFonts.ts";
 import { wordsOf } from "./cvLanguage.ts";
 import type { CvLanguage } from "./cvLanguage.ts";
-import { contacts, entryDates, entryTitle, lineText, sectionTitle, shownSections, bodyText } from "./cv.ts";
+import { contacts, entryDates, entryTitle, hasExtras, lineText, sectionTitle, shownSections, bodyText } from "./cv.ts";
 import type { Body, Cv, CvLook, Entry, Letter, Section } from "./cv.ts";
 import { addressLines, greetingOf, letterDate, signOffOf } from "./cvLetter.ts";
 import { cvDesign, tighter } from "./cvDesigns.ts";
@@ -189,20 +189,29 @@ class Writer {
     if (section.text) blocks.push(details(section.text, start ?? 11, `${section.id}/text`));
     const entries = section.entries ?? [], opening = (gap: number) => (blocks.length > 1 ? gap : start ?? gap);
     // Something with only a name and a level takes one line.
-    if (entries.length && (section.kind === "languages" || section.kind === "skills") && entries.every((entry) => !entry.place && !entry.text && !entryDates(entry, this.language))) {
+    if (entries.length && (section.kind === "languages" || section.kind === "skills") && entries.every((entry) => !entry.place && !entry.text && !entryDates(entry, this.language) && !hasExtras(entry))) {
       const lines = entries.map(({ title: name, level }) => [name, level].filter(Boolean).join(": "));
       blocks.push(details({ lines: (look.inline ? [lines.join(this.words.comma)] : lines).map((text) => [{ text }]) }, opening(11), `${entries[0].id}/title`));
       return blocks;
     }
     entries.forEach((entry, index) => {
-      blocks.push(...this.entry(entry, column, gutter, look, index ? 20 : opening(13)).map((block) => ({ ...block, field: `${entry.id}/title` })));
+      const extra = this.extras(entry, column, look);
+      blocks.push(...this.entry(entry, column, gutter, look, index ? 20 : opening(13), !!extra).map((block) => ({ ...block, field: `${entry.id}/title` })));
+      if (extra) blocks.push({ ...extra, keep: !!entry.text, field: `${entry.id}/${entry.tags?.length ? "tags" : "links"}` });
       if (entry.text) blocks.push(details(entry.text, blocks.at(-1)!.height ? 6 : 0, `${entry.id}/text`));
     });
     return blocks;
   }
+  /** A project's tools on one line, and its links on the next, each of which opens from the PDF. */
+  private extras({ tags = [], links = [] }: Entry, column: Column, look: ColumnLook): Block | undefined {
+    const opened = links.filter(({ address }) => linkAddress(address)), lines: Span[][] = [];
+    if (tags.length) lines.push([{ text: tags.join(" · ") }]);
+    if (opened.length) lines.push(opened.flatMap(({ address, label }, index) => [...(index ? [{ text: "   ·   " }] : []), { text: label || address, link: address }]));
+    return lines.length ? this.text(lines, column, { size: 13.5, line: 1.45, ...(look.dates?.color ? { color: look.dates.color } : {}), name: "Details" }, 4) : undefined;
+  }
   /** The title and dates of a job. */
-  private entry(entry: Entry, column: Column, gutter: number, look: ColumnLook, gap: number): Block[] {
-    const dates = entryDates(entry, this.language), title = [entryTitle(entry, this.language), entry.level].filter(Boolean).join(" · "), keep = !!entry.text;
+  private entry(entry: Entry, column: Column, gutter: number, look: ColumnLook, gap: number, more = false): Block[] {
+    const dates = entryDates(entry, this.language), title = [entryTitle(entry, this.language), entry.level].filter(Boolean).join(" · "), keep = !!entry.text || more;
     const job: TextStyle = { size: 15, weight: "700", line: 1.3, ...look.job, name: "Job title" };
     const when: TextStyle = { size: 13.5, line: 1.45, ...look.dates, name: "Dates" };
     const alone = (value: string, place: Column, style: TextStyle, above: number): Block => ({ ...this.text(value, place, style, above), keep });

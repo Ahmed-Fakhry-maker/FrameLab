@@ -2471,6 +2471,7 @@ const sections = {
     assert.deepEqual([made.person.name, made.person.headline, made.person.email, made.person.phone, made.person.city, made.person.links], ["Sam Okafor", "Support lead", "sam@example.com", "020 7946 0000", "Leeds, UK", [{ address: "sam.example" }]]);
     assert.deepEqual([job.title, job.place, job.from, job.to, job.text], ["Support lead", "Northwind", "2021", "present", { list: "bullet", lines: [[{ text: "Cut reply time to 2 hours" }], [{ text: "Trained six people" }]] }]);
     assert.equal(await s.evaluate("document.documentElement.scrollWidth"), 390, "nothing is wider than the phone");
+    assert.equal(await s.evaluate("document.querySelector('.cv-zoom').offsetParent"), null, "phones zoom with fingers, not with buttons");
     assert.deepEqual(await s.evaluate(`[...document.querySelectorAll('.cv-form button, .cv-form input:not([hidden], [type=checkbox]), .cv-form select, .cv-switch')].filter((item) => item.offsetParent && item.getBoundingClientRect().height < 43.5).map((item) => item.ariaLabel ?? item.textContent)`), [], "everything is large enough to tap");
     const text = (await readPdf(await s.exportAs("PDF"))).map((page) => page.text).join(" ");
     for (const words of ["Sam Okafor", "sam.example", "Support lead, Northwind", "2021 – Present", "Trained six people"]) assert.ok(text.includes(words), words);
@@ -2530,6 +2531,59 @@ const sections = {
       for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) await s.S("Input.dispatchMouseEvent", { type, ...point, button: type === "mouseMoved" ? "none" : "left", clickCount: 1 }); };
     await press(120, 72); await s.until(`document.activeElement.dataset.field === 'name'`, "the name on the page goes to its field");
     pass("Clicking words on the page goes to where they are typed");
+
+    // A project's tools and links, typed with a keyboard, are on the page, and its links open from the PDF.
+    await s.clickText("Add a section"); await s.clickText("Projects");
+    await s.until(`document.activeElement.dataset.field?.endsWith('/title')`, "the new project");
+    await insert("Ticket triage bot");
+    await reach("at.dataset.field?.endsWith('/tags')", "the tags");
+    assert.equal(await s.evaluate("document.activeElement.labels[0].textContent"), "Tools or tags, separated by commas (optional)", "the label says how to write them");
+    await insert("Python, FastAPI, python");
+    await reach("at.textContent === 'Add a link' && !!at.closest('[role=group][aria-label^=\"Links for\"]')", "the project's Add a link"); await enter();
+    await s.until(`!!document.activeElement.closest('.cv-link')`, "a project link to fill in");
+    await insert("github.com/sam/triage"); await tab(); await insert("Code"); await settled();
+    const project = (await cv()).sections.find(({ kind }) => kind === "projects").entries[0];
+    assert.deepEqual([project.title, project.tags, project.links], ["Ticket triage bot", ["Python", "FastAPI"], [{ address: "github.com/sam/triage", label: "Code" }]]);
+    assert.equal(await s.evaluate(`document.querySelector('[data-field$="/tags"]').value`), "Python, FastAPI, python", "the box keeps what was typed");
+    await reach("at.textContent === 'Add a link' && !!at.closest('[role=group][aria-label^=\"Links for\"]')", "the second Add a link"); await enter(); await insert("triage.example"); await settled();
+    assert.equal(await s.evaluate(`[...document.querySelectorAll('[role=group][aria-label^="Links for"] button')].some((item) => item.textContent === 'Add a link')`), false, "two links at most");
+    const printed = await readPdf(await s.exportAs("PDF")), said = printed.map((page) => page.text).join(" ");
+    for (const words of ["Ticket triage bot", "Python · FastAPI", "Code", "triage.example"]) assert.ok(said.includes(words), words);
+    const opens = printed.flatMap(({ links }) => links.map(({ url }) => url));
+    assert.ok(opens.includes("https://github.com/sam/triage") && opens.includes("https://triage.example/"), `the project's links open from the PDF: ${opens.join(", ")}`);
+    pass("A project's tools and two links are typed with a keyboard, drawn on the page, and open from the PDF");
+
+    // Zoom: fit, or 50 to 200 percent, drawn sharp, and clicking still finds the field.
+    const view = () => s.evaluate(`(() => { const sheet = document.querySelector('.cv-sheet'), box = sheet.getBoundingClientRect(), region = document.querySelector('.cv-sheets'), canvas = sheet.querySelector('canvas');
+      return { width: Math.round(box.width), left: Math.round(box.left - region.getBoundingClientRect().left), pixels: canvas.width, ratio: devicePixelRatio, wide: region.scrollWidth > region.clientWidth, zoom: document.querySelector('.cv-zoom select').value }; })()`);
+    const fit = await view();
+    assert.ok(fit.zoom === "fit" && fit.width <= 794 && !fit.wide, `the pages fit at first: ${JSON.stringify(fit)}`);
+    await s.fill(".cv-zoom select", "200");
+    await s.until(`document.querySelector('.cv-sheet canvas').width >= 1588 * devicePixelRatio - 1`, "the page drawn again at 200%", 120);
+    const big = await view();
+    assert.ok(big.width === 1588 && big.wide && big.pixels >= big.width * big.ratio - 1, `at 200% the page is twice its size, and sharp: ${JSON.stringify(big)}`);
+    await s.evaluate(`document.querySelector('.cv-sheets').scrollTo(0, 0)`); await sleep(100);
+    assert.ok((await view()).left >= 0, "the start of a wide page can be scrolled to");
+    await s.click("#cv-tab-design"); await sleep(200);
+    await press(120, 72); await s.until(`document.activeElement.dataset.field === 'name'`, "at 200%, the name on the page goes to its field");
+    // Only buttons and a list, with the browser's own zoom keys left alone.
+    await s.evaluate(`document.querySelector('.cv-zoom button').focus()`); await enter(); await sleep(200);
+    assert.deepEqual([(await view()).zoom, await s.evaluate("document.activeElement === document.querySelector('.cv-zoom button')")], ["175", true], "Smaller takes one step, and keeps the focus");
+    assert.equal(await s.evaluate(`(() => { const press = new KeyboardEvent('keydown', { key: '=', code: 'Equal', ctrlKey: true, bubbles: true, cancelable: true }); document.querySelector('.cv-sheets').dispatchEvent(press); return press.defaultPrevented; })()`), false, "Ctrl and + is the browser's");
+    await s.fill(".cv-zoom select", "50"); await sleep(400);
+    assert.equal((await view()).width, 397, "50% is half the printed size");
+    assert.equal(await s.evaluate(`document.querySelector('.cv-zoom button').ariaDisabled`), "true", "and is the smallest");
+    // In Arabic the controls read right to left, with their own words.
+    await s.click(".cv-ui-language"); await sleep(400);
+    assert.deepEqual(await s.evaluate(`(() => { const bar = document.querySelector('.cv-zoom'); return [bar.ariaLabel, getComputedStyle(bar).direction, bar.querySelector('select').ariaLabel]; })()`), ["حجم الصفحة", "rtl", "حجم الصفحة"]);
+    await s.fill(".cv-zoom select", "150"); await sleep(400);
+    assert.equal((await view()).width, 1191, "zoom works in Arabic");
+    await s.click(".cv-ui-language"); await sleep(400);
+    await s.fill(".cv-zoom select", "fit"); await sleep(400);
+    const back = await view();
+    assert.ok(back.width <= 794 && !back.wide, `Fit makes the pages fit again: ${JSON.stringify(back)}`);
+    await s.look("cv-editor-zoom");
+    pass("The pages zoom from 50% to 200% or fit, drawn sharp, clickable, in English and Arabic, with the browser's zoom left alone");
 
     await s.click("#cv-tab-design"); await s.clickText("Burgundy"); await settled();
     assert.equal((await cv()).look.colors.primary, "#6d1f33");

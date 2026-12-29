@@ -48,6 +48,12 @@ function writeText(cv: Cv, into: HTMLElement) {
       make("h3", [entryTitle(entry, language), entry.level].filter(Boolean).join(", "), part);
       const dates = entryDates(entry, language);
       if (dates) make("p", dates, part);
+      if (entry.tags?.length) make("p", entry.tags.join(" · "), part);
+      const opened = (entry.links ?? []).flatMap(({ address, label }) => { const href = linkAddress(address); return href ? [{ href, text: label || address }] : []; });
+      if (opened.length) {
+        const list = make("ul", "", part);
+        for (const { href, text } of opened) { const anchor = make("a", text, make("li", "", list)); anchor.href = href; anchor.rel = "noopener noreferrer nofollow"; }
+      }
       said(entry.text, part);
     }
   }

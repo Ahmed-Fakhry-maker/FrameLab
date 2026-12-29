@@ -16,7 +16,7 @@ Where two pieces of work have the same rank, the one that needs no server comes 
 | 2 · Send and share, with no server | 2.1 Picture downloads, 2.2 Share by link, 2.3 Online CV page | High and medium | 2.2.1 | Released on 29 December 2026 |
 | 3 · Writing help with AI | 3.1 Decisions, 3.2 The server, 3.3 Writing tools, 3.4 Consent and fallback | High | 3.1, 3.2.2 | After phase 1 |
 | 4 · Keep work across devices | 4.1 Decision, 4.2 Sync | Medium | 4.1 | After phase 1 |
-| 5 · Comfort in the editor | 5.1 Project tags and links, 5.2 Zoom | Low | Nothing | After phase 1, alongside the others |
+| 5 · Comfort in the editor | 5.1 Project tags and links, 5.2 Zoom | Low | Nothing | Built on 29 December 2026, not merged yet |
 | 6 · Payments | 6.1 Research and decision, 6.2 Payments | Low | 6.1 | Once phase 3 is live |
 
 Phases 2, 3, 4, and 6 hold the CV plan's module 10, which it says to decide "only after modules 1 to 7 are in use". That is why phase 1 releases them first.
@@ -246,7 +246,7 @@ Rank: low. Starts: after phase 1, and can run alongside phases 2 to 4. Needs no 
 
 ### Module 5.1 · Project tags and links (S)
 
-**Status: not started.** Technology tags and links to the code or a demo, which help developers. Today an entry (`Entry` in `src/cv.ts`) has a title, place, dates, level, and text, but no links or tags.
+**Status: built on 29 December 2026, on the `editor-comfort` branch; not merged yet.** Projects, publications, and your own sections have a "Tools or tags, separated by commas (optional)" box (12 tags of up to 40 letters, each kept once) and up to two links with an optional "Shown as" name, read through `parseCv` like the person's links, so only addresses that open are kept. Every template draws the tags on one line and the links on the next, under the title; the PDF's links open, and `npm run test:cvs` checks that in all 28 designs, with a long project added to its awkward CV. Plain text writes `Code: github.com/…`; Word has real hyperlinks; JSON Resume uses `projects[].url` and `projects[].keywords` (with `x-links` for names and a second link, and `x-links` and `x-tags` for other sections); the web page and the share viewer's text show them too. Importing reads them back from JSON Resume (from other tools as well), plain text, and Word. Both developer samples have tags and links. `scripts/extras.test.mjs` checks the limits and the round trips in English and Arabic, and the `cveditor` acceptance section types a project's tags and two links with a keyboard and opens them from the PDF. Technology tags and links to the code or a demo, which help developers. Today an entry (`Entry` in `src/cv.ts`) has a title, place, dates, level, and text, but no links or tags.
 
 - **5.1.1 Data:** optional links (up to two, checked like the person's links in `readCv`) and tags, with limits, at least for projects.
 - **5.1.2 Form:** in `src/CvForm.tsx` and `src/CvFields.tsx`. Tags go in one text box, separated by commas, which is easier with a keyboard and a screen reader than chips.
@@ -262,7 +262,7 @@ Work on module 5.1, "Project tags and links", in docs/NEXT-PLAN.md (or D:\projec
 
 ### Module 5.2 · Zoom for the live page (S)
 
-**Status: not started.** Today the page in `.cv-sheets` (`src/CvEditor.tsx`) always fits the space beside the form.
+**Status: built on 29 December 2026, on the `editor-comfort` branch; not merged yet.** The status bar under the page has "Smaller", a "Page size" list (Fit, then 50% to 200% in steps of 25), and "Larger". Fit stays the default. The pages are drawn again at the size they show, up to 4 pixels for each page pixel, and the browser's own zoom (which changes `devicePixelRatio`) redraws them too; its keys are left alone. The point in the middle of the view stays there when the size changes, and a page wider than the view can be scrolled to its start. Clicks still find the field, since they already divide by the on-screen size. Phones and windows under 900 px wide hide the controls and show the page as before. The controls have Arabic words and run right to left. The `cveditor` acceptance section checks the sizes, sharpness, clicks at 200%, the keyboard, Arabic, and the phone. Before this, the page in `.cv-sheets` (`src/CvEditor.tsx`) always fitted the space beside the form.
 
 - **5.2.1 Controls:** "Fit" (the default), and steps or a slider from about 50% to 200%, showing the value, with a proper label. The browser's own Ctrl and plus, and Ctrl and minus, stay untouched.
 - **5.2.2 Sharp pages:** drawn at the zoomed size, not stretched.
