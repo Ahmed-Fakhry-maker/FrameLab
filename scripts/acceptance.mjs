@@ -2963,7 +2963,7 @@ const sections = {
     assert.deepEqual(await other.evaluate("[document.documentElement.dir, document.documentElement.lang, document.querySelector('[data-view=pdf]').textContent, document.querySelector('.view-page').width / document.querySelector('.view-page').height]"),
       ["rtl", "ar", "تنزيل PDF", 816 / 1056]);
     await other.look("cv-shared-arabic");
-    assert.equal(await other.evaluate("localStorage.getItem('framelab-cv-editor-language')"), null, "the editor's own language is left alone");
+    assert.equal(await other.evaluate("localStorage.getItem('framelab-cv-form-language')"), null, "the editor's own language is left alone");
     pass("A broken link says so, and an Arabic CV opens from right to left, in Arabic, on its own paper");
     await other.end();
   },
@@ -3131,6 +3131,21 @@ const sections = {
     }
     pass("An Arabic CV starts from a link, and its PDF and PNG look the same, with real Arabic text in the PDF that can be read, searched, and imported");
     console.log(JSON.stringify(looks));
+    // Starting an Arabic CV does not choose the form's language: the next English CV has an English form. The key
+    // before this one kept every Arabic start as a choice, so it is cleared, and only the language button is kept.
+    const form = () => s.evaluate("document.querySelector('.cv-form')?.lang");
+    await s.evaluate("localStorage.removeItem('framelab-cv-form-language'), localStorage.setItem('framelab-cv-editor-language', 'ar')");
+    await s.goto(at("/editor/?new=cv&template=cv-classic&language=ar"));
+    await s.until("document.querySelector('.cv-form')?.lang === 'ar'", "an Arabic form for a new Arabic CV", 300);
+    await s.goto(at("/editor/?new=cv&template=cv-classic"));
+    await s.until("document.querySelector('.cv-form')?.lang === 'en' && document.querySelector('.cv-steps').innerText.startsWith('Content')", "an English form for a new English CV", 300);
+    assert.deepEqual(await s.evaluate("['framelab-cv-form-language', 'framelab-cv-editor-language'].map((key) => localStorage.getItem(key))"), [null, null], "following the CV chooses nothing");
+    await s.click(".cv-ui-language"); await sleep(300);
+    assert.equal(await form(), "ar");
+    await s.goto(at("/editor/?new=cv&template=cv-minimal"));
+    await s.until("document.querySelector('.cv-form')?.lang === 'ar'", "the chosen Arabic form for an English CV", 300);
+    assert.equal(await s.evaluate("localStorage.getItem('framelab-cv-form-language')"), "ar");
+    pass("The form follows each CV's language until the language button is used, and then keeps that choice");
     await s.end();
   },
   async cvcheck(url) {
