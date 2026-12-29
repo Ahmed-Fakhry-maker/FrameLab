@@ -5,7 +5,8 @@ import test from "node:test";
 import { backupAdvice, fingerprint } from "../src/backup.ts";
 import { industries, levels } from "../src/cvInfo.ts";
 import { countries, countryOf, readStart, startLink, suggest } from "../src/cvStart.ts";
-import { choices, listed, renderPage, robots, sitemap, sitePages } from "../src/site/pages.ts";
+import { cvDesigns } from "../src/cvDesigns.ts";
+import { choices, listed, renderPage, robots, sitemap, sitePages, templatePath } from "../src/site/pages.ts";
 
 test("every mix of answers gets three different templates, and one that tracking systems can read", () => {
   for (const industry of ["", ...industries]) for (const level of ["", ...levels]) for (const { code } of [{ code: "" }, ...countries]) {
@@ -43,6 +44,19 @@ test("links into the editor survive the trip, and odd links open the editor as u
   for (const search of ["", "?new=", "?new=virus", "?template=cv-nurse"]) assert.equal(readStart(search), null);
   assert.equal(readStart("?new=cv").template, "cv-classic");
   assert.equal(readStart(`?new=cv&template=${"x".repeat(5000)}`).template.length, 100);
+});
+
+test("the website offers every CV design, and promises a matching letter only where there is one", () => {
+  assert.deepEqual(listed.map(({ id }) => id), cvDesigns.map(({ id }) => id));
+  for (const design of cvDesigns) {
+    const page = sitePages.find(({ path }) => path === templatePath(design)), html = renderPage(page, { site: "", js: "/a.js", css: [] });
+    assert.ok(page, `${design.id} has a page`);
+    assert.equal(html.includes("With a matching letter"), !!design.info.pair, design.id);
+    assert.equal(/matching cover letter/.test(page.description), !!design.info.pair, design.id);
+    assert.ok(html.includes(startLink({ kind: "cv", template: design.id, letterPaper: design.size.width === 816 }).replaceAll("&", "&amp;")), `${design.id} opens in the editor`);
+  }
+  const gallery = sitePages.find(({ path }) => path === "/cv-templates/").body;
+  assert.equal(gallery.match(/<li class="card"/g).length, cvDesigns.length);
 });
 
 test("every website page has its own title and description, one main heading, and links that lead somewhere", () => {

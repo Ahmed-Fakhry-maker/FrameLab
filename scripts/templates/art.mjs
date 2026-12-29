@@ -143,4 +143,7 @@ export const artwork = {
   "still-life": stillLife(), "ribbons": ribbons(), "cutouts": cutouts(), "aurora": aurora(),
   "portrait-amber": figure(1, ["#d98a4e", "#f2c48f", "#8a5237", "#2b1a17", "#23403f", "#17302f"]),
   "portrait-sage": figure(2, ["#6f8f7d", "#b9cdb9", "#e0a987", "#4a2c20", "#f0e7d8", "#d8cbb5"]),
+  // The photos of CV examples that are not in the library.
+  "portrait-olive": figure(1, ["#7f9270", "#d3dcc6", "#6b4130", "#1d1512", "#2f4a36", "#22362a"]),
+  "portrait-slate": figure(2, ["#5f7594", "#c9d3e1", "#f0c6a6", "#b88a4e", "#28456b", "#1c3352"]),
 };

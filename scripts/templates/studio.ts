@@ -2,9 +2,9 @@
 // with the editor's own code, then renders the preview from the saved result.
 import { FabricImage, Textbox } from "fabric";
 import { addAsset, assetUrl } from "../../src/assets.ts";
-import { a4 } from "../../src/cvDesigns.ts";
+import { a4, cvDesign } from "../../src/cvDesigns.ts";
 import { layoutCv } from "../../src/cvLayout.ts";
-import { sampleCv } from "../../src/cvSamples.ts";
+import { sampleCv, samplePhoto } from "../../src/cvSamples.ts";
 import { loadFonts } from "../../src/fonts.ts";
 import { serialize, thumbnail, withSurface } from "../../src/render.ts";
 import { refreshIds } from "../../src/schema.ts";
@@ -36,6 +36,17 @@ async function sameCv(id: string) {
   const cv = sampleCv("cv-classic"), pages = await layoutCv({ ...cv, look: { ...cv.look, template: id } }, a4, {});
   if (pages.length > 1) throw new Error(`The home page's CV needs more than one page in ${id}`);
   return large({ ...a4, json: JSON.stringify({ background: "#ffffff", objects: pages[0].objects.map((object) => object.toObject()) }) });
+}
+
+/** Pictures of the first page of a design that is only drawn on CV pages, for the website: a preview and a large one. */
+async function cvPictures(id: string) {
+  const design = cvDesign(id), name = samplePhoto(id), photo = new Image();
+  if (design.id !== id) throw new Error(`No CV design called ${id}`);
+  if (name) { photo.src = assetUrl(await addAsset(`/templates/media/${name}.jpg`)); await photo.decode(); }
+  await loadFonts([design.theme.heading, design.theme.body]);
+  const [first] = await layoutCv(sampleCv(id), design.size, { photo: name ? photo : undefined });
+  const page = { ...design.size, json: JSON.stringify({ background: design.theme.background, objects: first.objects.map((object) => object.toObject()) }) };
+  return { preview: await withSurface(page, thumbnail), large: await large(page) };
 }
 
 async function rasterize(svg: string, quality: number) {
@@ -99,4 +110,4 @@ async function build(files: MediaFile[]) {
   }
   return entries;
 }
-Object.assign(window, { rasterize, buildTemplates: build, sameCv, checkCvs, drawCv });
+Object.assign(window, { rasterize, buildTemplates: build, sameCv, cvPictures, checkCvs, drawCv });

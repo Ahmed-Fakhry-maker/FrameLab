@@ -6,7 +6,7 @@ import { contrast, replaceFonts } from "../src/brand.ts";
 import { contacts, entryDates, newCv, newLook, parseCv, readCv, sampleLeft, sectionKinds, sectionTitle, sectionTitles, shownSections, writeCv } from "../src/cv.ts";
 import { colorThemes, CONTRAST, copySection, newSection, notices, readable, takesText, withEntry, withSection } from "../src/cvEdit.ts";
 import { industries, isStandardHeading, levels } from "../src/cvInfo.ts";
-import { cvDesign, cvDesigns, families, tighter } from "../src/cvDesigns.ts";
+import { cvDesign, cvDesigns, families, showsPhoto, tighter } from "../src/cvDesigns.ts";
 import { sampleCv, sampleIds, samplePhoto } from "../src/cvSamples.ts";
 import { record, startHistory, step } from "../src/history.ts";
 import { assetsIn, isArtboard, isFlat, parseBundle, parseProject } from "../src/schema.ts";
@@ -141,14 +141,16 @@ test("a font that is missing can be replaced", () => {
   assert.equal(replaceFonts([plain], { Gone: "Lora" })[0], plain);
 });
 
-test("every design has sample words or borrows them, fits its paper, and says what it is for", () => {
+test("every design has its own sample words, fits its paper, and says what it is for", () => {
   assert.equal(new Set(cvDesigns.map(({ id }) => id)).size, cvDesigns.length, "IDs are unique");
   for (const { id, name, size, info, family, header, main, side, theme } of cvDesigns) {
     assert.ok(name && families.includes(family) && industries.includes(info.industry) && levels.includes(info.level), id);
     for (const place of [header, main, ...(side ? [side] : [])]) assert.ok([place.left, place.right, place.width].filter((value) => value !== undefined).length === 2, `${id}: two edges place a column`);
     assert.ok(size.width - main.left - main.right >= 360, `${id}: dates fit beside job titles`);
     if (info.ats) assert.ok(!side && !header.photo && !main.look.aside && !main.look.gutter, `${id}: one column without pictures`);
-    if (info.pair) assert.ok(sampleIds.includes(id), `${id}: the library needs its words`);
+    // The website shows every design filled in, and opens it that way.
+    assert.ok(sampleIds.includes(id), `${id}: needs its own words`);
+    assert.equal(!!samplePhoto(id), showsPhoto(cvDesign(id)), `${id}: has a photo exactly when the design shows one`);
     for (const color of Object.values(theme).slice(0, 5)) assert.match(color, /^#[0-9a-f]{6}$/, id);
   }
   assert.ok(sampleIds.every((id) => cvDesign(id).id === id), "every sample has a design");
