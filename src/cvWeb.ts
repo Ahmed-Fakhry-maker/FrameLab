@@ -1,7 +1,7 @@
 // A CV as one web page someone can put on their own site: real headings, lists, and links, the template's
 // colors and fonts, and no scripts. The fonts and the photo travel inside the file, so it also works offline.
 // No browser code.
-import { contacts, entryDates, entryTitle, lineText, sectionTitle, shownSections } from "./cv.ts";
+import { contacts, entryDates, entryTitle, hasExtras, lineText, sectionTitle, shownSections } from "./cv.ts";
 import type { Body, Cv, Entry, Section } from "./cv.ts";
 import type { Span } from "./doc.ts";
 import type { Theme } from "./draw.ts";
@@ -35,14 +35,20 @@ function said(body: Body | undefined) {
   return lines.map((line) => `<p>${spans(line)}</p>`).join("");
 }
 /** Skills and languages are often a title and nothing more, so they read as one list. */
-const isShort = (entries: Entry[]) => entries.every((entry) => !filled(entry.text).length && !entry.place && !entryDates(entry));
+const isShort = (entries: Entry[]) => entries.every((entry) => !filled(entry.text).length && !entry.place && !entryDates(entry) && !hasExtras(entry));
+/** A project's tools, and its links. */
+function extras({ tags = [], links = [] }: Entry) {
+  const opened = links.filter(({ address }) => linkAddress(address));
+  return (tags.length ? `<p class="tags">${escape(tags.join(" · "))}</p>` : "")
+    + (opened.length ? `<ul class="links">${opened.map(({ address, label }) => `<li><bdi dir="ltr">${anchor(address, escape(label || address))}</bdi></li>`).join("")}</ul>` : "");
+}
 
 function section(item: Section, index: number, language: Cv["language"]) {
   const id = `section-${index + 1}`, entries = item.entries ?? [], parts = [`<h2 id="${id}">${escape(sectionTitle(item, language))}</h2>`, said(item.text)];
   if (entries.length && isShort(entries)) parts.push(`<ul class="short">${entries.map((entry) => `<li>${escape([entry.title, entry.level].filter(Boolean).join(language === "ar" ? "، " : ", "))}</li>`).join("")}</ul>`);
   else for (const entry of entries) {
     const dates = entryDates(entry, language), title = [entryTitle(entry, language), entry.level].filter(Boolean).join(language === "ar" ? "، " : ", ");
-    parts.push(`<div class="entry"><div class="entry-head"><h3>${escape(title)}</h3>${dates ? `<p class="dates">${escape(dates)}</p>` : ""}</div>${said(entry.text)}</div>`);
+    parts.push(`<div class="entry"><div class="entry-head"><h3>${escape(title)}</h3>${dates ? `<p class="dates">${escape(dates)}</p>` : ""}</div>${extras(entry)}${said(entry.text)}</div>`);
   }
   return `<section aria-labelledby="${id}">${parts.join("")}</section>`;
 }
@@ -98,7 +104,8 @@ h3{font-size:1.05rem;font-family:var(--body)}
 p{margin:.35rem 0}
 ul,ol{margin:.35rem 0;padding-inline-start:1.25rem}
 li{margin:.15rem 0}
-.short{display:flex;flex-wrap:wrap;gap:.35rem 1.5rem;padding:0;list-style:none}
+.short,.links{display:flex;flex-wrap:wrap;gap:.35rem 1.5rem;padding:0;list-style:none}
+.tags{font-size:.95rem;color:var(--accent)}
 a{color:var(--primary);text-underline-offset:.15em;overflow-wrap:anywhere}
 a:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:2px}
 @media print{@page{margin:16mm}html{background:#fff;font-size:11pt}main{max-width:none;padding:0}a{color:inherit;text-decoration:none}h2,h3{break-after:avoid}.entry{break-inside:avoid}}`;

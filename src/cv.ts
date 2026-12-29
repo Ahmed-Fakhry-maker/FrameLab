@@ -31,6 +31,10 @@ export type Entry = {
   when?: string;
   /** How well, such as "fluent" for a language. */
   level?: string;
+  /** Up to two, such as a project's code and its demo. */
+  links?: CvLink[];
+  /** Technologies and the like, such as "TypeScript", in the order they were typed. */
+  tags?: string[];
   text?: Body;
   hidden?: true;
 };
@@ -75,6 +79,8 @@ export type Cv = {
 };
 
 export const SECTION_LIMIT = 40, ENTRY_LIMIT = 200, LINE_LIMIT = 200, LETTER_LIMIT = 50;
+/** Links and tags of one entry, and how long a tag can be. */
+export const ENTRY_LINKS = 2, TAG_LIMIT = 12, TAG_LENGTH = 40;
 export const sizeRange = { least: 0.8, most: 1.25 }, spacingRange = { least: 0.6, most: 1.5 };
 export const newLook = (template = "cv-classic"): CvLook => ({ template, size: 1, spacing: 1, margin: "normal" });
 const nobody = (): Person => ({ name: "", headline: "", email: "", phone: "", city: "", links: [] });
@@ -87,6 +93,10 @@ export const newCv = (template?: string): Cv => ({
 
 // Reading a CV
 
+/** Whether an entry has links or tags, which keep it off a one-line list. */
+export const hasExtras = ({ links, tags }: Pick<Entry, "links" | "tags">) => !!(links?.length || tags?.length);
+/** A link as plain text: "Code: github.com/…", or the address alone. */
+export const linkText = ({ address, label }: CvLink) => label ? `${label}: ${address}` : address;
 export const lineText = (line: Span[]) => line.map(({ text }) => text).join("");
 export const bodyText = (body: Body | undefined) => body?.lines.map(lineText).join("\n") ?? "";
 export const sectionTitle = ({ kind, title }: Pick<Section, "kind" | "title">, language: CvLanguage = "en") => title || cvLanguages[language].titles[kind];
@@ -112,7 +122,7 @@ export function contacts({ email, phone, links, city }: Person): { text: string;
 }
 
 const hasText = (body: Body | undefined) => !!bodyText(body).trim();
-const saysSomething = (entry: Entry) => !!(entry.title.trim() || entry.place || entryDates(entry) || hasText(entry.text));
+const saysSomething = (entry: Entry) => !!(entry.title.trim() || entry.place || entryDates(entry) || hasText(entry.text) || entry.links?.length || entry.tags?.length);
 /** The sections to draw: nothing hidden, and no titles with nothing under them. */
 export const shownSections = ({ sections }: Cv): Section[] => sections.flatMap((section) => {
   if (section.hidden) return [];
@@ -167,13 +177,22 @@ function parseBody(value: unknown): Body | undefined {
   const lines = list(value.lines, LINE_LIMIT).map((line) => joinSpans(parseSpans(line).map((span) => ({ ...span, text: span.text.replace(/\n+/g, " ") }))));
   return lines.length ? { ...(kind ? { list: kind } : {}), lines } : undefined;
 }
+/** Only addresses a PDF can open. */
+const parseLinks = (value: unknown, limit: number) => list(value, limit).flatMap((link): CvLink[] => {
+  const address = isObject(link) ? words(link.address).trim() : "";
+  return address && address.length <= 2000 && linkAddress(address) ? [compact({ address, label: words((link as CvLink).label) })] : [];
+});
+/** Tags from a list, or typed in one box with commas between them. Each is kept once. */
+export function parseTags(value: unknown): string[] {
+  const given = typeof value === "string" ? value.split(/[,،]/) : Array.isArray(value) ? value.filter((tag) => typeof tag === "string") : [];
+  const tags = new Map<string, string>();
+  for (const tag of given.map((item) => words(item).trim().slice(0, TAG_LENGTH).trim()).filter(Boolean)) if (!tags.has(tag.toLowerCase())) tags.set(tag.toLowerCase(), tag);
+  return [...tags.values()].slice(0, TAG_LIMIT);
+}
 function parsePerson(value: unknown): Person {
   if (!isObject(value)) return nobody();
   const { photo } = value;
-  const links = list(value.links, LINE_LIMIT).flatMap((link): CvLink[] => {
-    const address = isObject(link) ? words(link.address).trim() : "";
-    return address && address.length <= 2000 && linkAddress(address) ? [compact({ address, label: words((link as CvLink).label) })] : [];
-  });
+  const links = parseLinks(value.links, LINE_LIMIT);
   const size = (side: unknown): side is number => typeof side === "number" && side >= 1 && side <= 20_000;
   const pictured = isObject(photo) && typeof photo.src === "string" && /^asset:[a-f0-9]{64}$/.test(photo.src) && size(photo.width) && size(photo.height)
     ? { photo: { src: photo.src, width: photo.width, height: photo.height } } : {};
@@ -210,12 +229,15 @@ export function parseCv(value: unknown): Cv {
     if (!isObject(section)) throw new Error("Invalid CV");
     const id = identity(section.id), entries = list(section.entries, ENTRY_LIMIT).map((entry): Entry => {
       if (!isObject(entry)) throw new Error("Invalid CV");
+      // A file with more links than an entry shows keeps the first ones.
+      const links = Array.isArray(entry.links) ? parseLinks(entry.links.slice(0, LINE_LIMIT), LINE_LIMIT).slice(0, ENTRY_LINKS) : [], tags = parseTags(entry.tags);
       return {
         id: identity(entry.id), title: words(entry.title),
         ...compact({
           place: words(entry.place), from: date(entry.from), to: entry.to === "present" ? entry.to : date(entry.to),
           when: words(entry.when), level: words(entry.level), text: parseBody(entry.text), hidden: shy(entry),
         }),
+        ...(links.length ? { links } : {}), ...(tags.length ? { tags } : {}),
       };
     });
     return {

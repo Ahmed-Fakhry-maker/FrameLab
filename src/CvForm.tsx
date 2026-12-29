@@ -2,12 +2,12 @@
 import { t, uiLanguage } from "./i18n";
 import { useEffect, useRef, useState } from "react";
 import { ChevronRight, Plus } from "lucide-react";
-import { ENTRY_LIMIT, entryDates, entryTitle, SECTION_LIMIT, sectionKinds, sectionTitle } from "./cv";
+import { ENTRY_LIMIT, ENTRY_LINKS, entryDates, entryTitle, SECTION_LIMIT, sectionKinds, sectionTitle } from "./cv";
 import type { Cv, Entry, Person, Section, SectionKind } from "./cv";
 import { cvLanguages } from "./cvLanguage";
 import { cvDesign, showsPhoto } from "./cvDesigns";
 import { copyEntry, copySection, isEmptyBody, kinds, newEntry, newSection, takesText, withEntry, withSection } from "./cvEdit";
-import { Dates, LinkFields, PhotoField, Row, TextField } from "./CvFields";
+import { Dates, LinkFields, PhotoField, Row, TagsField, TextField } from "./CvFields";
 import { RichText } from "./RichText";
 import { moveItem } from "./slides";
 import { useDrag } from "./useDrag";
@@ -40,6 +40,10 @@ function EntryFields({ entry, kind, edit, notify }: Shared & { entry: Entry; kin
     {(labels.place || entry.place) && <TextField label={t(labels.place ?? "Place")} value={entry.place ?? ""} onChange={(place) => change({ place }, "place")} />}
     {(labels.level || entry.level) && <TextField label={t("Level (optional)")} value={entry.level ?? ""} placeholder={kind === "languages" ? t("Fluent") : undefined} onChange={(level) => change({ level }, "level")} />}
     {(labels.dates !== "none" || entryDates(entry)) && <Dates entry={entry} one={labels.dates === "one" && !entry.from} change={change} />}
+    {(labels.extras || entry.tags?.length) && <TagsField tags={entry.tags ?? []} field={`${entry.id}/tags`} onChange={(tags) => change({ tags: tags.length ? tags : undefined }, "tags")} />}
+    {(labels.extras || entry.links?.length) && <div role="group" aria-label={t("Links for {0}", entry.title.trim() || t(labels.fresh))}>
+      <LinkFields links={entry.links ?? []} most={ENTRY_LINKS} placeholder="github.com/you/project" field={`${entry.id}/links`}
+        onChange={(links, key) => change({ links: links.length ? links : undefined }, key ?? "links")} /></div>}
     {(labels.words || entry.text) && <RichText label={t(labels.words ?? "Details")} value={entry.text} usual="bullet" field={`${entry.id}/text`} notify={notify} onChange={(text) => change({ text }, "text")} />}
   </>;
 }

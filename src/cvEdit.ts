@@ -6,7 +6,7 @@ import type { Body, Cv, Entry, Section, SectionKind } from "./cv.ts";
 import type { Finding } from "./cvCheck.ts";
 import type { FontRole, ListKind, PaletteRole } from "./schema.ts";
 
-type Labels = { /** On the button that adds one. */ add: string; /** One without a title yet. */ fresh: string; title: string; place?: string; /** Has a level, such as "fluent". */ level?: true; /** Has one date instead of two, or none. */ dates?: "one" | "none"; words?: string };
+type Labels = { /** On the button that adds one. */ add: string; /** One without a title yet. */ fresh: string; title: string; place?: string; /** Has a level, such as "fluent". */ level?: true; /** Has one date instead of two, or none. */ dates?: "one" | "none"; words?: string; /** Has links and tags, such as a project's code and the tools it used. */ extras?: true };
 /** How each kind of section is filled in. Its words are translated where they are shown. */
 export const kinds: Record<SectionKind, Labels & { /** Starts as words of its own, in this shape. */ text?: ListKind | "plain"; hint?: string }> = {
   profile: { add: later("Add an entry"), fresh: later("New entry"), title: later("Title"), text: "plain", hint: later("Two or three sentences: what you do, for how long, and what you want next.") },
@@ -15,11 +15,11 @@ export const kinds: Record<SectionKind, Labels & { /** Starts as words of its ow
   skills: { add: later("Add a skill"), fresh: later("New skill"), title: later("Skill"), level: true, dates: "none", text: "bullet", hint: later("One skill on each line.") },
   languages: { add: later("Add a language"), fresh: later("New language"), title: later("Language"), level: true, dates: "none" },
   certificates: { add: later("Add a certificate"), fresh: later("New certificate"), title: later("Certificate"), place: later("Who gave it"), dates: "one", words: later("Details") },
-  projects: { add: later("Add a project"), fresh: later("New project"), title: later("Project"), place: later("Client or team"), words: later("What you did") },
-  publications: { add: later("Add a publication"), fresh: later("New publication"), title: later("Title"), place: later("Publisher or journal"), dates: "one", text: "number", words: later("Details") },
+  projects: { add: later("Add a project"), fresh: later("New project"), title: later("Project"), place: later("Client or team"), words: later("What you did"), extras: true },
+  publications: { add: later("Add a publication"), fresh: later("New publication"), title: later("Title"), place: later("Publisher or journal"), dates: "one", text: "number", words: later("Details"), extras: true },
   volunteering: { add: later("Add a role"), fresh: later("New role"), title: later("Role"), place: later("Organization"), words: later("What you did") },
   awards: { add: later("Add an award"), fresh: later("New award"), title: later("Award"), place: later("Who gave it"), dates: "one", words: later("Details") },
-  custom: { add: later("Add an entry"), fresh: later("New entry"), title: later("Title"), place: later("Place"), text: "plain", words: later("Details") },
+  custom: { add: later("Add an entry"), fresh: later("New entry"), title: later("Title"), place: later("Place"), text: "plain", words: later("Details"), extras: true },
 };
 export const newEntry = (): Entry => ({ id: crypto.randomUUID(), title: "" });
 /** A new section, ready to type in. */

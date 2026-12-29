@@ -1,6 +1,6 @@
 // A CV or letter in other forms: names for its files, plain text for online forms, and JSON Resume, an
 // open format other CV tools can read. No browser code.
-import { bodyText, contacts, entryDates, entryTitle, lineText, sectionTitle, shownSections } from "./cv.ts";
+import { bodyText, contacts, entryDates, entryTitle, hasExtras, lineText, linkText, sectionTitle, shownSections } from "./cv.ts";
 import type { Body, Cv, Entry, Letter, SectionKind } from "./cv.ts";
 import { addressLines, greetingOf, letterDate, signOffOf } from "./cvLetter.ts";
 import { linkAddress } from "./paper.ts";
@@ -26,9 +26,9 @@ const said = (body: Body | undefined) => (body?.lines ?? []).filter((line) => li
 export function cvText(cv: Cv) {
   const { person, language } = cv, parts = [[person.name, person.headline, ...contacts(person).map(({ text }) => text)].filter((text) => text.trim()).join("\n")];
   for (const section of shownSections(cv)) {
-    const title = sectionTitle(section, language), entries = section.entries ?? [], short = entries.every((entry) => !entry.text && !entry.place && !entryDates(entry));
+    const title = sectionTitle(section, language), entries = section.entries ?? [], short = entries.every((entry) => !entry.text && !entry.place && !entryDates(entry) && !hasExtras(entry));
     const lines = entries.map((entry) => short ? [[entry.title, entry.level].filter(Boolean).join(": ")]
-      : [[entryTitle(entry, language), entry.level].filter(Boolean).join(", "), entryDates(entry, language), ...said(entry.text)].filter(Boolean));
+      : [[entryTitle(entry, language), entry.level].filter(Boolean).join(", "), entryDates(entry, language), (entry.tags ?? []).join(" · "), ...(entry.links ?? []).map(linkText), ...said(entry.text)].filter(Boolean));
     parts.push([title.toUpperCase(), ...said(section.text), ...(entries.length ? [lines.map((entry) => entry.join("\n")).join(short ? "\n" : "\n\n")] : [])].join("\n"));
   }
   return `${parts.filter(Boolean).join("\n\n")}\n`;
@@ -60,6 +60,10 @@ const entryAs: Partial<Record<SectionKind, { key: string; entry: (entry: Entry) 
   skills: { key: "skills", entry: (entry) => ({ name: [entry.title, entry.place].filter(Boolean).join(", "), level: entry.level, keywords: lines(entry.text) }), line: (name) => ({ name }) },
   languages: { key: "languages", entry: (entry) => ({ language: entry.title, fluency: entry.level }), line: (language) => ({ language }) },
 };
+/** Projects have places for a link and keywords. Anything else keeps its links and tags under names of FrameLab's own. */
+const extrasOf = (kind: SectionKind, { links = [], tags = [] }: Entry) => kind === "projects"
+  ? { url: links[0] && (linkAddress(links[0].address) ?? links[0].address), keywords: tags, "x-links": links.length > 1 || links.some(({ label }) => label) ? links : undefined }
+  : { "x-links": links, "x-tags": tags };
 export type JsonResume = Record<string, unknown> & { basics?: Record<string, unknown> };
 /**
  * The parts of a CV that are shown. The format has no place for some things, such as sections with a
@@ -70,7 +74,7 @@ export function jsonResume(cv: Cv): JsonResume {
   const address = (link: string) => linkAddress(link) ?? link;
   for (const { kind, text, entries } of shown) {
     const as = entryAs[kind];
-    if (as) (resume[as.key] ??= []).push(...lines(text).map((line) => as.line(line)), ...(entries ?? []).map((entry) => filled(as.entry(entry))));
+    if (as) (resume[as.key] ??= []).push(...lines(text).map((line) => as.line(line)), ...(entries ?? []).map((entry) => filled({ ...as.entry(entry), ...extrasOf(kind, entry) })));
   }
   const own = [...rest, ...shown.filter(({ kind }) => kind === "custom")];
   return {
@@ -83,7 +87,7 @@ export function jsonResume(cv: Cv): JsonResume {
     ...resume,
     ...(own.length ? { "x-sections": own.map(({ text, entries, ...section }) => ({
       title: sectionTitle(section, language), ...filled({ list: text?.list, lines: lines(text) }),
-      ...(entries ? { entries: entries.map((entry) => filled({ title: entry.title, place: entry.place, ...both(entry), level: entry.level, ...wordsOf(entry.text) })) } : {}),
+      ...(entries ? { entries: entries.map((entry) => filled({ title: entry.title, place: entry.place, ...both(entry), level: entry.level, ...wordsOf(entry.text), ...extrasOf("custom", entry) })) } : {}),
     })) } : {}),
     "x-order": shown.map((section) => filled({ kind: section.kind, title: section.title })),
     ...(language ? { "x-language": language } : {}),

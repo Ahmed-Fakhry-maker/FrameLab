@@ -1864,8 +1864,36 @@
   position: relative;
   flex: none;
   width: 100%;
+  max-width: var(--page-width);
   background: #fff;
   box-shadow: 0 2px 12px rgb(0 0 0 / 12%);
+}
+/* Pages wider than the view start at its edge, so every part of them can be scrolled to. */
+.cv-sheets.zoomed {
+  align-items: flex-start;
+}
+.cv-sheets.zoomed .cv-sheet {
+  width: var(--zoom-width);
+  max-width: none;
+  margin-inline: auto;
+}
+.cv-zoom {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.cv-zoom .icon-button[aria-disabled="true"] {
+  opacity: 0.4;
+  cursor: default;
+}
+.cv-zoom select {
+  min-height: 28px;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
 }
 .drawing,
 .drawing canvas {
@@ -2369,8 +2397,17 @@
     border-right: 0;
   }
   .cv-editor:not(.show-page) .cv-sheets,
-  .cv-editor.show-page .cv-form {
+  .cv-editor.show-page .cv-form,
+  .cv-zoom {
     display: none;
+  }
+  /* A window made narrow after zooming shows the pages as a phone does. */
+  .cv-sheets.zoomed {
+    align-items: center;
+  }
+  .cv-sheets.zoomed .cv-sheet {
+    width: 100%;
+    max-width: var(--page-width);
   }
 }
 /* A phone turned sideways is too short for bars that stay put: they left the form 75 to 108 px

@@ -3,8 +3,8 @@
 // not sure about is marked, and words that fit nowhere go to a section of their own, so none are lost.
 // No browser code.
 import { t } from "./i18n.ts";
-import { contacts, lineText, newCv, parseCv, sectionKinds, sectionTitle } from "./cv.ts";
-import type { Body, Cv, CvDate, Entry, Section, SectionKind } from "./cv.ts";
+import { contacts, ENTRY_LINKS, hasExtras, lineText, newCv, parseCv, sectionKinds, sectionTitle, TAG_LENGTH, TAG_LIMIT } from "./cv.ts";
+import type { Body, Cv, CvDate, CvLink, Entry, Section, SectionKind } from "./cv.ts";
 import type { JsonResume } from "./cvExport.ts";
 import { cvLanguages } from "./cvLanguage.ts";
 import type { CvLanguage } from "./cvLanguage.ts";
@@ -146,7 +146,23 @@ function bodyOf(lines: Line[]): Body | undefined {
   const list = kept.find(({ item }) => item.list)?.item.list;
   return { ...(list ? { list } : {}), lines: kept.map(({ spans }) => spans) };
 }
-type Draft = { header: string[]; dates?: Pick<Entry, "from" | "to" | "when">; lines: Line[]; at: number };
+/** An address as people write it, without "https://" or "www.". */
+const shortAddress = (address: string) => address.replace(/^https?:\/\/(?:www\.)?/i, "").replace(/\/$/, "");
+/** A line that is only links: "Code: github.com/you/app" in plain text, or "Code · Demo" whose words open them, from Word. */
+function linksOf({ spans }: Line): CvLink[] | undefined {
+  const words = spans.filter(({ text }) => !/^[\s·|•]*$/.test(text));
+  if (words.length && words.every(({ link }) => link && /^https?:/i.test(link))) {
+    return words.map(({ text, link }) => { const address = shortAddress(link!), label = text.trim(); return label === address || linkAddress(label) === link ? { address } : { address, label }; });
+  }
+  const typed = /^(?:([^:]{1,40}):\s+)?(\S+)$/.exec(lineText(spans).trim());
+  return typed && isLink(typed[2]) && !EMAIL.test(typed[2]) ? [{ address: shortAddress(typed[2]), ...(typed[1] ? { label: typed[1] } : {}) }] : undefined;
+}
+/** A line of tools under a project, such as "Go · Kubernetes · Terraform". */
+function tagsOf(text: string): string[] | undefined {
+  const tags = text.split(/\s+·\s+/);
+  return tags.length > 1 && tags.length <= TAG_LIMIT && tags.every((tag) => tag.length <= TAG_LENGTH && !/[.!?؟]$/.test(tag) && !splitDates(tag).dates) ? tags : undefined;
+}
+type Draft = { header: string[]; dates?: Pick<Entry, "from" | "to" | "when">; lines: Line[]; at: number; links?: CvLink[]; tags?: string[] };
 function entriesOf(lines: { line: Line; at: number }[], body: number, unsure: Record<string, string>): Pick<Section, "text" | "entries"> {
   const drafts: Draft[] = [], loose: Line[] = [];
   let open = false;
@@ -161,6 +177,12 @@ function entriesOf(lines: { line: Line; at: number }[], body: number, unsure: Re
       else start(rest, at).dates = dates;
       return;
     }
+    // Right under a project's title and dates come its tools and its links.
+    if (current && open && current.header.length && !current.lines.length && !strong) {
+      const links = linksOf(item), tags = !links && !current.tags && current.dates ? tagsOf(text) : undefined;
+      if (links && (current.links?.length ?? 0) + links.length <= ENTRY_LINKS) { current.links = [...(current.links ?? []), ...links]; return; }
+      if (tags) { current.tags = tags; return; }
+    }
     if (strong) { if (current && open && current.header.length < 2 && !(current.dates && current.header.length)) current.header.push(text); else start(text, at); return; }
     // The employer often has a line of its own, under the job. Anything longer says what was done.
     if (item.role !== "text" && !sentence && text.length < 80) {
@@ -172,14 +194,14 @@ function entriesOf(lines: { line: Line; at: number }[], body: number, unsure: Re
     }
     if (current) { current.lines.push(item); open = false; } else loose.push(item);
   });
-  const entries = drafts.map(({ header, dates, lines: own, at }): Entry => {
+  const entries = drafts.map(({ header, dates, lines: own, at, links, tags }): Entry => {
     const id = `line-${at}`, [first = "", second, ...others] = header, text = bodyOf([...others.map((other) => line(other)), ...own]);
     let title = first, place: string | undefined = second, sure = true;
     if (!second) ({ title, place, sure } = splitTitle(first)); else if (!ROLE.test(first) && ROLE.test(second)) [title, place] = [second, first];
     title = title.replaceAll("\t", ", "); place = place?.replaceAll("\t", ", ");
     if (!title) unsure[id] = t("No title was found for this one.");
     else if (!sure) unsure[id] = t("Check where the title ends and the place begins.");
-    return { id, title, ...(place ? { place } : {}), ...dates, ...(text ? { text } : {}) };
+    return { id, title, ...(place ? { place } : {}), ...dates, ...(links ? { links } : {}), ...(tags ? { tags } : {}), ...(text ? { text } : {}) };
   });
   const text = bodyOf(loose);
   return { ...(text ? { text } : {}), ...(entries.length ? { entries } : {}) };
@@ -189,7 +211,7 @@ function entriesOf(lines: { line: Line; at: number }[], body: number, unsure: Re
 const listed = (text: string) => text.split(/\s+[·|•∙]\s+|\t/).filter(Boolean);
 const tokens = (text: string) => text.toLowerCase().normalize("NFKC").match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
 const said = (cv: Cv) => [...contacts(cv.person).flatMap(({ text, link }) => [text, link ?? ""]), cv.person.name, cv.person.headline,
-  ...cv.sections.flatMap(({ kind, title, text, entries }) => [sectionTitle({ kind, title }, cv.language), ...(text?.lines ?? []).map(lineText), ...(entries ?? []).flatMap((entry) => [entry.title, entry.place ?? "", entry.when ?? "", entry.level ?? "", ...(entry.text?.lines ?? []).map(lineText)])])].join(" ");
+  ...cv.sections.flatMap(({ kind, title, text, entries }) => [sectionTitle({ kind, title }, cv.language), ...(text?.lines ?? []).map(lineText), ...(entries ?? []).flatMap((entry) => [entry.title, entry.place ?? "", entry.when ?? "", entry.level ?? "", ...(entry.tags ?? []), ...(entry.links ?? []).flatMap(({ address, label }) => [address, label ?? ""]), ...(entry.text?.lines ?? []).map(lineText)])])].join(" ");
 /** Lines with words that are not in the CV. Dates are left out, since they are kept as dates, not words. */
 export function lostLines(lines: Line[], cv: Cv): Line[] {
   const kept = new Map<string, number>();
@@ -350,12 +372,19 @@ export function cvFromJsonResume(value: unknown, template?: string): Cv {
     const from = day(item.startDate), to = day(item.endDate) ?? day(item.date) ?? day(item.releaseDate), when = words(item["x-dates"]);
     return when ? { when } : { ...(from ? { from } : {}), ...(to ? { to } : from || item["x-present"] ? { to: "present" as const } : {}) };
   };
-  const entry = (item: Record<string, unknown>, title: string, from: string, text?: Body): Entry => ({ id: crypto.randomUUID(), title, ...(from ? { place: from } : {}), ...dates(item), ...(words(item["x-level"]) ? { level: words(item["x-level"]) } : {}), ...(text ? { text } : {}) });
+  /** Links and tags: a project's own url and keywords, or FrameLab's names for them. */
+  const extras = (item: Record<string, unknown>, project = false) => {
+    const links = [...list(item["x-links"]).filter(isObject).flatMap(({ address, label }) => link(address, label))], tags = list(project ? item.keywords : item["x-tags"]).map(words).filter(Boolean);
+    if (project && !links.length) links.push(...link(item.url));
+    return { ...(links.length ? { links } : {}), ...(tags.length ? { tags } : {}) };
+  };
+  const entry = (item: Record<string, unknown>, title: string, from: string, text?: Body): Entry => ({ id: crypto.randomUUID(), title, ...(from ? { place: from } : {}), ...dates(item), ...(words(item["x-level"]) ? { level: words(item["x-level"]) } : {}), ...(text ? { text } : {}), ...extras(item) });
   type Item = Record<string, unknown>;
   const shapes: [SectionKind, string, (item: Item) => Entry][] = [
     ["experience", "work", (item) => entry(item, words(item.position), words(item.name) || words(item.company), body(item, "summary"))],
     ["education", "education", (item) => ({ ...entry(item, [words(item.studyType), words(item.area)].filter(Boolean).join(" "), words(item.institution), body(item, "x-summary")), ...(words(item.score) ? { level: words(item.score) } : {}) })],
-    ["projects", "projects", (item) => entry(item, words(item.name), words(item.entity), body(item, "description"))],
+    // A project's keywords are its tags, not points about it.
+    ["projects", "projects", (item) => ({ ...entry({ ...item, keywords: undefined }, words(item.name), words(item.entity), body({ ...item, keywords: undefined }, "description")), ...extras(item, true) })],
     ["volunteering", "volunteer", (item) => entry(item, words(item.position), words(item.organization), body(item, "summary"))],
     ["certificates", "certificates", (item) => entry(item, words(item.name), words(item.issuer), body(item, "x-summary"))],
     ["publications", "publications", (item) => entry(item, words(item.name), words(item.publisher), body(item, "summary"))],
@@ -366,7 +395,7 @@ export function cvFromJsonResume(value: unknown, template?: string): Cv {
   for (const [kind, key, make] of shapes) {
     const items = list(resume[key]).filter(isObject), made = items.map(make);
     // Lines that only have words, with no title or dates of their own, were one text.
-    const texts = made.filter((item) => !item.place && !item.from && !item.to && !item.when && (!item.title || !item.text));
+    const texts = made.filter((item) => !item.place && !item.from && !item.to && !item.when && (!item.title || !item.text) && !hasExtras(item));
     if (made.length && texts.length === made.length) found.push({ id: id(), kind, text: { list: "bullet", lines: made.flatMap(({ title, text }) => [...(title ? [[{ text: title }]] : []), ...(text?.lines ?? [])]) } });
     else if (made.length) found.push({ id: id(), kind, entries: made });
   }
