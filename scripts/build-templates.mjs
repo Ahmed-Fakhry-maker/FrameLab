@@ -3,6 +3,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { createServer } from "vite";
+import { cvDesigns } from "../src/cvDesigns.ts";
 import { looks } from "../src/site/pages.ts";
 import { launch } from "./harness.mjs";
 import { artwork } from "./templates/art.mjs";
@@ -53,8 +54,15 @@ try {
     return { ...entry, preview: `templates/previews/${entry.id}.webp`, data: `templates/layouts/${entry.id}.json` };
   });
   for (const [id] of looks) save(`same/${id}.webp`, decode(await page.evaluate(`sameCv("${id}")`)));
+  // Designs with no matching letter are not in the library, but the website shows them too.
+  const others = cvDesigns.filter(({ info }) => !info.pair);
+  for (const { id } of others) {
+    const { preview, large } = await page.evaluate(`cvPictures("${id}")`);
+    save(`previews/${id}.webp`, decode(preview));
+    save(`large/${id}.webp`, decode(large));
+  }
   save("catalog.json", `${JSON.stringify({ version: 1, templates }, null, 1)}\n`);
-  console.log(`${templates.length} templates drawn, ${entries.filter(({ problems }) => problems.length).length} need attention.`);
+  console.log(`${templates.length} templates and ${others.length} more CV pictures drawn, ${entries.filter(({ problems }) => problems.length).length} need attention.`);
   if (entries.some(({ problems }) => problems.length) || browser.errors.length) process.exitCode = 1;
   if (browser.errors.length) console.error(browser.errors);
 } finally {

@@ -52,7 +52,7 @@ try {
   await draw("share.png", 1200, 630, `<div class="words">${logo}<h1>Write your CV once. Give it the right look.</h1><p>Free, with no account.</p></div>
     <img style="left:800px;width:440px;top:120px" src="${picture("templates/same/cv-consultant.webp")}"><img style="left:600px;width:440px" src="${picture("templates/same/cv-classic.webp")}">`, style);
   for (const { id, name, info } of listed)
-    await draw(`share/${id}.jpg`, 1200, 630, `<div class="words">${logo}<h1>${name} CV template</h1><p>${info.ats ? "ATS-friendly, free" : "Free"}, with a matching cover letter.</p></div>
+    await draw(`share/${id}.jpg`, 1200, 630, `<div class="words">${logo}<h1>${name} CV template</h1><p>${info.ats ? "ATS-friendly, free" : "Free"}${info.pair ? ", with a matching cover letter" : ", with no account"}.</p></div>
       <img style="left:600px;width:530px" src="${picture(`templates/large/${id}.webp`)}">`, style);
   console.log(`Drew 3 icons, ${listed.length + 1} sharing pictures, and the editor.`);
 } finally { await browser.close(); server.close(); }

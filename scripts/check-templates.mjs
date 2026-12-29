@@ -7,6 +7,7 @@ import { pathToFileURL } from "node:url";
 import { assetsIn, parseProject, walkLayers } from "../src/schema.ts";
 import { atsProblems } from "../src/cvCheck.ts";
 import { cvCategories, industries, levels } from "../src/cvInfo.ts";
+import { sampleIds, samplePhoto } from "../src/cvSamples.ts";
 import { sitePages } from "../src/site/pages.ts";
 
 const minimum = { CVs: 20, "Cover letters": 20, Posts: 10, Stories: 10, Posters: 10, Invitations: 10, "Business cards": 10, Slides: 10 };
@@ -104,6 +105,12 @@ export function checkTemplates(root = "public") {
   }
   for (const [category, count] of Object.entries(minimum))
     if ((counts[category] ?? 0) < count) problems.push(`${category} has ${counts[category] ?? 0} templates, and needs ${count}`);
+  // CVs started from an example get its photo, whether or not the design is in the library.
+  for (const name of new Set(sampleIds.map(samplePhoto).filter(Boolean))) {
+    const file = `templates/media/${name}.jpg`;
+    used.add(file);
+    if (!fs.existsSync(path.join(root, file))) problems.push(`${file} is the photo of an example CV, but does not exist`);
+  }
   // The website shows larger pictures of the CVs and letters.
   for (const { body } of sitePages) for (const [, file] of body.matchAll(/\/(templates\/[\w/-]+\.\w+)/g)) if (!used.has(file)) {
     used.add(file);

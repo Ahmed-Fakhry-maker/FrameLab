@@ -13,8 +13,9 @@ export type SitePage = { path: string; title: string; description: string; body:
 const esc = (text: string) => text.replace(/[&<>"]/g, (letter) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[letter]!);
 const slug = (text: string) => text.toLowerCase().replace(/&/g, "and").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 
-/** Only templates with a matching letter are on the website. */
-export const listed = cvDesigns.filter(({ info }) => info.pair);
+/** Every CV design is on the website. Most have a matching cover letter in the library. */
+export const listed = cvDesigns;
+const twoPages = ({ tags }: CvDesign) => tags.includes("two pages");
 export const choices: Choice[] = listed.map((design) => ({ id: design.id, industry: design.info.industry, level: design.info.level, ats: design.info.ats, photo: showsPhoto(design) }));
 export const templatePath = ({ name }: CvDesign) => `/cv-templates/${slug(name)}/`;
 export const industryPath = (industry: Industry) => `/cv-templates/for/${slug(industry)}/`;
@@ -43,6 +44,12 @@ const about: Record<string, string> = {
   "cv-hospitality": "A soft pink header with one column below, so tracking systems can still read it.",
   "cv-consultant": "A navy header, with expertise and industries in a column beside your engagements.",
   "cv-data": "A purple header, with tools and languages beside your projects and experience.",
+  "cv-margin": "Section titles stand in a margin of their own on the left, so each part of your CV is easy to find.",
+  "cv-timeline": "Dates stand first, in a column on the left, so a reader sees your career in order at a glance.",
+  "cv-rail": "Your photo, contact details, and skills sit in a pale green panel on the right, beside your experience.",
+  "cv-photo": "A photo next to your name and one calm column below it, the way many European employers expect.",
+  "cv-senior": "Two pages with side headings and a thin bar across the top, for leaders with a long record to show.",
+  "cv-scholar": "Two pages with dates in the margin, for publications, grants, teaching, and talks.",
 };
 
 /** What people hiring in each field look for. */
@@ -97,7 +104,7 @@ const card = (design: CvDesign, extra = "") => {
   const { id, name, info, size } = design, width = Math.round(480 * size.width / size.height);
   return `<li class="card" data-id="${id}" data-industry="${esc(info.industry)}" data-level="${esc(info.level)}" data-ats="${info.ats}" data-photo="${showsPhoto(design)}">
 <a href="${templatePath(design)}"><img src="/templates/previews/${id}.webp" srcset="/templates/previews/${id}.webp ${width}w, /templates/large/${id}.webp 900w" sizes="(max-width: 640px) 44vw, 270px" width="${size.width}" height="${size.height}" loading="lazy" alt="" /><strong>${esc(name)}</strong></a>
-<p>${esc(info.industry)} · ${esc(info.level)}</p>${info.ats || showsPhoto(design) ? `<p class="tags">${info.ats ? "<span>ATS-friendly</span>" : ""}${showsPhoto(design) ? "<span>Photo</span>" : ""}</p>` : ""}${extra}</li>`;
+<p>${esc(info.industry)} · ${esc(info.level)}</p>${info.ats || showsPhoto(design) || twoPages(design) ? `<p class="tags">${info.ats ? "<span>ATS-friendly</span>" : ""}${showsPhoto(design) ? "<span>Photo</span>" : ""}${twoPages(design) ? "<span>Two pages</span>" : ""}</p>` : ""}${extra}</li>`;
 };
 const options = (items: readonly string[], any: string) => `<option value="">${any}</option>${items.map((item) => `<option>${esc(item)}</option>`).join("")}`;
 const field = (name: string, label: string, content: string) => `<label>${label}<select name="${name}" autocomplete="off">${content}</select></label>`;
@@ -119,7 +126,7 @@ const questions: [string, string][] = [
 ];
 const landing: SitePage = {
   path: "/", script: "/returning.js", title: "FrameLab: make a professional CV in your browser",
-  description: `Write your CV once and see it in ${listed.length} professional templates, each with a matching cover letter. Free, with no account, and your CV stays on your device.`,
+  description: `Write your CV once and see it in ${listed.length} professional templates, most with a matching cover letter. Free, with no account, and your CV stays on your device.`,
   body: `<section class="hero band"><div class="hero-words">
 <h1>Write your CV once. Give it the right look.</h1>
 <p>Fill in a simple form. FrameLab lays out your words in ${listed.length} professional templates and gives you a PDF that employers can open, search, and print.</p>
@@ -165,9 +172,9 @@ ${field("language", "Language of the CV", `<option value="">English</option><opt
 
 const gallery: SitePage = {
   path: "/cv-templates/", title: `${listed.length} professional CV templates | FrameLab`,
-  description: `Browse ${listed.length} free CV templates by kind of job and career stage, with ATS-friendly designs marked. Each has a matching cover letter.`,
+  description: `Browse ${listed.length} free CV templates by kind of job and career stage, with ATS-friendly designs marked. Most have a matching cover letter.`,
   body: `<section class="band"><h1>CV templates</h1>
-<p class="lead">Every template has a matching cover letter, and takes your words as they are when you switch.</p>
+<p class="lead">Every template takes your words as they are when you switch, and most have a matching cover letter.</p>
 <div class="answers" id="filters">${jobs}${stages}<label class="check"><input type="checkbox" name="ats" autocomplete="off" />ATS-friendly only</label></div>
 <p id="count" class="note" role="status">${listed.length} templates</p>
 <ul class="cards" id="gallery">${listed.map((design) => card(design)).join("")}</ul>
@@ -182,20 +189,22 @@ const templatePage = (design: CvDesign): SitePage => {
     ["Good for", `${info.industry}, ${lower(info.level)}`], ["Layout", family],
     ["Tracking systems", info.ats ? "ATS-friendly: one column with standard section titles" : "Made for people to read. Use an ATS-friendly one for online forms"],
     ["Photo", photo ? "Has a place for one" : "None"], ["Paper", "A4 or US Letter"],
+    ...(twoPages(design) ? [["Length", "Two pages, for a long record. It grows or shrinks with your words"] as [string, string]] : []),
+    ...(info.pair ? [] : [["Cover letter", "Add one in the editor, in the same look"] as [string, string]]),
   ];
   const others = listed.filter((other) => other !== design && (other.info.industry === info.industry || other.family === family)).sort((a, b) => Number(b.info.industry === info.industry) - Number(a.info.industry === info.industry)).slice(0, 5);
   return {
     path: templatePath(design), title: `${name} CV template${info.ats ? ", ATS-friendly" : ""} | FrameLab`, image: `/share/${id}.jpg`,
-    description: `${about[id]} Free, with a matching cover letter and no account.`,
+    description: `${about[id]} Free, ${info.pair ? "with a matching cover letter and" : "with"} no account.`,
     body: `<section class="band">${trail(["CV templates", "/cv-templates/"], [info.industry, industryPath(info.industry)])}
-<div class="template"><img class="sheet" src="/templates/large/${id}.webp" width="${size.width}" height="${size.height}" fetchpriority="high" alt="${esc(name)} CV template, filled in with an example" />
+<div class="template"><img class="sheet" src="/templates/large/${id}.webp" width="${size.width}" height="${size.height}" fetchpriority="high" alt="${esc(name)} CV template, filled in with an example${twoPages(design) ? ". The first of two pages" : ""}" />
 <div><h1>${esc(name)} CV template</h1><p class="lead">${esc(about[id])}</p>
 <div class="actions"><a class="button" href="${esc(startLink({ kind: "cv", template: id, letterPaper }))}">Use this template</a>
 <a class="button quiet" href="${esc(startLink({ kind: "cv", template: id, letterPaper, example: true }))}">Start from this example</a></div>
 <dl>${facts.map(([term, text]) => `<div><dt>${term}</dt><dd>${esc(text)}</dd></div>`).join("")}</dl>
-<div class="pair"><img src="/templates/large/${info.pair}.webp" width="${size.width}" height="${size.height}" loading="lazy" alt="The matching cover letter" />
+${info.pair ? `<div class="pair"><img src="/templates/large/${info.pair}.webp" width="${size.width}" height="${size.height}" loading="lazy" alt="The matching cover letter" />
 <div><h2>With a matching letter</h2><p>The same name, header, colors, and fonts, so both look like one application.</p>
-<a href="${esc(startLink({ kind: "cv", template: id, letterPaper, withLetter: true }))}">Use the CV and the letter</a></div></div></div></div></section>
+<a href="${esc(startLink({ kind: "cv", template: id, letterPaper, withLetter: true }))}">Use the CV and the letter</a></div></div>` : ""}</div></div></section>
 <section class="band soft"><h2>Similar templates</h2><ul class="cards">${others.map((other) => card(other)).join("")}</ul></section>`,
   };
 };

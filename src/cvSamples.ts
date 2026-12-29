@@ -416,6 +416,67 @@ const samples: Record<string, Sample> = {
     ],
   },
 
+  // Drawn only on CV pages, with no matching letter in the library.
+  "cv-margin": {
+    person: { name: "Elif Demir", headline: "Management consultant", email: "elif@demir.example", phone: "020 5550 0186", city: "London, UK", links: [{ address: "linkedin.com/in/elifdemir" }] },
+    sections: [
+      profile("Consultant with six years helping retailers and public bodies decide what to stop doing. I turn messy data into a short list of choices, and stay long enough to see the plan work."),
+      experience([
+        ["Senior Consultant", "Thornbury Partners", "2022 – present", "Led a cost review for a 140-store retailer that saved £9 million a year\nRun workshops with boards and front-line staff in the same week\nCoach three analysts through their first client projects"],
+        ["Consultant", "Thornbury Partners", "2020 – 2022", "Rebuilt a council's waiting list model, which cut average waits by five weeks\nWrote the business case for a £40 million digital programme"],
+        ["Business Analyst", "Greyfield Retail", "2018 – 2020", "Built the weekly sales dashboard used by 60 regional managers"],
+      ]),
+      education([["BSc Economics", "London School of Economics", "2015 – 2018", "Upper second class. Dissertation on pricing in local markets."]]),
+      skills("Cost and operating model reviews\nExcel modelling and SQL\nWorkshop facilitation\nWriting for boards"),
+      languages("English: fluent\nTurkish: native\nGerman: conversational"),
+    ],
+  },
+  "cv-timeline": {
+    person: { name: "Callum Reid", headline: "Mechanical design engineer", email: "callum@reid.example", phone: "020 5550 0193", city: "Sheffield, UK", links: [] },
+    sections: [
+      profile("Mechanical engineer with seven years designing pumps and valves for water and energy plants. I like the step from drawing to factory floor, and I make parts that are easy to build and repair."),
+      experience([
+        ["Senior Design Engineer", "Hallam Flow Systems", "2021 – present", "Redesigned a pump housing that is 18% lighter and passed every pressure test first time\nLead design reviews for a team of five engineers\nCut the parts on our main valve from 46 to 31"],
+        ["Design Engineer", "Hallam Flow Systems", "2018 – 2021", "Took three products from first sketch to production\nWrote the test plans used by the factory's quality team"],
+        ["Graduate Engineer", "Don Valley Castings", "2017 – 2018", "Worked on the foundry floor, in quality, and in the drawing office"],
+      ]),
+      education([["MEng Mechanical Engineering", "University of Sheffield", "2013 – 2017", "First class. Final project on vibration in small pumps."]]),
+      titled("Licences and certifications", certificates("Incorporated engineer, 2022\nSix Sigma green belt, 2020", "bullet")),
+      skills("SolidWorks and Creo\nFinite element analysis\nDesign for manufacture\nTolerance stacks and drawings"),
+    ],
+  },
+  "cv-rail": {
+    person: { name: "Amara Nwosu", headline: "Front office manager", email: "amara@nwosu.example", phone: "020 5550 0157", city: "Edinburgh, UK", links: [] },
+    photo: "portrait-olive",
+    sections: [
+      profile("Hotel manager with eight years at the front desk and behind it. I make arrivals feel easy, keep the team steady on the busiest nights, and look after the numbers that owners ask about."),
+      experience([
+        ["Front Office Manager", "The Calton Hotel", "2021 – present", "Lead 22 receptionists, porters, and night staff in a 180-room hotel\nRaised guest review scores from 8.4 to 9.1 in two years\nMoved check-in to tablets, which cut queues at peak times by half"],
+        ["Guest Relations Supervisor", "Lochside Resort", "2018 – 2021", "Planned arrivals for weddings and groups of up to 300 guests\nTrained new staff on complaints and room upgrades"],
+        ["Receptionist", "Lochside Resort", "2016 – 2018", "Welcomed guests, handled bookings, and closed the night audit"],
+      ]),
+      education([["HND Hospitality Management", "Edinburgh College", "2014 – 2016", "Placement at a city centre hotel."]]),
+      skills("Rotas and training\nRoom pricing and upselling\nOpera and booking systems\nHandling complaints"),
+      languages("English: native\nIgbo: fluent\nFrench: conversational"),
+      certificates("First aid at work, renewed 2025\nPersonal licence for alcohol sales", "bullet"),
+    ],
+  },
+  "cv-photo": {
+    person: { name: "Johanna Weber", headline: "Physiotherapist", email: "johanna@weber.example", phone: "020 5550 0168", city: "Cardiff, UK", links: [] },
+    photo: "portrait-slate",
+    sections: [
+      profile("Physiotherapist with six years in hospital and community care. I help people get moving again after surgery and strokes, and I write plans that patients and families can follow at home."),
+      experience([
+        ["Senior Physiotherapist", "Taff Valley Hospital", "2022 – present", "Run the stroke rehabilitation clinic, seeing 30 patients a week\nStarted a group exercise class that shortened hospital stays by two days\nSupervise four junior physiotherapists and students"],
+        ["Physiotherapist", "Cardiff Community Health", "2019 – 2022", "Treated patients at home after falls and joint replacements\nSet up home exercise videos in English and Welsh"],
+      ]),
+      titled("Licences and certifications", certificates("Registered physiotherapist, registration current\nAcupuncture for pain, 2023", "bullet")),
+      education([["BSc Physiotherapy", "Cardiff University", "2016 – 2019", "Placements in intensive care, sports injuries, and older people's care."]]),
+      skills("Neurological rehabilitation\nFalls prevention\nExercise plans and patient teaching\nElectronic patient records"),
+      languages("German: native\nEnglish: fluent\nWelsh: basic"),
+    ],
+  },
+
   // Two pages each, for people with a long record.
   "cv-senior": {
     person: { name: "Margaret Osei", headline: "Chief operating officer", email: "margaret@osei.example", phone: "020 5550 0199", city: "Birmingham, UK", links: [{ address: "osei.example" }] },
