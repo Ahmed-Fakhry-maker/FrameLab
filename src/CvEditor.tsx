@@ -1,5 +1,5 @@
 // The CV editor: a form in three steps beside the pages it makes.
-import { later, setUiLanguage, t, uiLanguage, watchUiLanguage } from "./i18n";
+import { followCvLanguage, later, setUiLanguage, t, uiLanguage, watchUiLanguage } from "./i18n";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { CSSProperties, KeyboardEvent, MouseEvent } from "react";
 import { ChevronDown, ChevronUp, Download, FileText, Languages, Minus, PencilLine, Plus, Redo2, Undo2 } from "lucide-react";
@@ -63,6 +63,8 @@ export function CvEditor({ page, pendingRef, onChange, onPage, onTravel, canUndo
   const [cv, setCv] = useState<Cv>(() => readCv(json));
   const live = useRef(cv), saved = useRef(json), waiting = useRef<{ key: string; timer: ReturnType<typeof setTimeout> } | null>(null);
   const language = useSyncExternalStore(watchUiLanguage, uiLanguage);
+  // Before it is painted, so an English CV never shows an Arabic form first.
+  useLayoutEffect(() => followCvLanguage(cv.language ?? "en"), [cv.language]);
   const [step, setStep] = useState<Step>("content"), [showPage, setShowPage] = useState(false), [target, setTarget] = useState<Target | null>(null);
   /** The letter being written. The pages show it in place of the CV. */
   const [letterId, setLetterId] = useState<string | null>(null), letter = step === "letters" ? cv.letters?.find(({ id }) => id === letterId) : undefined, shownLetter = letter?.id;

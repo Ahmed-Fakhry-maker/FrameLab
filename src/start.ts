@@ -4,7 +4,6 @@ import { addBlankPage, addBoard, addDoc, addSheet, insertPages } from "./command
 import { newCv, writeCv } from "./cv.ts";
 import { a4, cvDesign, letter } from "./cvDesigns.ts";
 import type { Start } from "./cvStart.ts";
-import { suggestUiLanguage } from "./i18n.ts";
 import type { Page } from "./schema.ts";
 import { useProject } from "./store.ts";
 
@@ -22,7 +21,8 @@ async function cvPages({ template, letterPaper, example, withLetter, arabic }: E
       cv.person.photo = { src, width: picture.naturalWidth, height: picture.naturalHeight };
     }
   } catch { missing = true; }
-  if (arabic) { cv.language = "ar"; suggestUiLanguage("ar"); }
+  // The form follows the CV's language when it opens (followCvLanguage).
+  if (arabic) cv.language = "ar";
   if (withLetter) {
     const { newLetter } = await import("./cvLetter.ts"), sample = example ? (await import("./letterSamples.ts")).sampleLetter(arabic ? "arabic" : id) : undefined;
     cv.letters = [sample ? { ...sample, date: newLetter().date } : newLetter()];
