@@ -1950,6 +1950,16 @@ const sections = {
     await s.clickText("Undo", "document.querySelector('.cvs')");
     assert.deepEqual(await names(), ["For the cafe"]);
     await s.key("Escape");
+    // The editor's own Delete works on the only page too, and an empty CV takes its place.
+    await s.click("#cv-tab-finish");
+    await s.click('[aria-label="Delete CV"]');
+    const named = async (list) => { for (let tries = 0; tries < 40 && (await names()).join() !== list.join(); tries++) await sleep(250); assert.deepEqual(await names(), list); };
+    await named(["My CV"]);
+    assert.ok(!(await s.saved()).pages[0].json.includes("Holloway"));
+    assert.equal(await s.evaluate("document.querySelector('#cv-tab-content').ariaSelected"), "true", "the empty CV opens at its first step");
+    await s.click('[aria-label="Undo (Ctrl Z)"]');
+    await named(["For the cafe"]);
+    pass("Delete in the CV editor works on someone's only CV, and Undo brings it back");
     await s.viewport(390, 844, true);
     await s.menu("My CVs");
     assert.ok(await s.evaluate("document.querySelector('.modal').scrollWidth <= document.querySelector('.modal').clientWidth"), "fits a phone");
