@@ -34,3 +34,28 @@ test("Arabic counts in the right form", () => {
   } finally { setUiLanguage("en"); }
   assert.equal(t("Saved as {0}", "a {1}.pdf"), "Saved as a {1}.pdf");
 });
+test("the form follows each CV's language until the person picks one, and an old suggestion is not a choice", async () => {
+  const kept = new Map([["framelab-cv-editor-language", "ar"]]);
+  const fake = { getItem: (key) => kept.get(key) ?? null, setItem: (key, value) => kept.set(key, String(value)), removeItem: (key) => kept.delete(key) };
+  const before = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  Object.defineProperty(globalThis, "localStorage", { value: fake, configurable: true, writable: true });
+  globalThis.document = {};
+  try {
+    // A copy of its own, which reads this browser's storage when it loads.
+    const words = await import(`../src/i18n.ts?browser=${Date.now()}`);
+    assert.equal(words.uiLanguage(), "en", "Arabic kept by the old key is not a choice");
+    assert.equal(kept.has("framelab-cv-editor-language"), false, "and the old key is cleared");
+    words.followCvLanguage("ar");
+    assert.equal(words.uiLanguage(), "ar", "an Arabic CV gets an Arabic form");
+    words.followCvLanguage("en");
+    assert.equal(words.uiLanguage(), "en", "an English CV gets an English form");
+    assert.equal(kept.size, 0, "following a CV keeps nothing");
+    words.setUiLanguage("ar");
+    words.followCvLanguage("en");
+    assert.equal(words.uiLanguage(), "ar", "the person's own choice wins over the CV's language");
+    assert.equal(kept.get("framelab-cv-form-language"), "ar");
+  } finally {
+    delete globalThis.document;
+    if (before) Object.defineProperty(globalThis, "localStorage", before); else delete globalThis.localStorage;
+  }
+});

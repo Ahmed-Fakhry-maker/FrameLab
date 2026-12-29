@@ -7,20 +7,26 @@ export type UiLanguage = CvLanguage;
 /** A translation, in every form that counting needs. The first value is the count. */
 export type Words = string | ({ other: string } & Partial<Record<Intl.LDMLPluralRule, string>>);
 
-const KEY = "framelab-cv-editor-language", plurals = new Intl.PluralRules("ar"), watchers = new Set<() => void>();
+// Only a language the person picked with the editor's language button is kept. The key before this one
+// also kept Arabic whenever an Arabic CV was started, so every later CV opened its form in Arabic, even an
+// English one, and it is not read.
+const KEY = "framelab-cv-form-language", OLD_KEY = "framelab-cv-editor-language", plurals = new Intl.PluralRules("ar"), watchers = new Set<() => void>();
 // Tests run these files without a browser.
-const saved = () => { if (typeof document === "undefined") return null; try { return localStorage.getItem(KEY); } catch { return null; } };
-let language: UiLanguage = saved() === "ar" ? "ar" : "en";
+const storage = () => { if (typeof document === "undefined") return null; try { return localStorage; } catch { return null; } };
+const chosen = (): UiLanguage | null => { try { const value = storage()?.getItem(KEY); return value === "ar" || value === "en" ? value : null; } catch { return null; } };
+try { storage()?.removeItem(OLD_KEY); } catch { /* Nothing to tidy. */ }
+let language: UiLanguage = chosen() ?? "en";
 export const uiLanguage = () => language;
+/** The person's own choice, kept for every CV from now on. */
 export function setUiLanguage(next: UiLanguage) {
   language = next;
-  try { localStorage.setItem(KEY, next); } catch { /* It lasts until the page closes. */ }
+  try { storage()?.setItem(KEY, next); } catch { /* It lasts until the page closes. */ }
   watchers.forEach((tell) => tell());
 }
 /** Words in this language on this page only, without changing the editor's saved choice. */
 export function setPageLanguage(next: UiLanguage) { language = next; watchers.forEach((tell) => tell()); }
-/** The language for someone who has not chosen one yet. */
-export function suggestUiLanguage(next: UiLanguage) { if (!saved()) setUiLanguage(next); }
+/** Until the person picks a language themselves, the form is in the language of the CV it edits. */
+export function followCvLanguage(cv: UiLanguage) { if (!chosen() && language !== cv) setPageLanguage(cv); }
 export const watchUiLanguage = (tell: () => void) => { watchers.add(tell); return () => { watchers.delete(tell); }; };
 
 /** The words in the editor's language, with values in place of {0}, {1}, and so on. */
