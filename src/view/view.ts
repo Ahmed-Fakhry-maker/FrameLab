@@ -3,7 +3,7 @@
 import "@fontsource-variable/dm-sans";
 import "../site/site.css";
 import "./view.css";
-import { contacts, entryDates, entryTitle, lineText, sectionTitle, shownSections, writeCv } from "../cv.ts";
+import { contacts, entryDates, entryLinks, entryTitle, lineText, sectionTitle, shownSections, tagLine, writeCv } from "../cv.ts";
 import type { Body, Cv } from "../cv.ts";
 import { a4, letter } from "../cvDesigns.ts";
 import { fileName } from "../cvExport.ts";
@@ -31,15 +31,19 @@ function writeText(cv: Cv, into: HTMLElement) {
     if (body?.list) { const list = make(body.list === "number" ? "ol" : "ul", "", inside); for (const line of lines) make("li", line, list); }
     else for (const line of lines) make("p", line, inside);
   };
+  const ways = (list: { text: string; link?: string }[], inside: HTMLElement) => {
+    if (!list.length) return;
+    const reach = make("ul", "", inside);
+    for (const { text, link } of list) {
+      // The same rule as the PDF's links, which only gives web, email, and phone addresses.
+      const item = make("li", "", reach), address = link && linkAddress(link);
+      if (address) { const anchor = make("a", text, item); anchor.href = address; anchor.rel = "noopener noreferrer nofollow"; }
+      else item.textContent = text;
+    }
+  };
   make("h1", person.name || t("A shared CV"), into);
   if (person.headline) make("p", person.headline, into);
-  const reach = make("ul", "", into);
-  for (const { text, link } of contacts(person)) {
-    // The same rule as the PDF's links, which only gives web, email, and phone addresses.
-    const item = make("li", "", reach), address = link && linkAddress(link);
-    if (address) { const anchor = make("a", text, item); anchor.href = address; anchor.rel = "noopener noreferrer nofollow"; }
-    else item.textContent = text;
-  }
+  ways(contacts(person), into);
   for (const section of shownSections(cv)) {
     const part = make("section", "", into);
     make("h2", sectionTitle(section, language), part);
@@ -48,6 +52,8 @@ function writeText(cv: Cv, into: HTMLElement) {
       make("h3", [entryTitle(entry, language), entry.level].filter(Boolean).join(", "), part);
       const dates = entryDates(entry, language);
       if (dates) make("p", dates, part);
+      if (entry.tags) make("p", tagLine(entry, language), part);
+      ways(entryLinks(entry), part);
       said(entry.text, part);
     }
   }

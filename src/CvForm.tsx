@@ -2,12 +2,12 @@
 import { t, uiLanguage } from "./i18n";
 import { useEffect, useRef, useState } from "react";
 import { ChevronRight, Plus } from "lucide-react";
-import { ENTRY_LIMIT, entryDates, entryTitle, SECTION_LIMIT, sectionKinds, sectionTitle } from "./cv";
+import { ENTRY_LIMIT, ENTRY_LINKS, entryDates, entryTitle, SECTION_LIMIT, sectionKinds, sectionTitle } from "./cv";
 import type { Cv, Entry, Person, Section, SectionKind } from "./cv";
 import { cvLanguages } from "./cvLanguage";
 import { cvDesign, showsPhoto } from "./cvDesigns";
 import { copyEntry, copySection, isEmptyBody, kinds, newEntry, newSection, takesText, withEntry, withSection } from "./cvEdit";
-import { Dates, LinkFields, PhotoField, Row, TextField } from "./CvFields";
+import { Dates, LinkFields, PhotoField, Row, TagsField, TextField } from "./CvFields";
 import { RichText } from "./RichText";
 import { moveItem } from "./slides";
 import { useDrag } from "./useDrag";
@@ -33,13 +33,17 @@ function PersonFields({ cv, edit, notify }: Shared & { cv: Cv }) {
   </>;
 }
 
-function EntryFields({ entry, kind, edit, notify }: Shared & { entry: Entry; kind: SectionKind }) {
-  const labels = kinds[kind], change = (values: Partial<Entry>, key: string) => edit((cv) => withEntry(cv, entry.id, (now) => ({ ...now, ...values })), `${entry.id}-${key}`);
+function EntryFields({ entry, kind, language, edit, notify }: Shared & { entry: Entry; kind: SectionKind; language: Cv["language"] }) {
+  const labels = kinds[kind], change = (values: Partial<Entry>, key?: string) => edit((cv) => withEntry(cv, entry.id, (now) => ({ ...now, ...values })), key && `${entry.id}-${key}`);
   return <>
     <TextField label={t(labels.title)} field={`${entry.id}/title`} value={entry.title} onChange={(title) => change({ title }, "title")} />
     {(labels.place || entry.place) && <TextField label={t(labels.place ?? "Place")} value={entry.place ?? ""} onChange={(place) => change({ place }, "place")} />}
     {(labels.level || entry.level) && <TextField label={t("Level (optional)")} value={entry.level ?? ""} placeholder={kind === "languages" ? t("Fluent") : undefined} onChange={(level) => change({ level }, "level")} />}
     {(labels.dates !== "none" || entryDates(entry)) && <Dates entry={entry} one={labels.dates === "one" && !entry.from} change={change} />}
+    {labels.extras && <>
+      <TagsField tags={entry.tags} field={`${entry.id}/tags`} language={language} onChange={(tags) => change({ tags }, "tags")} />
+      <LinkFields links={entry.links ?? []} most={ENTRY_LINKS} field={`${entry.id}/links`} example="github.com/you/project" shownAs={t("Code")} onChange={(links, key) => change({ links }, key)} />
+    </>}
     {(labels.words || entry.text) && <RichText label={t(labels.words ?? "Details")} value={entry.text} usual="bullet" field={`${entry.id}/text`} notify={notify} onChange={(text) => change({ text }, "text")} />}
   </>;
 }
@@ -77,7 +81,7 @@ function SectionFields({ section, language, edit, notify, opened: { open, toggle
                 notify(t("{0} removed. Undo brings it back.", title));
                 requestAnimationFrame(() => box.current?.querySelector<HTMLElement>(".cv-add-entry")?.focus());
               }}>
-              <EntryFields entry={entry} kind={kind} edit={edit} notify={notify} />
+              <EntryFields entry={entry} kind={kind} language={language} edit={edit} notify={notify} />
             </Row>
           );
         })}

@@ -3,7 +3,7 @@
 import { t, uiLanguage } from "./i18n";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { FileUp, LockKeyhole, TriangleAlert } from "lucide-react";
-import { bodyText, contacts, entryDates, entryTitle, lineText, sectionKinds, sectionTitle } from "./cv";
+import { bodyText, contacts, entryDates, entryTitle, hasExtras, lineText, sectionKinds, sectionTitle, tagLine } from "./cv";
 import type { Cv, Section, SectionKind } from "./cv";
 import { a4, letter } from "./cvDesigns";
 import { cvFromJsonResume, cvFromLines, isOldCv, linesOfPages, linesOfText, UNSORTED } from "./cvImport";
@@ -112,6 +112,7 @@ function SectionResult({ section, cv, unsure, onKind }: { section: Section; cv: 
       {entries.map((entry) => <div key={entry.id} className="import-entry" dir="auto">
         <span>{entryTitle(entry, cv.language) || t("No title")}{entry.level ? ` · ${entry.level}` : ""}</span><small>{entryDates(entry, cv.language)}</small>
         {unsure[entry.id] && <Warning>{unsure[entry.id]}</Warning>}
+        {hasExtras(entry) && <p className="import-words" dir="auto">{[tagLine(entry, cv.language), ...(entry.links ?? []).map(({ address }) => address)].filter(Boolean).join(" · ")}</p>}
         {entry.text && <p className="import-words">{bodyText(entry.text)}</p>}
       </div>)}
     </li>

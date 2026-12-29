@@ -6,18 +6,20 @@ import type { Span } from "./doc.ts";
 import type { ListKind } from "./schema.ts";
 
 type Sample = { person: Person; /** A portrait in public/templates/media. */ photo?: string; sections: Section[] };
-/** Title, place, dates such as "2021 – present", and points. One point is a sentence, and more are a list. */
-type Row = [title: string, place: string, dates: string, points: string];
+/** Title, place, dates such as "2021 – present", and points. One point is a sentence, and more are a list.
+ * A project can also have its tools, such as "Go, Terraform", and where to see it. */
+type Row = [title: string, place: string, dates: string, points: string, tools?: string, link?: string];
 
 const body = (text: string | Span[], list?: ListKind): Body =>
   ({ ...(list ? { list } : {}), lines: typeof text === "string" ? text.split("\n").map((line) => [{ text: line }]) : [text] });
-const entry = ([title, place, dates, points]: Row): Entry => {
+const entry = ([title, place, dates, points, tools, link]: Row): Entry => {
   const [first, last] = dates.split(" – "), years = /^\d{4}$/.test(first);
   return {
     id: "", title, ...(place ? { place } : {}),
     // A single year is when something was finished.
     ...(!years ? { when: dates } : last ? { from: first, to: last } : { to: first }),
     text: body(points, points.includes("\n") ? "bullet" : undefined),
+    ...(tools ? { tags: tools.split(", ") } : {}), ...(link ? { links: [{ address: link }] } : {}),
   };
 };
 const words = (kind: SectionKind, list?: ListKind) => (text: string | Span[], look = list): Section => ({ id: kind, kind, text: body(text, look) });
@@ -124,8 +126,8 @@ const samples: Record<string, Sample> = {
     sections: [
       titled("About me", profile("Recent graduate who likes finishing things. I have shipped two small apps that people use, and I am looking for a first role on a team that reviews code kindly and often.")),
       projects([
-        ["Bus Buddy", "Android app", "2025", "Shows live arrivals for a campus of 18,000 students\nReached 2,300 weekly users in the first term"],
-        ["Pantry", "web app", "2024", "Tracks what a food bank has in stock and what it needs\nBuilt with two classmates and still used every day"],
+        ["Bus Buddy", "Android app", "2025", "Shows live arrivals for a campus of 18,000 students\nReached 2,300 weekly users in the first term", "Kotlin, Firebase", "nair.example/bus-buddy"],
+        ["Pantry", "web app", "2024", "Tracks what a food bank has in stock and what it needs\nBuilt with two classmates and still used every day", "TypeScript, React, PostgreSQL", "nair.example/pantry"],
       ]),
       education([
         ["BS Computer Science", "Lakeside University", "2021 – 2025", "Grade average of 3.7. Courses in databases, networks, and human-computer interaction."],
@@ -166,7 +168,7 @@ const samples: Record<string, Sample> = {
         ["Developer", "Fieldnote", "2016 – 2018", "Shipped the first public API and its documentation"],
       ]),
       titled("Open source", projects([
-        ["Tidepool", "deployment tool", "2020 – present", "Creator and maintainer. 4,100 stars and 60 contributors.\nUsed by two universities and a weather service"],
+        ["Tidepool", "deployment tool", "2020 – present", "Creator and maintainer. 4,100 stars and 60 contributors.\nUsed by two universities and a weather service", "Go, Kubernetes, Terraform", "vale.example/tidepool"],
       ])),
       education([
         ["MEng Software Engineering", "Cardiff", "2012 – 2016", "First class. Thesis on caching for slow networks."],

@@ -18,6 +18,7 @@ import { cvDesign } from "../src/cvDesigns.ts";
 import { sampleCv } from "../src/cvSamples.ts";
 import { packCv } from "../src/share.ts";
 import { writeDocx } from "../src/docx.ts";
+import { readDocx } from "../src/docxRead.ts";
 import { calculate, parseCsv, readSheet } from "../src/sheet.ts";
 import { serve } from "./serve.mjs";
 
@@ -2885,6 +2886,100 @@ const sections = {
     await rtl.look("cv-web-arabic");
     await rtl.end();
     pass("The photo goes in only when chosen, and an Arabic CV's page runs from right to left with Arabic fonts");
+  },
+  async cvprojects(url) {
+    const at = (address) => new URL(address, url).href, plainly = (text) => text.normalize("NFKC").replace(/[\u200e\u200f\u202a-\u202e]/g, ""), settled = () => sleep(1100);
+    const bare = (cv) => cv.sections.find(({ kind }) => kind === "projects").entries.map(({ id: _id, ...entry }) => entry);
+    const s = await session(url), insert = (text) => s.S("Input.insertText", { text });
+    const enter = async () => { for (const type of ["keyDown", "keyUp"]) await s.S("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, ...(type === "keyDown" ? { text: "\r" } : {}) }); };
+    const reach = async (test, name) => { for (let tries = 0; tries < 60; tries++) { if (await s.evaluate(`(() => { const at = document.activeElement; return ${test}; })()`)) return; await s.key("Tab"); } assert.fail(`Tab reaches ${name}`); };
+    const field = () => s.evaluate("document.activeElement.value");
+    await s.goto(at("/editor/?new=cv&template=cv-classic&words=example"));
+    await s.until("document.querySelectorAll('.cv-sheets canvas').length === 1", "the example CV", 300);
+    await s.clickText("Add a section"); await sleep(200);
+    await s.evaluate("[...document.querySelectorAll('.cv-kinds button')].find((item) => item.textContent === 'Projects').focus()"); await enter();
+    await s.until("document.activeElement.dataset.field?.endsWith('/title')", "the new project");
+    await insert("Rota");
+    await reach("at.dataset.field?.endsWith('/tags')", "the tags box");
+    assert.equal(await s.evaluate("document.activeElement.closest('label').textContent"), "Tools used, separated by commas (optional)");
+    // As typed, one piece at a time: the comma and the space stay until the next tool.
+    for (const piece of ["TypeScript", ",", " ", "React", ",", " "]) await insert(piece);
+    assert.equal(await field(), "TypeScript, React, ");
+    await insert("Node.js");
+    await reach("at.textContent === 'Add a link'", "Add a link"); await enter(); await s.until("!!document.activeElement.closest('.cv-link')", "a link to fill in");
+    await insert("code.example/sam/rota");
+    await reach("at.textContent === 'Add a link'", "a second link"); await enter(); await s.until("document.activeElement.value === '' && !!document.activeElement.closest('.cv-link')", "the second link");
+    await insert("demo.example/rota"); await s.key("Tab"); await insert("Demo"); await settled();
+    assert.equal(await s.evaluate("[...document.querySelectorAll('.cv-entries button')].some((item) => item.textContent === 'Add a link')"), false, "a project has two links at most");
+    const cv = readCv((await s.active()).json), tags = ["TypeScript", "React", "Node.js"], links = [{ address: "code.example/sam/rota" }, { address: "demo.example/rota", label: "Demo" }];
+    assert.deepEqual(bare(cv), [{ title: "Rota", tags, links }]);
+    await s.look("cv-projects-form");
+    pass("A project's tools and two links are typed with a keyboard, in one labelled box for the tools");
+
+    await s.click("#cv-tab-finish"); await sleep(600);
+    const get = async (format) => { await s.fill('[data-download="format"]', format); await sleep(150); return s.download(`.${format}`, () => s.click(".cv-save")); };
+    const addresses = ["https://code.example/sam/rota", "https://demo.example/rota"];
+    const pages = await readPdf(fs.readFileSync(await get("pdf"))), text = pages.map((page) => page.text).join(" ");
+    for (const words of ["Rota", "TypeScript, React, Node.js", "code.example/sam/rota", "Demo"]) assert.ok(text.includes(words), `${words}: ${text}`);
+    const opens = pages.flatMap((page) => page.links.map(({ url }) => url));
+    for (const address of addresses) assert.ok(opens.includes(address), `the PDF opens ${address}: ${opens}`);
+    const word = await readDocx(new Blob([fs.readFileSync(await get("docx"))]));
+    for (const address of addresses) assert.ok(word.some((line) => line.spans.some(({ link }) => link === address)), `Word opens ${address}`);
+    const plain = fs.readFileSync(await get("txt"), "utf8").replace(/\r/g, "");
+    assert.ok(plain.includes("Rota\nTypeScript, React, Node.js\ncode.example/sam/rota\nDemo: demo.example/rota"), plain);
+    const resume = await get("json"), [project] = JSON.parse(fs.readFileSync(resume, "utf8")).projects;
+    assert.deepEqual([project.url, project.keywords], [addresses[0], tags]);
+    const html = fs.readFileSync(await get("html"), "utf8");
+    assert.ok(html.includes('<p class="tags">TypeScript, React, Node.js</p>'));
+    for (const address of addresses) assert.ok(html.includes(`<a href="${address}">`), `the web page opens ${address}`);
+    await s.click('[data-share="copy"]'); await s.until(`!!document.querySelector('[data-share="link"]')`, "the link", 100);
+    const link = await s.evaluate(`document.querySelector('[data-share="link"]').value`);
+    pass("The tools and links are in the PDF, where the links open, and in the Word, plain text, JSON Resume, and web page files");
+
+    await s.click(".cvs-button"); await s.clickText("Import a CV"); await s.setFiles("[data-cv-import]", [resume]);
+    await s.until("document.querySelector('.import-modal')?.innerText.includes('Check your CV')", "the import", 300);
+    assert.match(await s.evaluate("document.querySelector('.import-result').innerText"), /TypeScript, React, Node\.js · code\.example\/sam\/rota · demo\.example\/rota/);
+    const count = (await s.saved()).pages.length;
+    await s.clickText("Use this CV"); await s.waitPages(count + 1); await sleep(600);
+    assert.deepEqual(bare(readCv((await s.active()).json)), bare(cv));
+    await s.end();
+    const viewer = await session(url);
+    await viewer.newcomer();
+    await viewer.goto(link);
+    await viewer.until("!!document.body.dataset.ready", "the shared CV", 300);
+    assert.ok((await viewer.evaluate("document.querySelector('.view-text').textContent")).includes("TypeScript, React, Node.js"));
+    const followed = await viewer.evaluate("[...document.querySelectorAll('.view-text a')].map(({ href }) => href)");
+    for (const address of addresses) assert.ok(followed.includes(address), `${address}: ${followed}`);
+    await viewer.end();
+    pass("A JSON Resume file brings a project's tools and links back, and a shared link shows them");
+
+    const arabic = { ...sampleCv("arabic"), language: "ar" };
+    delete arabic.sample;
+    arabic.sections.push({ id: "work", kind: "projects", entries: [{ id: "bus", title: "دليل الحافلات", tags: ["كوتلن", "Firebase"], links: [{ address: "code.example/bus", label: "الشيفرة" }] }] });
+    const a = await session(url), file = path.join(a.downloads, "arabic.framelab");
+    fs.writeFileSync(file, JSON.stringify({ version: 2, name: "Arabic", activeId: "cv", pages: [{ id: "cv", name: "CV", type: "cv", width: 794, height: 1123, json: writeCv(arabic) }], assets: {} }));
+    await a.openProject(file, false); await a.until("document.querySelectorAll('.cv-sheets canvas').length >= 1", "the Arabic CV", 300);
+    if (!await a.evaluate("document.querySelector('.cv-form').lang === 'ar'")) { await a.click(".cv-ui-language"); await sleep(400); }
+    await a.evaluate("[...document.querySelectorAll('.cv-sections > .cv-row > .cv-row-head .cv-row-title')].at(-1).click()"); await sleep(200);
+    await a.evaluate("document.querySelector('.cv-entries .cv-row-title').click()"); await sleep(300);
+    assert.deepEqual(await a.evaluate("(() => { const box = document.querySelector('[data-field$=\"/tags\"]'); return [box.closest('label').textContent, box.value]; })()"), ["الأدوات المستخدمة، تفصل بينها فواصل (اختياري)", "كوتلن، Firebase"]);
+    await a.evaluate("document.querySelector('[data-field$=\"/tags\"]').scrollIntoView({ block: 'center' })"); await a.look("cv-projects-arabic");
+    await a.click("#cv-tab-finish"); await sleep(600);
+    const save = async (format) => { await a.fill('[data-download="format"]', format); await sleep(150); return a.download(`.${format}`, () => a.click(".cv-save")); };
+    const printed = await readPdf(fs.readFileSync(await save("pdf"))), said = plainly(printed.map((page) => page.text).join(" "));
+    for (const words of ["دليل الحافلات", "كوتلن", "Firebase", "الشيفرة"]) assert.ok(said.includes(words), `${words}: ${said}`);
+    assert.ok(printed.some((page) => page.links.some(({ url }) => url === "https://code.example/bus")), "the Arabic PDF opens the link");
+    const json = await save("json");
+    await a.click(".cvs-button"); await a.clickText("Import a CV");
+    await a.setFiles("[data-cv-import]", [json]);
+    await a.until("!!document.querySelector('.import-result')", "the import", 300);
+    const before = (await a.saved()).pages.length;
+    await a.evaluate("document.querySelector('.import-modal button.primary-button').click()"); await a.waitPages(before + 1); await sleep(600);
+    const back = readCv((await a.active()).json);
+    assert.equal(back.language, "ar");
+    assert.deepEqual(bare(back), bare(readCv(writeCv(arabic))));
+    await a.end();
+    pass("In Arabic, the box is labelled, the PDF shows the tools and opens the link, and JSON Resume brings both back");
   },
   async cvarabic(url) {
     const s = await session(url), at = (address) => new URL(address, url).href, plainly = (text) => text.normalize("NFKC").replace(/[\u200e\u200f\u202a-\u202e]/g, "");

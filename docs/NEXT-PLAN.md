@@ -246,7 +246,7 @@ Rank: low. Starts: after phase 1, and can run alongside phases 2 to 4. Needs no 
 
 ### Module 5.1 · Project tags and links (S)
 
-**Status: not started.** Technology tags and links to the code or a demo, which help developers. Today an entry (`Entry` in `src/cv.ts`) has a title, place, dates, level, and text, but no links or tags.
+**Status: built on 29 December 2026 on the `claude/project-tags-links-43ec31` branch; released once it is merged.** A project now has up to 15 tools, typed in one box with commas, and up to two links. All 28 designs, the PDF, Word, plain text, JSON Resume, the web page, share links, and import carry them, in English and Arabic, and old share links still open. Checks: `scripts/projects.test.mjs` and `acceptance.mjs cvprojects`. Technology tags and links to the code or a demo help developers.
 
 - **5.1.1 Data:** optional links (up to two, checked like the person's links in `readCv`) and tags, with limits, at least for projects.
 - **5.1.2 Form:** in `src/CvForm.tsx` and `src/CvFields.tsx`. Tags go in one text box, separated by commas, which is easier with a keyboard and a screen reader than chips.

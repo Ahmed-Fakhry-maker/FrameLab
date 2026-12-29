@@ -1,6 +1,6 @@
 // A CV or letter in other forms: names for its files, plain text for online forms, and JSON Resume, an
 // open format other CV tools can read. No browser code.
-import { bodyText, contacts, entryDates, entryTitle, lineText, sectionTitle, shownSections } from "./cv.ts";
+import { bodyText, contacts, entryDates, entryTitle, hasExtras, lineText, sectionTitle, shownSections, tagLine } from "./cv.ts";
 import type { Body, Cv, Entry, Letter, SectionKind } from "./cv.ts";
 import { addressLines, greetingOf, letterDate, signOffOf } from "./cvLetter.ts";
 import { linkAddress } from "./paper.ts";
@@ -26,9 +26,11 @@ const said = (body: Body | undefined) => (body?.lines ?? []).filter((line) => li
 export function cvText(cv: Cv) {
   const { person, language } = cv, parts = [[person.name, person.headline, ...contacts(person).map(({ text }) => text)].filter((text) => text.trim()).join("\n")];
   for (const section of shownSections(cv)) {
-    const title = sectionTitle(section, language), entries = section.entries ?? [], short = entries.every((entry) => !entry.text && !entry.place && !entryDates(entry));
+    const title = sectionTitle(section, language), entries = section.entries ?? [], short = entries.every((entry) => !entry.text && !entry.place && !entryDates(entry) && !hasExtras(entry));
     const lines = entries.map((entry) => short ? [[entry.title, entry.level].filter(Boolean).join(": ")]
-      : [[entryTitle(entry, language), entry.level].filter(Boolean).join(", "), entryDates(entry, language), ...said(entry.text)].filter(Boolean));
+      // Plain text has no links of its own, so the address is written out, after its label when it has one.
+      : [[entryTitle(entry, language), entry.level].filter(Boolean).join(", "), entryDates(entry, language), tagLine(entry, language),
+        ...(entry.links ?? []).map(({ address, label }) => label ? `${label}: ${address}` : address), ...said(entry.text)].filter(Boolean));
     parts.push([title.toUpperCase(), ...said(section.text), ...(entries.length ? [lines.map((entry) => entry.join("\n")).join(short ? "\n" : "\n\n")] : [])].join("\n"));
   }
   return `${parts.filter(Boolean).join("\n\n")}\n`;
@@ -48,6 +50,10 @@ const wordsOf = (text: Body | undefined) => text?.list ? { highlights: text.line
 const both = ({ from, to, when }: Entry) => ({ startDate: from, endDate: to === "present" ? undefined : to, "x-present": to === "present" && !from ? true : undefined, "x-dates": when });
 const dayOf = ({ from, to }: Entry) => to && to !== "present" ? to : from;
 const lines = (text: Body | undefined) => (text?.lines ?? []).map(lineText).filter((line) => line.trim());
+/** A web address as it opens. */
+const address = (link: string) => linkAddress(link) ?? link;
+/** A project's links and tags. `url` has room for one bare address, so a second one, or a label, is kept beside it. */
+const shownAt = ({ links = [], tags }: Entry) => ({ url: links[0] && address(links[0].address), keywords: tags, "x-links": links.length > 1 || links[0]?.label ? links : undefined });
 /** One entry of each kind, under the names the format uses. */
 const entryAs: Partial<Record<SectionKind, { key: string; entry: (entry: Entry) => object; /** A line that has no details of its own. */ line: (text: string) => object }>> = {
   experience: { key: "work", entry: (entry) => ({ name: entry.place, position: entry.title, ...both(entry), ...wordsOf(entry.text), "x-level": entry.level }), line: (summary) => ({ summary }) },
@@ -56,7 +62,7 @@ const entryAs: Partial<Record<SectionKind, { key: string; entry: (entry: Entry) 
   awards: { key: "awards", entry: (entry) => ({ title: entry.title, awarder: entry.place, date: dayOf(entry), "x-dates": entry.when, "x-level": entry.level, summary: lines(entry.text).join("\n") }), line: (title) => ({ title }) },
   certificates: { key: "certificates", entry: (entry) => ({ name: entry.title, issuer: entry.place, date: dayOf(entry), "x-dates": entry.when, "x-level": entry.level, "x-summary": lines(entry.text).join("\n") }), line: (name) => ({ name }) },
   publications: { key: "publications", entry: (entry) => ({ name: entry.title, publisher: entry.place, releaseDate: dayOf(entry), "x-dates": entry.when, "x-level": entry.level, summary: lines(entry.text).join("\n") }), line: (name) => ({ name }) },
-  projects: { key: "projects", entry: (entry) => ({ name: entry.title, entity: entry.place, ...both(entry), ...(entry.text?.list ? { highlights: lines(entry.text) } : { description: bodyText(entry.text).trim() }), "x-level": entry.level }), line: (name) => ({ name }) },
+  projects: { key: "projects", entry: (entry) => ({ name: entry.title, entity: entry.place, ...shownAt(entry), ...both(entry), ...(entry.text?.list ? { highlights: lines(entry.text) } : { description: bodyText(entry.text).trim() }), "x-level": entry.level }), line: (name) => ({ name }) },
   skills: { key: "skills", entry: (entry) => ({ name: [entry.title, entry.place].filter(Boolean).join(", "), level: entry.level, keywords: lines(entry.text) }), line: (name) => ({ name }) },
   languages: { key: "languages", entry: (entry) => ({ language: entry.title, fluency: entry.level }), line: (language) => ({ language }) },
 };
@@ -67,7 +73,6 @@ export type JsonResume = Record<string, unknown> & { basics?: Record<string, unk
  */
 export function jsonResume(cv: Cv): JsonResume {
   const { person, language } = cv, shown = shownSections(cv), [first, ...rest] = shown.filter(({ kind }) => kind === "profile"), resume: Record<string, unknown[]> = {};
-  const address = (link: string) => linkAddress(link) ?? link;
   for (const { kind, text, entries } of shown) {
     const as = entryAs[kind];
     if (as) (resume[as.key] ??= []).push(...lines(text).map((line) => as.line(line)), ...(entries ?? []).map((entry) => filled(as.entry(entry))));

@@ -1,6 +1,6 @@
 // Writes a CV or a letter as a Word file that people can go on editing: real headings, lists, and links,
 // in one clean layout. A .docx is a zip of small XML files. No browser code, so Node checks read it back.
-import { contacts, entryDates, entryTitle, lineText, sectionTitle, shownSections } from "./cv.ts";
+import { contacts, entryDates, entryLinks, entryTitle, hasExtras, lineText, sectionTitle, shownSections, tagLine } from "./cv.ts";
 import type { Body, Cv, Letter } from "./cv.ts";
 import { wordsOf } from "./cvLanguage.ts";
 import { addressLines, greetingOf, letterDate, signOffOf } from "./cvLetter.ts";
@@ -47,20 +47,26 @@ class Writer {
     const list = text.list === "bullet" ? 1 : 1 + ++this.numbered;
     return lines.map((line) => this.paragraph(this.spans(line), "ListParagraph", `<w:numPr><w:ilvl w:val="0"/><w:numId w:val="${list}"/></w:numPr>`)).join("");
   }
+  /** Addresses on one line, as links where they open something. */
+  ways(list: { text: string; link?: string }[]) {
+    return list.map(({ text, link }) => { const address = link && linkAddress(link); return address ? this.link(this.run(text, { link }), address) : this.run(text); }).join(this.run("  ·  "));
+  }
   header({ person }: Cv) {
-    const ways = contacts(person).map(({ text, link }) => { const address = link && linkAddress(link); return address ? this.link(this.run(text, { link }), address) : this.run(text); });
+    const ways = contacts(person);
     return [person.name.trim() && this.paragraph(this.run(person.name), "Title"), person.headline.trim() && this.paragraph(this.run(person.headline), "Subtitle"),
-      ways.length && this.paragraph(ways.join(this.run("  ·  ")), "Contact")].filter(Boolean).join("");
+      ways.length && this.paragraph(this.ways(ways), "Contact")].filter(Boolean).join("");
   }
   cv(cv: Cv, width: number) {
     const { language } = cv;
     return this.header(cv) + shownSections(cv).map((section) => {
-      const entries = section.entries ?? [], short = entries.every((entry) => !entry.text && !entry.place && !entryDates(entry));
+      const entries = section.entries ?? [], short = entries.every((entry) => !entry.text && !entry.place && !entryDates(entry) && !hasExtras(entry));
       return this.paragraph(this.run(sectionTitle(section, language)), "Heading1") + this.body(section.text) + entries.map((entry) => {
         if (short) return this.paragraph(this.run([entry.title, entry.level].filter(Boolean).join(": ")));
         const title = [entryTitle(entry, language), entry.level].filter(Boolean).join(" · "), dates = entryDates(entry, language);
         const line = [title && this.run(title), dates && `${title ? "<w:r><w:tab/></w:r>" : ""}<w:r><w:rPr><w:rStyle w:val="Dates"/>${this.rtl ? "<w:rtl/>" : ""}</w:rPr><w:t xml:space="preserve">${esc(dates)}</w:t></w:r>`].filter(Boolean).join("");
-        return (line ? this.paragraph(line, "Heading2", `<w:tabs><w:tab w:val="right" w:pos="${width}"/></w:tabs>`) : "") + this.body(entry.text);
+        const tags = tagLine(entry, language), links = entryLinks(entry), keep = entry.text ? "<w:keepNext/>" : "";
+        return (line ? this.paragraph(line, "Heading2", `<w:tabs><w:tab w:val="right" w:pos="${width}"/></w:tabs>`) : "")
+          + (tags ? this.paragraph(this.run(tags), undefined, links.length ? "<w:keepNext/>" : keep) : "") + (links.length ? this.paragraph(this.ways(links), undefined, keep) : "") + this.body(entry.text);
       }).join("");
     }).join("");
   }

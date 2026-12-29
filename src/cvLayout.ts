@@ -5,7 +5,7 @@ import type { FabricObject } from "fabric";
 import { arabicFont } from "./arabicFonts.ts";
 import { wordsOf } from "./cvLanguage.ts";
 import type { CvLanguage } from "./cvLanguage.ts";
-import { contacts, entryDates, entryTitle, lineText, sectionTitle, shownSections, bodyText } from "./cv.ts";
+import { contacts, entryDates, entryLinks, entryTitle, hasExtras, lineText, sectionTitle, shownSections, bodyText, tagLine } from "./cv.ts";
 import type { Body, Cv, CvLook, Entry, Letter, Section } from "./cv.ts";
 import { addressLines, greetingOf, letterDate, signOffOf } from "./cvLetter.ts";
 import { cvDesign, tighter } from "./cvDesigns.ts";
@@ -108,11 +108,11 @@ class Writer {
    * A block of text. `lines` never lose anything: a word wider than the column is divided over several
    * lines, and big words, such as a long name, get a little smaller first.
    */
-  text(value: string | Span[][], column: Column, given: TextStyle, gap = 0, scaled = true): Block {
+  text(value: string | Span[][], column: Column, given: TextStyle, gap = 0, scaled = true, marks = true): Block {
     let style = scaled ? this.style(given) : given;
     let lines = typeof value === "string" ? [[{ text: value }]] : value;
     // Links inside a sentence are underlined. Contact details, and text that is nothing but a link, are not.
-    const only = lines.length === 1 && lines[0].length === 1 ? lines[0][0].link : undefined, marked = !only && given.name !== "Contact";
+    const only = lines.length === 1 && lines[0].length === 1 ? lines[0][0].link : undefined, marked = marks && !only && given.name !== "Contact";
     if (this.layerLinks && only) style = { ...style, link: only };
     let object = this.draw(lines, column, style, marked);
     if (object.width > column.width + 0.5 && style.size > 20) {
@@ -189,20 +189,21 @@ class Writer {
     if (section.text) blocks.push(details(section.text, start ?? 11, `${section.id}/text`));
     const entries = section.entries ?? [], opening = (gap: number) => (blocks.length > 1 ? gap : start ?? gap);
     // Something with only a name and a level takes one line.
-    if (entries.length && (section.kind === "languages" || section.kind === "skills") && entries.every((entry) => !entry.place && !entry.text && !entryDates(entry, this.language))) {
+    if (entries.length && (section.kind === "languages" || section.kind === "skills") && entries.every((entry) => !entry.place && !entry.text && !entryDates(entry, this.language) && !hasExtras(entry))) {
       const lines = entries.map(({ title: name, level }) => [name, level].filter(Boolean).join(": "));
       blocks.push(details({ lines: (look.inline ? [lines.join(this.words.comma)] : lines).map((text) => [{ text }]) }, opening(11), `${entries[0].id}/title`));
       return blocks;
     }
     entries.forEach((entry, index) => {
       blocks.push(...this.entry(entry, column, gutter, look, index ? 20 : opening(13)).map((block) => ({ ...block, field: `${entry.id}/title` })));
+      blocks.push(...this.extras(entry, column, look, blocks.at(-1)!.height ? 3 : 0));
       if (entry.text) blocks.push(details(entry.text, blocks.at(-1)!.height ? 6 : 0, `${entry.id}/text`));
     });
     return blocks;
   }
   /** The title and dates of a job. */
   private entry(entry: Entry, column: Column, gutter: number, look: ColumnLook, gap: number): Block[] {
-    const dates = entryDates(entry, this.language), title = [entryTitle(entry, this.language), entry.level].filter(Boolean).join(" · "), keep = !!entry.text;
+    const dates = entryDates(entry, this.language), title = [entryTitle(entry, this.language), entry.level].filter(Boolean).join(" · "), keep = !!entry.text || hasExtras(entry);
     const job: TextStyle = { size: 15, weight: "700", line: 1.3, ...look.job, name: "Job title" };
     const when: TextStyle = { size: 13.5, line: 1.45, ...look.dates, name: "Dates" };
     const alone = (value: string, place: Column, style: TextStyle, above: number): Block => ({ ...this.text(value, place, style, above), keep });
@@ -220,6 +221,15 @@ class Writer {
       if (main.height < 200) return [{ gap: this.space(gap), height: Math.max(main.height, side.height), parts: [...side.parts, ...main.parts], links: [], keep }];
     }
     return [{ ...this.text(title, column, job, gap), keep: true }, alone(dates, column, when, 4)];
+  }
+  /** A project's tools and links, between its title and what was done. They stay with both. */
+  private extras(entry: Entry, column: Column, look: ColumnLook, gap: number): Block[] {
+    const style: TextStyle = { size: 14, line: 1.45, ...look.details, name: "Details" }, tags = tagLine(entry, this.language), links = entryLinks(entry);
+    const blocks: Block[] = [];
+    if (tags) blocks.push({ ...this.text(tags, column, style, gap), field: `${entry.id}/tags` });
+    // A layer has room for one link, so on an artboard the line opens the first.
+    if (links.length) blocks.push({ ...this.ways(links, column, style, tags ? 1 : gap, { link: this.layerLinks ? links[0].link : undefined, marks: false }), field: `${entry.id}/links` });
+    return blocks.map((block, index) => ({ ...block, keep: index < blocks.length - 1 || !!entry.text }));
   }
   /** A cover letter, from its date to its signature. */
   letter(letter: Letter, cv: Cv, column: Column, us: boolean, weight: TextStyle["weight"]): Block[] {
@@ -242,16 +252,20 @@ class Writer {
       ...ways.map((way, index) => this.text([[way]], column, { size: 14, line: 1.5, ...look.details, name: "Details" }, index ? 3 : 11))].map((block) => ({ ...block, field: "contact" }));
   }
   /** Contact details on one line, or on more when they need it, without splitting any of them. */
-  contactLine(cv: Cv, column: Column, { mark = "·", opens, ...style }: TextStyle & { mark?: string; opens?: "site" }, gap: number): Block {
+  contactLine(cv: Cv, column: Column, { mark, opens, ...style }: TextStyle & { mark?: string; opens?: "site" }, gap: number): Block {
+    // A layer has room for one link, so on an artboard the whole line opens the most useful one.
+    const link = this.layerLinks ? (opens && cv.person.links[0]?.address) || contacts(cv.person).find((way) => way.link)?.link : undefined;
+    return this.ways(contacts(cv.person), column, style, gap, { mark, link });
+  }
+  /** Addresses side by side, on more lines when they need it, without splitting any of them. */
+  private ways(ways: { text: string; link?: string }[], column: Column, style: TextStyle, gap: number, { mark = "·", link, marks }: { mark?: string; /** For the layer itself. */ link?: string; marks?: boolean }): Block {
     const between = `   ${mark}   `, { size } = this.style(style), rows: Span[][] = [];
-    for (const way of contacts(cv.person)) {
+    for (const way of ways) {
       const row = rows.at(-1), longer = row && [...row, { text: between }, way];
       if (longer && this.text([longer], { x: 0, width: 5000 }, { ...style, align: "left" }).parts.every(({ object }) => (object as Textbox).calcTextWidth() <= column.width - size * 0.1)) rows[rows.length - 1] = longer;
       else rows.push([way]);
     }
-    // A layer has room for one link, so on an artboard the whole line opens the most useful one.
-    const link = this.layerLinks ? (opens && cv.person.links[0]?.address) || contacts(cv.person).find((way) => way.link)?.link : undefined;
-    return this.text(rows, column, { ...style, ...(link ? { link } : {}) }, gap);
+    return this.text(rows, column, { ...style, ...(link ? { link } : {}) }, gap, true, marks);
   }
 }
 

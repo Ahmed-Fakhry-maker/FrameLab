@@ -3,7 +3,7 @@
 import { StaticCanvas, Textbox } from "fabric";
 import type { FabricObject } from "fabric";
 import { addAsset, assetUrl } from "../../src/assets.ts";
-import { bodyText, contacts, entryDates, entryTitle, newCv, parseCv, sectionTitle, shownSections } from "../../src/cv.ts";
+import { bodyText, contacts, entryDates, entryLinks, entryTitle, newCv, parseCv, sectionTitle, shownSections, tagLine } from "../../src/cv.ts";
 import type { Cv, CvLook, Entry, Letter } from "../../src/cv.ts";
 import { a4, cvDesigns, letter as letterPaper, showsPhoto } from "../../src/cvDesigns.ts";
 import { wordsOf } from "../../src/cvLanguage.ts";
@@ -12,6 +12,7 @@ import type { CvPage } from "../../src/cvLayout.ts";
 import { sampleCv, sampleIds, samplePhoto } from "../../src/cvSamples.ts";
 import { addressLines, greetingOf, letterDate, signOffOf } from "../../src/cvLetter.ts";
 import { sampleLetter } from "../../src/letterSamples.ts";
+import { linkAddress } from "../../src/paper.ts";
 import { serialize, withSurface } from "../../src/render.ts";
 import { refreshIds } from "../../src/schema.ts";
 
@@ -26,6 +27,7 @@ function longCv(): Cv {
   cv.sections.push(
     { id: "papers", kind: "publications", text: { list: "number", lines: many(24, (index) => `Vale, A. and Ito, K. (${2024 - index}). Paper number ${index + 1} on how coastal towns plan for high water, and what they wish they had known. Journal of Quiet Places.`) } },
     { id: "certs", kind: "certificates", entries: [{ id: "c1", title: "First aid", to: "2024-03" }, { id: "c2", title: "Food safety", place: "City College", from: "2020-01", to: "2020-09" }] },
+    { id: "made", kind: "projects", entries: Array.from({ length: 8 }, (_, index): Entry => ({ id: `made-${index}`, title: `Project ${index + 1}`, tags: ["Python", "SQL"], links: [{ address: `code.example/project-${index + 1}` }], text: { list: "bullet", lines: many(3, (point) => `Point ${point + 1}`) } })) },
     { id: "essay", kind: "custom", title: "Statement", text: { lines: many(4, (index) => `Paragraph ${index + 1}. ${"I like plain words, careful plans, and rooms where people can say what is wrong. ".repeat(9)}`) } });
   return parseCv(cv);
 }
@@ -44,6 +46,10 @@ function awkwardCv(): Cv {
         { id: "e1", title: "Senior Principal Associate Director of Something Exceptionally Specific", place: "The Incorporated Company of Extremely Long Organization Names and Partners", from: "2021-09", to: "present", text: { list: "bullet", lines: [line("Short"), line("One very long point. ".repeat(40)), line("Last")] } },
         { id: "e2", title: "No dates" }, { id: "e3", title: "", when: "Every other summer between 2009 and 2014, except 2011" }, { id: "e4", title: "", text: { lines: [line("Only words, with no title and no dates.")] } },
         { id: "e5", title: "Only a place follows", place: "Here", level: "part time" }] },
+      { id: "work", kind: "projects", entries: [
+        { id: "w1", title: "A project", place: "A team", from: "2024", tags: ["TypeScript", "Donaudampfschifffahrtselektrizitätenwerk", "C++", ".NET", "Amazon Web Services", "PostgreSQL", "Redis", "Kubernetes", "Terraform", "OpenTelemetry"],
+          links: [{ address: "https://code.example/maximiliana/a-repository-with-a-very-long-name-that-goes-on?tab=readme" }, { address: "demo.example/try", label: "Demo" }], text: { lines: [line("Built it.")] } },
+        { id: "w2", title: "Only tags", tags: ["Go"] }, { id: "w3", title: "", links: [{ address: "only-a-link.example" }] }] },
       { id: "s", kind: "skills", entries: [{ id: "s1", title: "Donaudampfschifffahrtselektrizitätenhauptbetriebswerkbauunterbeamtengesellschaft", level: "expert" }, { id: "s2", title: "Tea" }] },
       { id: "x", kind: "custom", title: "Notes", text: { list: "number", lines: many(12, (index) => `Note ${index + 1}`) } },
       { id: "h", kind: "awards", text: { lines: [line("Hidden words")] }, hidden: true },
@@ -56,7 +62,7 @@ function expected(cv: Cv, letter?: Letter, us = false) {
   if (letter) return [...text, letterDate(letter, cv, us), ...addressLines(letter), greetingOf(letter, cv), bodyText(letter.text), signOffOf(letter, cv, us), person.name].join("");
   for (const section of shownSections(cv)) {
     text.push(sectionTitle(section, cv.language), bodyText(section.text));
-    for (const entry of section.entries ?? []) text.push(entryTitle(entry, cv.language), entry.level ?? "", entryDates(entry, cv.language), bodyText(entry.text));
+    for (const entry of section.entries ?? []) text.push(entryTitle(entry, cv.language), entry.level ?? "", entryDates(entry, cv.language), tagLine(entry, cv.language), ...entryLinks(entry).map((way) => way.text), bodyText(entry.text));
   }
   return text.join("");
 }
@@ -68,6 +74,10 @@ function problemsOf(cv: Cv, pages: CvPage[], paper: { width: number; height: num
   const words = texts.flat().filter((text) => nameOf(text) !== "Page note");
   const own = words.map(({ text }) => text).join(""), titled = words.some(({ text, layerName }: Textbox & { layerName?: string }) => layerName === "Section title" && text.toLowerCase() === wordsOf(cv).contact.toLowerCase()) ? wordsOf(cv).contact : "";
   if (letters(own) !== letters(wanted + titled)) problems.push(`words differ: ${letters(own).length} letters drawn, ${letters(wanted + titled).length} expected`);
+  // Every project link can be clicked somewhere.
+  const opened = new Set(pages.flatMap(({ links }) => links.map(({ address }) => address)));
+  if (!letter) for (const { address } of shownSections(cv).flatMap(({ entries = [] }) => entries.flatMap((entry) => entry.links ?? [])))
+    if (!opened.has(linkAddress(address)!)) problems.push(`the link ${address.slice(0, 40)} cannot be clicked`);
   // A word divided over two lines must not show a gap when both parts end up on one.
   const source = [wanted, ...cv.person.links.map(({ address }) => address)].join(" ").toLowerCase();
   for (const text of words) for (const row of (text as unknown as { _textLines: string[][] })._textLines) {

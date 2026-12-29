@@ -31,7 +31,7 @@ const isCommon = (word: string) => common.has(word.toLowerCase().replace(/’/g,
 /** Everything a CV says in the parts that are shown. */
 export function cvWordsOf(cv: Cv) {
   return [cv.person.headline, ...shownSections(cv).flatMap(({ title, text, entries }) => [title, bodyText(text),
-    ...(entries ?? []).flatMap((entry) => [entry.title, entry.place, entry.level, bodyText(entry.text)])])].filter(Boolean).join("\n");
+    ...(entries ?? []).flatMap((entry) => [entry.title, entry.place, entry.level, ...(entry.tags ?? []), bodyText(entry.text)])])].filter(Boolean).join("\n");
 }
 
 /** The advert's key words, the ones it leans on most first. Words side by side, such as "project management", count as one. */

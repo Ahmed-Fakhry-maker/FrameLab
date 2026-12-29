@@ -36,6 +36,8 @@ export const arabic: Record<string, Words> = {
   "Start": "البداية", "Date": "التاريخ", "End": "النهاية", "I still do this": "ما زلت أعمل هنا", "The end is before the start.": "تاريخ النهاية يسبق تاريخ البداية.", "Write dates in my own words": "كتابة التواريخ بكلماتي",
   "Link {0}": "الرابط {0}", "Web address": "عنوان الموقع", "This is not a whole web address yet.": "عنوان الموقع غير مكتمل بعد.", "Shown as (optional)": "النص الظاهر (اختياري)", "Portfolio": "معرض أعمالي",
   "Remove link": "حذف الرابط", "Remove link {0}": "حذف الرابط {0}", "Add a link": "إضافة رابط",
+  "Tools used, separated by commas (optional)": "الأدوات المستخدمة، تفصل بينها فواصل (اختياري)", "Code": "الشيفرة",
+  "Up to {0} tools, with up to {1} characters each. The rest is left out.": "حتى {0} أداة، ولا تزيد كل منها على {1} حرفًا. ويُترك ما زاد.",
   "This photo could not be opened. Try another file.": "تعذّر فتح هذه الصورة. جرّب ملفًا آخر.", "Your photo": "صورتك", "Change photo": "تغيير الصورة", "Add a photo": "إضافة صورة", "Remove photo": "حذف الصورة", "Photo file": "ملف الصورة",
   "This template has no place for a photo. Templates marked Photo show it.": "لا مكان للصورة في هذا القالب. تظهر في القوالب التي عليها كلمة «صورة».",
   "Optional. In some countries, such as the UK and the US, it is usual to leave it out.": "اختيارية. في بعض الدول، مثل المملكة المتحدة والولايات المتحدة، من المعتاد عدم إرفاقها.",

@@ -4,7 +4,10 @@ import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { ArrowDown, ArrowUp, ChevronRight, Copy, Eye, EyeOff, GripVertical, ImagePlus, Plus, Trash2, X } from "lucide-react";
 import { addAsset, assetUrl, loadAssets } from "./assets";
+import { splitTags, TAG_LENGTH, TAG_LIMIT } from "./cv";
 import type { CvDate, Entry, Person, Photo } from "./cv";
+import { cvLanguages } from "./cvLanguage";
+import type { CvLanguage } from "./cvLanguage";
 import { linkAddress } from "./paper";
 import { ASSET } from "./schema";
 import { TooltipButton } from "./TooltipButton";
@@ -104,20 +107,34 @@ export function Dates({ entry, one, change }: { entry: Entry; /** Only the date 
   );
 }
 
-export function LinkFields({ links, onChange }: { links: Person["links"]; onChange: (links: Person["links"], key?: string) => void }) {
+/** Tags in one box, parted by commas: easier with a keyboard and a screen reader than one button each. */
+export function TagsField({ tags = [], field, language = "en", onChange }: { tags?: string[]; field: string; language?: CvLanguage; onChange: (tags: string[]) => void }) {
+  // What was typed stays while it still says the same, so a comma or a space can be typed before the next tag.
+  const [draft, setDraft] = useState<string | null>(null);
+  const typed = draft !== null && splitTags(draft).join("\n") === tags.join("\n") ? draft : tags.join(cvLanguages[language].comma);
+  const over = tags.length > TAG_LIMIT || tags.some((tag) => [...tag].length > TAG_LENGTH);
+  return <TextField label={t("Tools used, separated by commas (optional)")} field={field} value={typed} placeholder="TypeScript, React, PostgreSQL"
+    wrong={over ? t("Up to {0} tools, with up to {1} characters each. The rest is left out.", TAG_LIMIT, TAG_LENGTH) : undefined}
+    onChange={(value) => { setDraft(value); onChange(splitTags(value)); }} />;
+}
+
+export function LinkFields({ links, onChange, most = 10, field, example = "linkedin.com/in/you", shownAs }: {
+  links: Person["links"]; onChange: (links: Person["links"], key?: string) => void; most?: number;
+  /** Where a click on the page goes. */ field?: string; example?: string; shownAs?: string;
+}) {
   const box = useRef<HTMLDivElement>(null);
   const change = (at: number, values: Partial<Person["links"][number]>, key: string) => onChange(links.map((link, index) => (index === at ? { ...link, ...values } : link)), `${key}-${at}`);
   return (
     <div ref={box}>
       {links.map(({ address, label }, index) => (
         <div className="cv-link" key={index} role="group" aria-label={t("Link {0}", index + 1)}>
-          <TextField label={t("Web address")} mode="url" value={address} placeholder="linkedin.com/in/you" wrong={address.trim() && !linkAddress(address) ? t("This is not a whole web address yet.") : undefined}
+          <TextField label={t("Web address")} mode="url" field={index ? undefined : field} value={address} placeholder={example} wrong={address.trim() && !linkAddress(address) ? t("This is not a whole web address yet.") : undefined}
             onChange={(value) => change(index, { address: value }, "link")} />
-          <TextField label={t("Shown as (optional)")} value={label ?? ""} placeholder={t("Portfolio")} onChange={(value) => change(index, { label: value }, "link-label")} />
+          <TextField label={t("Shown as (optional)")} value={label ?? ""} placeholder={shownAs ?? t("Portfolio")} onChange={(value) => change(index, { label: value }, "link-label")} />
           <TooltipButton type="button" className="icon-button" title={t("Remove link")} aria-label={t("Remove link {0}", index + 1)} onClick={() => onChange(links.filter((_, at) => at !== index))}><X size={16} /></TooltipButton>
         </div>
       ))}
-      {links.length < 10 && <button type="button" className="text-button" onClick={() => {
+      {links.length < most && <button type="button" className="text-button" onClick={() => {
         onChange([...links, { address: "" }]);
         requestAnimationFrame(() => [...box.current?.querySelectorAll<HTMLElement>(".cv-link") ?? []].at(-1)?.querySelector("input")?.focus());
       }}><Plus size={14} />{t("Add a link")}</button>}

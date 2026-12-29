@@ -1,7 +1,7 @@
 // A CV as one web page someone can put on their own site: real headings, lists, and links, the template's
 // colors and fonts, and no scripts. The fonts and the photo travel inside the file, so it also works offline.
 // No browser code.
-import { contacts, entryDates, entryTitle, lineText, sectionTitle, shownSections } from "./cv.ts";
+import { contacts, entryDates, entryLinks, entryTitle, hasExtras, lineText, sectionTitle, shownSections, tagLine } from "./cv.ts";
 import type { Body, Cv, Entry, Section } from "./cv.ts";
 import type { Span } from "./doc.ts";
 import type { Theme } from "./draw.ts";
@@ -35,14 +35,19 @@ function said(body: Body | undefined) {
   return lines.map((line) => `<p>${spans(line)}</p>`).join("");
 }
 /** Skills and languages are often a title and nothing more, so they read as one list. */
-const isShort = (entries: Entry[]) => entries.every((entry) => !filled(entry.text).length && !entry.place && !entryDates(entry));
+const isShort = (entries: Entry[]) => entries.every((entry) => !filled(entry.text).length && !entry.place && !entryDates(entry) && !hasExtras(entry));
+/** Ways to reach someone or something. Addresses and phone numbers read left to right even on an Arabic page: digits
+ * have no direction of their own, so without this some browsers put a phone number's "+" at the wrong end. */
+const ways = (list: { text: string; link?: string }[], name: string) => list.length
+  ? `<ul class="${name}">${list.map(({ text, link }) => `<li><bdi${link && linkAddress(link) ? ' dir="ltr"' : ""}>${anchor(link, escape(text))}</bdi></li>`).join("")}</ul>` : "";
 
 function section(item: Section, index: number, language: Cv["language"]) {
   const id = `section-${index + 1}`, entries = item.entries ?? [], parts = [`<h2 id="${id}">${escape(sectionTitle(item, language))}</h2>`, said(item.text)];
   if (entries.length && isShort(entries)) parts.push(`<ul class="short">${entries.map((entry) => `<li>${escape([entry.title, entry.level].filter(Boolean).join(language === "ar" ? "، " : ", "))}</li>`).join("")}</ul>`);
   else for (const entry of entries) {
     const dates = entryDates(entry, language), title = [entryTitle(entry, language), entry.level].filter(Boolean).join(language === "ar" ? "، " : ", ");
-    parts.push(`<div class="entry"><div class="entry-head"><h3>${escape(title)}</h3>${dates ? `<p class="dates">${escape(dates)}</p>` : ""}</div>${said(entry.text)}</div>`);
+    const tags = tagLine(entry, language);
+    parts.push(`<div class="entry"><div class="entry-head"><h3>${escape(title)}</h3>${dates ? `<p class="dates">${escape(dates)}</p>` : ""}</div>${tags ? `<p class="tags">${escape(tags)}</p>` : ""}${ways(entryLinks(entry), "links")}${said(entry.text)}</div>`);
   }
   return `<section aria-labelledby="${id}">${parts.join("")}</section>`;
 }
@@ -89,7 +94,9 @@ header img{width:7.5rem;height:7.5rem;border-radius:50%;object-fit:cover}
 h1,h2,h3{font-family:var(--heading);color:var(--primary);line-height:1.2;margin:0}
 h1{font-size:clamp(2rem,6vw,2.75rem);overflow-wrap:anywhere}
 .headline{color:var(--accent);font-size:1.2rem;margin:.25rem 0 .5rem}
-.contact{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:.25rem 1.25rem}
+.contact,.links{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:.25rem 1.25rem}
+.links{margin:.15rem 0}
+.tags{font-size:.95rem}
 h2{font-size:1.35rem;border-bottom:1px solid var(--line);padding-bottom:.35rem;margin:2.25rem 0 1rem}
 h3{font-size:1.05rem;font-family:var(--body)}
 .entry{margin:0 0 1.25rem}
@@ -111,9 +118,6 @@ export function cvWebPage(cv: Cv, theme: Theme, { fonts = "", photo }: WebPagePa
   // A "<" inside the data would end its script element early.
   const json = JSON.stringify(webPerson(cv)).replace(/</g, "\\u003c");
   const picture = photo && /^data:image\/(jpeg|png|webp);base64,[a-z\d+/=]+$/i.test(photo) ? `<img src="${photo}" alt="${escape(arabic ? `صورة ${name}` : `Photo of ${name || "the person this CV is about"}`)}">` : "";
-  // Addresses and phone numbers read left to right even on an Arabic page. Digits have no direction of their own,
-  // so without this some browsers put a phone number's "+" at the wrong end.
-  const reach = contacts(person).map(({ text, link }) => `<li><bdi${link && linkAddress(link) ? ' dir="ltr"' : ""}>${anchor(link, escape(text))}</bdi></li>`).join("");
   return `<!doctype html>
 <html lang="${arabic ? "ar" : "en"}" dir="${arabic ? "rtl" : "ltr"}">
 <head>
@@ -130,7 +134,7 @@ ${description ? `<meta property="og:description" content="${escape(description)}
 </head>
 <body>
 <main>
-<header>${picture}<div><h1>${escape(name || title)}</h1>${person.headline.trim() ? `<p class="headline">${escape(person.headline)}</p>` : ""}${reach ? `<ul class="contact">${reach}</ul>` : ""}</div></header>
+<header>${picture}<div><h1>${escape(name || title)}</h1>${person.headline.trim() ? `<p class="headline">${escape(person.headline)}</p>` : ""}${ways(contacts(person), "contact")}</div></header>
 ${shownSections(cv).map((item, index) => section(item, index, cv.language)).join("\n")}
 </main>
 </body>
