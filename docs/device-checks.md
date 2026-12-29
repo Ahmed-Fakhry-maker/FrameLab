@@ -92,6 +92,16 @@ On 29 December 2026, NVDA 2026.3.3 listened while a script went through the seve
 | 6 · Text a system reads | "Text in your PDF, region. Experience, Cut reply time, Trained six people" | Pass, in the CV's order |
 | 7 · My CVs, then Escape | "My CVs, dialog … Close dialog, button", then after Escape: "Project menu, button, collapsed" | Pass |
 
+Later that night, a second run covered the three parts the first could not hear. NVDA used its normal voice, which reads a whole page when it loads, and had font attributes turned on. A small NVDA add-on, kept only for the test and deleted afterwards, wrote to NVDA's log the headings NVDA found in the page. That is the list Insert + F7 shows.
+
+| Reader step | What NVDA said | Result |
+| --- | --- | --- |
+| 1 · Landing page | "main landmark, heading, level 1, bold, Write your CV once. Give it the right look." | Pass |
+| 2 · Editor headings | Read on load: "CV editor, main landmark, heading, level 1, CV editor" and "heading, level 2, button, expanded, Contact details". Its headings list: CV editor, Contact details, Profile, Experience, Education, Skills | Pass |
+| 4 · What you did | With the cursor in the bold word: "What you did, edit, multi line, Trained six, bold, people" | Pass |
+
+In both runs NVDA stalled for a few seconds, once for 25, while Chrome loaded a page, and Chrome waited for it. Its log shows the stall inside NVDA's own handling of Windows events. This computer had 1.7 GB of memory free, and the editor gives a screen reader little to read: about 150 items in Chrome's accessibility tree, against about 310 on the landing page.
+
 ## Still needs a person
 
 The live-site checks above leave only what needs real hands, real ears, or Safari itself. In the steps below, that is:
@@ -100,7 +110,6 @@ The live-site checks above leave only what needs real hands, real ears, or Safar
 - sharing the PDF to another app (step 6);
 - closing the browser completely (step 7);
 - the Home Screen backup (step 9);
-- with NVDA, the main heading read on the landing page (reader step 1), the headings list (step 2), and "bold" once font attributes are on in NVDA's document formatting settings (step 4);
 - VoiceOver on the iPhone (all seven reader steps).
 
 These need about half an hour.
