@@ -1043,6 +1043,16 @@ function App() {
     notify("New whiteboard. Add a note with N.");
   });
   const pageKind = board ? "Whiteboard" : activePage.type === "doc" ? "Document" : activePage.type === "sheet" ? "Spreadsheet" : activePage.type === "cv" ? "CV" : "Artboard";
+  /** Delete a page from the bar of pages, whichever one is open. */
+  const deleteTab = (page: Page) => tryCommand(() => {
+    const kinds: Record<Page["type"], string> = { cv: "CV", artboard: "Artboard", slide: "Slide", board: "Whiteboard", doc: "Document", sheet: "Spreadsheet" };
+    discardPage(page.id);
+    const { activeId } = useProject.getState();
+    focusBoard(activeId, zoom);
+    notify(`${page.name || kinds[page.type]} deleted. Undo brings it back.`);
+    // The button that had the keyboard's focus is gone, so it moves to the page that is open now.
+    requestAnimationFrame(() => document.querySelector<HTMLElement>(".page-tab.selected .page-open")?.focus());
+  });
   const startCv = () => tryCommand(() => {
     addCv();
     notify("New CV. Start with your name.");
@@ -2297,9 +2307,10 @@ function App() {
             </div>
             <div className="page-list">
               {project.pages.map((page, index) => (
+                <div key={page.id} className={`page-tab ${page.id === project.activeId ? "selected" : ""}`}>
                 <button
-                  key={page.id}
-                  className={`page-tab ${page.id === project.activeId ? "selected" : ""}`}
+                  type="button"
+                  className="page-open"
                   aria-current={
                     page.id === project.activeId ? "page" : undefined
                   }
@@ -2308,6 +2319,7 @@ function App() {
                     project.navigate(page.id);
                     focusBoard(page.id, zoom);
                   }}
+                  onKeyDown={(event) => { if (event.key === "Delete") { event.preventDefault(); event.stopPropagation(); void deleteTab(page); } }}
                 >
                   <div className="page-thumbnail">
                     {thumbnails[page.id] ? (
@@ -2321,6 +2333,9 @@ function App() {
                     <small>{String(index + 1).padStart(2, "0")}{page.meta?.review?.length ? " · Review" : ""}</small>
                   </div>
                 </button>
+                <button type="button" className="page-delete" title="Delete" aria-label={`Delete ${page.name || "this page"}`}
+                  onClick={() => void deleteTab(page)}><X size={13} /></button>
+                </div>
               ))}
               {activePage.type !== "cv" && <TooltipButton
                 className="add-artboard"

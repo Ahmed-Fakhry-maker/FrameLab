@@ -1929,7 +1929,7 @@ const sections = {
     await s.fill('[aria-label="Name of Classic example copy"]', "For the bakery");
     assert.deepEqual(await names(), ["Classic example", "For the bakery", "Document"]);
     await s.look("my-cvs");
-    await s.click('[aria-label="Delete Classic example"]');
+    await s.click('.cvs [aria-label="Delete Classic example"]');
     assert.deepEqual(await names(), ["For the bakery", "Document"]);
     assert.equal(await s.evaluate("document.activeElement.textContent"), "Undo", "the keyboard moves to Undo");
     await s.clickText("Undo", "document.querySelector('.cvs')");
@@ -1944,7 +1944,7 @@ const sections = {
     pass("My CVs lists, renames, copies, deletes, restores, and opens CVs, and says when a backup is out of date");
 
     await s.clickText("My CVs");
-    for (const name of ["Classic example", "Document", "For the cafe"]) await s.click(`[aria-label="Delete ${name}"]`);
+    for (const name of ["Classic example", "Document", "For the cafe"]) await s.click(`.cvs [aria-label="Delete ${name}"]`);
     assert.deepEqual(await names(), ["My CV"]);
     assert.ok(!(await s.saved()).pages[0].json.includes("Holloway"));
     await s.clickText("Undo", "document.querySelector('.cvs')");
@@ -1960,6 +1960,26 @@ const sections = {
     await s.click('[aria-label="Undo (Ctrl Z)"]');
     await named(["For the cafe"]);
     pass("Delete in the CV editor works on someone's only CV, and Undo brings it back");
+
+    // Every page in the bar of pages has its own delete button, so a page nobody needs goes in one click.
+    await s.click('[aria-label="Add CV"]');
+    await s.waitPages(2);
+    const [, added] = await names();
+    await s.click('.page-delete[aria-label="Delete For the cafe"]');
+    await named([added]);
+    assert.match(await s.evaluate("document.body.innerText"), /For the cafe deleted\. Undo brings it back\./);
+    await s.until("document.activeElement?.matches('.page-tab.selected .page-open')", "the keyboard moves to the page that is open now");
+    await s.click('[aria-label="Undo (Ctrl Z)"]');
+    await named(["For the cafe", added]);
+    // The Delete key works on a page in the bar too, and the last page makes way for an empty CV, as everywhere.
+    await s.evaluate(`document.querySelector('.page-delete[aria-label="Delete ${added}"]').previousElementSibling.focus()`);
+    await s.key("Delete");
+    await named(["For the cafe"]);
+    await s.click('.page-delete[aria-label="Delete For the cafe"]');
+    await named(["My CV"]);
+    await s.click('[aria-label="Undo (Ctrl Z)"]');
+    await named(["For the cafe"]);
+    pass("Each page in the pages bar deletes with its own button or the Delete key, and Undo brings it back");
     await s.viewport(390, 844, true);
     await s.menu("My CVs");
     assert.ok(await s.evaluate("document.querySelector('.modal').scrollWidth <= document.querySelector('.modal').clientWidth"), "fits a phone");
@@ -3529,7 +3549,7 @@ const sections = {
       assert.equal(charts[0].range, "F1:G4");
       return fill.slice(-3).map((height) => height / fill.at(-3)); };
     const follows = async (label) => { const now = await totals(), found = await bars(); found.forEach((share, index) => assert.ok(Math.abs(share - now[index] / now[0]) < 0.02, `${label}: bar ${index} is ${share}, expected ${now[index] / now[0]}`)); };
-    const openSheet = async () => { await s.click(`.page-tab:nth-child(2)`); await s.until(`!!document.querySelector('.sheet-scroll')`, "spreadsheet"); await sleep(200); };
+    const openSheet = async () => { await s.click(`.page-tab:nth-child(2) .page-open`); await s.until(`!!document.querySelector('.sheet-scroll')`, "spreadsheet"); await sleep(200); };
     await openSheet();
     await follows("at first");
     const look = (await bars())[1];

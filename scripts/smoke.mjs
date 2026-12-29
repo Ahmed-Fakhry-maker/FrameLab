@@ -267,7 +267,7 @@ try {
   assert.equal((await project()).pages.length, 2);
   assert.equal(await count(), 0);
   pass("Restore a blank artboard after reload");
-  await click(".page-tab");
+  await click(".page-tab .page-open");
   await sleep(250);
   assert.ok((await count()) >= 11);
   pass("Switch artboards without losing layers");
