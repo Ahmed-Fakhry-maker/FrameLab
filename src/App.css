@@ -910,7 +910,7 @@
   height: 100%;
   object-fit: contain;
 }
-.page-tab > div:last-child {
+.page-open > div:last-child {
   display: flex;
   flex-direction: column;
   gap: 5px;
@@ -1988,7 +1988,7 @@
   height: 56px;
   padding: 6px;
 }
-.page-tab > div:last-child {
+.page-open > div:last-child {
   min-width: 0;
 }
 .page-tab span {
@@ -2394,6 +2394,70 @@
 }
 .page-tab.selected span {
   color: var(--accent);
+}
+/* Each page in the bar opens with a click, and has its own delete button in its corner. */
+.page-tab {
+  position: relative;
+  padding-right: 26px;
+}
+.page-open {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  text-align: left;
+}
+/* The whole tab opens the page, its padding too. */
+.page-open::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+.page-open:focus-visible {
+  outline: none;
+}
+.page-open:focus-visible::after {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.page-delete {
+  position: absolute;
+  z-index: 1;
+  top: 3px;
+  right: 3px;
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  border-radius: 5px;
+  color: var(--muted);
+  opacity: 0.7;
+}
+.page-tab:hover .page-delete,
+.page-tab.selected .page-delete,
+.page-delete:focus-visible {
+  opacity: 1;
+}
+.page-delete:hover {
+  color: var(--ink);
+  background: var(--surface-hover);
+}
+/* Fingers need a bigger target, and there is no hover to show it. */
+@media (hover: none) {
+  .page-tab {
+    padding-right: 34px;
+  }
+  .page-delete {
+    top: 0;
+    right: 0;
+    width: 32px;
+    height: 32px;
+    opacity: 1;
+  }
 }
 .add-artboard:hover {
   color: var(--accent);
