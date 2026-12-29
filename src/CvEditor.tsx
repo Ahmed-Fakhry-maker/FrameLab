@@ -9,6 +9,9 @@ import { CvDesignPanel } from "./CvDesignPanel";
 import { CvForm } from "./CvForm";
 import type { Edit, Target } from "./CvForm";
 import { CvFinish } from "./CvFinish";
+import { FormDivider } from "./CvDivider";
+import { savedFormWidth, usePanZoom, useSwipe } from "./cvGestures";
+import type { Anchor, ZoomControl } from "./cvGestures";
 import { CvLetters } from "./CvLetters";
 import type { FlatProps } from "./DocEditor";
 import { Drawing } from "./Drawing";
@@ -25,6 +28,10 @@ type Sheet = { id: string; json: string; picture: HTMLCanvasElement; spots: NonN
 /** How big the pages are: as wide as there is room for, or a share of their printed size. */
 type Zoom = "fit" | number;
 const ZOOMS = [50, 75, 100, 125, 150, 175, 200];
+/** Pinching goes between these, or down to the width that fits when that is smaller. */
+const LARGEST = ZOOMS.at(-1)!;
+/** On a phone, where the form and the page take turns. */
+const TAKING_TURNS = "(max-width: 599px)";
 /** Pixels drawn for each pixel of the page: enough for the screen at this size, and never so many that memory runs out. */
 const sharpness = (zoom: Zoom, ratio: number) => Math.min(4, Math.max(1.5, Math.ceil((zoom === "fit" ? 1 : zoom / 100) * ratio * 2) / 2));
 
@@ -68,23 +75,49 @@ export function CvEditor({ page, pages, pendingRef, onChange, onPage, onTravel, 
     return () => window.removeEventListener("resize", changed);
   }, []);
   /** The point at the middle of the view stays there when the pages grow or shrink. */
-  const middle = useRef<{ x: number; y: number } | null>(null);
-  const zoomTo = (next: Zoom) => {
+  /** The point under the fingers or the pointer stays there too. */
+  const middle = useRef<{ x: number; y: number; at: Anchor } | null>(null);
+  const zoomTo = (next: Zoom, anchor?: Anchor) => {
     const box = view.current;
-    if (box) middle.current = { x: (box.scrollLeft + box.clientWidth / 2) / box.scrollWidth, y: (box.scrollTop + box.clientHeight / 2) / box.scrollHeight };
+    if (box) {
+      const at = anchor ?? { x: box.clientWidth / 2, y: box.clientHeight / 2 };
+      // Several zooms in one frame keep the first point, since the scroll has not moved yet.
+      middle.current ??= { x: (box.scrollLeft + at.x) / box.scrollWidth, y: (box.scrollTop + at.y) / box.scrollHeight, at };
+    }
     setZoom(next);
   };
   useLayoutEffect(() => {
-    const box = view.current, at = middle.current;
+    const box = view.current, to = middle.current;
     middle.current = null;
-    if (box && at) box.scrollTo({ left: at.x * box.scrollWidth - box.clientWidth / 2, top: at.y * box.scrollHeight - box.clientHeight / 2 });
+    if (box && to) box.scrollTo({ left: to.x * box.scrollWidth - to.at.x, top: to.y * box.scrollHeight - to.at.y });
   }, [zoom]);
   /** How big the pages are now, when they fit. */
   const shown = () => zoom !== "fit" ? zoom : Math.round((view.current?.querySelector(".cv-sheet")?.getBoundingClientRect().width ?? width) / width * 100);
-  const zoomBy = (by: 1 | -1) => {
+  /** The size at which the pages fit the view. */
+  const fitted = () => { const box = view.current; return box ? Math.round((box.clientWidth - 32) / width * 100) : 100; };
+  const zoomBy = (by: 1 | -1, anchor?: Anchor) => {
     const now = shown(), next = by > 0 ? ZOOMS.find((value) => value > now) : ZOOMS.findLast((value) => value < now);
-    if (next) zoomTo(next);
+    if (next) zoomTo(next, anchor);
   };
+  const gestures = useRef<ZoomControl>(null!);
+  // Gestures read the latest values when they happen.
+  useLayoutEffect(() => { gestures.current = {
+    shown,
+    zoomTo: (next, anchor) => {
+      const value = Math.round(Math.min(LARGEST, Math.max(Math.min(ZOOMS[0], fitted()), next)));
+      if (value !== shown()) zoomTo(value, anchor);
+    },
+    step: zoomBy,
+    // A pinch that ends at or below the width that fits goes back to Fit.
+    settle: () => { if (zoom !== "fit" && zoom <= fitted()) zoomTo("fit"); },
+  }; });
+  usePanZoom(view, gestures);
+  const body = useRef<HTMLDivElement>(null), pageShown = useRef(showPage);
+  useLayoutEffect(() => { pageShown.current = showPage; }, [showPage]);
+  const turns = useRef({ active: () => matchMedia(TAKING_TURNS).matches, showPage: () => pageShown.current, show: setShowPage });
+  useSwipe(body, turns);
+  /** The form's width, when someone dragged the line beside it. */
+  const [formWidth, setFormWidth] = useState(savedFormWidth);
 
   // Undo, another tab, or a file can change the CV from outside. What was typed here comes back unchanged.
   useLayoutEffect(() => {
@@ -175,7 +208,7 @@ export function CvEditor({ page, pages, pendingRef, onChange, onPage, onTravel, 
       <button type="button" className="cv-ui-language" lang={other} onClick={() => setUiLanguage(other)}><Languages size={15} />{other === "ar" ? "العربية" : "English"}</button>
       <button type="button" className="cv-switch" aria-pressed={showPage} onClick={() => setShowPage(!showPage)}>{showPage ? <PencilLine size={15} /> : <FileText size={15} />}{showPage ? t("Back to the form") : t("See the page")}</button>
     </div>
-    <div className={`flat-body cv-editor ${showPage ? "show-page" : ""}`}>
+    <div ref={body} className={`flat-body cv-editor ${showPage ? "show-page" : ""}`} style={formWidth ? { "--cv-form-width": `${formWidth}px` } as CSSProperties : undefined}>
       <div className="cv-form" {...side} onKeyDown={keys}>
         <div className="cv-steps" role="tablist" aria-label={t("Steps")}>
           {steps.map(({ id, name }, index) => (
@@ -193,6 +226,7 @@ export function CvEditor({ page, pages, pendingRef, onChange, onPage, onTravel, 
             {step === "letters" && <Download size={14} />}{t(next[step])}</button>}
         </div>
       </div>
+      <FormDivider onWidth={setFormWidth} />
       <div ref={view} className={`doc-scroll cv-sheets ${zoom === "fit" ? "" : "zoomed"}`} tabIndex={0} role="region" aria-label={letter ? t("Letter pages") : t("CV pages")}>
         <Pages sheets={sheets} failed={failed} width={width} height={height} zoom={zoom} onPick={goTo} />
       </div>
@@ -200,14 +234,14 @@ export function CvEditor({ page, pages, pendingRef, onChange, onPage, onTravel, 
     <div className="flat-status" {...side}>
       <span role="status">{count ? count === 1 ? t("1 page") : t("{0} pages", count) : ""}</span>
       <span className="flat-space" />
-      {/* Phones show the page as wide as the screen, and people zoom it with their fingers. */}
+      {/* Phones show these with the page, which can also be pinched. */}
       <div className="cv-zoom" role="group" aria-label={t("Page size")}>
         <TooltipButton className="icon-button" title={t("Smaller")} aria-disabled={zoom !== "fit" && zoom <= ZOOMS[0]} onClick={() => zoomBy(-1)}><Minus size={16} /></TooltipButton>
         <select aria-label={t("Page size")} value={String(zoom)} onChange={(event) => zoomTo(event.target.value === "fit" ? "fit" : Number(event.target.value))}>
           <option value="fit">{t("Fit")}</option>
-          {ZOOMS.map((value) => <option key={value} value={value}>{t("{0}%", value)}</option>)}
+          {(zoom === "fit" || ZOOMS.includes(zoom) ? ZOOMS : [...ZOOMS, zoom].sort((a, b) => a - b)).map((value) => <option key={value} value={value}>{t("{0}%", value)}</option>)}
         </select>
-        <TooltipButton className="icon-button" title={t("Larger")} aria-disabled={zoom !== "fit" && zoom >= ZOOMS.at(-1)!} onClick={() => zoomBy(1)}><Plus size={16} /></TooltipButton>
+        <TooltipButton className="icon-button" title={t("Larger")} aria-disabled={zoom !== "fit" && zoom >= LARGEST} onClick={() => zoomBy(1)}><Plus size={16} /></TooltipButton>
       </div>
     </div>
   </>;

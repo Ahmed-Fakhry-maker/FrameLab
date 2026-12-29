@@ -2479,14 +2479,16 @@ const sections = {
     pass("A CV can be written on a phone 390 px wide with only a keyboard, then exported");
 
     // Turned sideways, the bars used to leave the form about 100 px, and nothing once a keyboard opened.
+    // From 600 px wide the form and the page share the screen.
     await s.viewport(844, 390, true); await sleep(500);
     const sideways = await s.evaluate(`(() => {
       const form = document.querySelector('.cv-form'), step = document.querySelector('#cv-step');
       scrollTo(0, form.getBoundingClientRect().top + scrollY);
       const box = step.getBoundingClientRect();
-      return { room: Math.round(Math.min(box.bottom, innerHeight) - Math.max(box.top, 0)), across: Math.round(box.width), wide: document.documentElement.scrollWidth };
+      const page = document.querySelector('.cv-sheets').getBoundingClientRect();
+      return { room: Math.round(Math.min(box.bottom, innerHeight) - Math.max(box.top, 0)), across: Math.round(box.width), page: Math.round(page.width), wide: document.documentElement.scrollWidth };
     })()`);
-    assert.ok(sideways.room >= 300 && sideways.across >= 800, `turned sideways, the form gets ${sideways.across} × ${sideways.room} of 844 × 390 px`);
+    assert.ok(sideways.room >= 300 && sideways.across >= 330 && sideways.page >= 240, `turned sideways, the form gets ${sideways.across} × ${sideways.room} of 844 × 390 px, beside a page ${sideways.page} px wide`);
     assert.equal(sideways.wide, 844, "nothing is wider than the phone turned sideways");
     // A keyboard takes about half the height: the field being typed in still shows, with nothing over it.
     await s.viewport(844, 195, true); await sleep(300);
@@ -2496,7 +2498,7 @@ const sections = {
       const box = field.getBoundingClientRect(), hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
       return { top: Math.round(box.top), bottom: Math.round(box.bottom), across: Math.round(box.width), room: innerHeight, clear: hit === field };
     })()`);
-    assert.ok(typing.top >= 0 && typing.bottom <= typing.room && typing.across >= 600 && typing.clear, `with a keyboard open, the field is at ${JSON.stringify(typing)}`);
+    assert.ok(typing.top >= 0 && typing.bottom <= typing.room && typing.across >= 300 && typing.clear, `with a keyboard open, the field is at ${JSON.stringify(typing)}`);
     await s.viewport(844, 390, true); await sleep(300);
     await s.evaluate(`(() => { scrollTo(0, document.scrollingElement.scrollHeight); document.querySelector('.cv-next').click(); })()`); await sleep(400);
     assert.deepEqual(await s.evaluate(`[document.querySelector('#cv-tab-design').ariaSelected, document.querySelector('.cv-steps').getBoundingClientRect().top >= -1]`), ["true", true], "Next opens the next step at its top");
@@ -2504,7 +2506,7 @@ const sections = {
     await s.look("cv-editor-sideways");
     // Changing steps closes the sections; the checks below work in Experience.
     await s.evaluate(`[...document.querySelectorAll('.cv-row-title')].find((item) => item.textContent.startsWith('Experience')).click()`); await sleep(300);
-    pass("Turned sideways, the CV form gets the screen, and the field being typed in stays above a keyboard");
+    pass("Turned sideways, the CV form shares the screen with the page, and the field being typed in stays above a keyboard");
 
     await s.viewport(1440, 900); await sleep(500);
     const order = await titles(), json = (await s.active()).json;
@@ -2584,6 +2586,78 @@ const sections = {
     assert.ok(back.width <= 794 && !back.wide, `Fit makes the pages fit again: ${JSON.stringify(back)}`);
     await s.look("cv-editor-zoom");
     pass("The pages zoom from 50% to 200% or fit, drawn sharp, clickable, in English and Arabic, with the browser's zoom left alone");
+
+    // A zoomed page goes any way: dragged with a mouse, zoomed with Ctrl and the wheel. The line beside the form moves.
+    const scrolled = () => s.evaluate(`(() => { const box = document.querySelector('.cv-sheets'); return { left: Math.round(box.scrollLeft), top: Math.round(box.scrollTop) }; })()`);
+    const centre = (selector) => s.evaluate(`(() => { const { x, y, width, height } = document.querySelector('${selector}').getBoundingClientRect(); return { x: Math.round(x + width / 2), y: Math.round(y + height / 2) }; })()`);
+    const drag = async (from, dx, dy) => {
+      await s.S("Input.dispatchMouseEvent", { type: "mouseMoved", ...from, button: "none" });
+      await s.S("Input.dispatchMouseEvent", { type: "mousePressed", ...from, button: "left", buttons: 1, clickCount: 1 });
+      for (let part = 1; part <= 5; part++) await s.S("Input.dispatchMouseEvent", { type: "mouseMoved", x: from.x + dx * part / 5, y: from.y + dy * part / 5, button: "left", buttons: 1 });
+      await s.S("Input.dispatchMouseEvent", { type: "mouseReleased", x: from.x + dx, y: from.y + dy, button: "left", buttons: 0, clickCount: 1 });
+      await sleep(200);
+    };
+    const size = () => s.evaluate(`document.querySelector('.cv-zoom select').value`);
+    await s.fill(".cv-zoom select", "200");
+    await s.until(`document.querySelector('.cv-sheet canvas').width >= 1588 * devicePixelRatio - 1`, "the page drawn again at 200%", 120);
+    await s.evaluate(`document.querySelector('.cv-sheets').scrollTo(300, 300)`); await sleep(100);
+    const middleOfView = await centre(".cv-sheets"), dragFrom = await scrolled();
+    await drag(middleOfView, -150, -100);
+    const dragTo = await scrolled();
+    assert.deepEqual([dragTo.left - dragFrom.left, dragTo.top - dragFrom.top], [150, 100], "dragging moves a zoomed page with the pointer, sideways and down");
+    assert.ok(!(await s.evaluate("document.activeElement.dataset.field")), "and a drag is not a click on a word");
+    assert.equal(await s.evaluate(`getComputedStyle(document.querySelector('.cv-sheets')).cursor`), "grab", "a zoomed page shows it can be grabbed");
+    await s.S("Input.dispatchMouseEvent", { type: "mouseWheel", ...middleOfView, deltaX: 0, deltaY: 100, modifiers: 2 }); await sleep(300);
+    assert.equal(await size(), "175", "Ctrl and a mouse wheel take one step");
+    await s.S("Input.dispatchMouseEvent", { type: "mouseWheel", ...middleOfView, deltaX: 0, deltaY: -8, modifiers: 2 }); await sleep(300);
+    const pinched = Number(await size());
+    assert.ok(pinched > 175 && pinched < 200, `a trackpad pinch zooms smoothly, to ${pinched}%`);
+    await s.fill(".cv-zoom select", "fit"); await sleep(400);
+    const line = () => s.evaluate(`(() => { const line = document.querySelector('.cv-divider'), { x, y, width, height } = line.getBoundingClientRect();
+      return { x: Math.round(x + width / 2), y: Math.round(y + height / 2), form: Math.round(document.querySelector('.cv-form').getBoundingClientRect().width), editor: document.querySelector('.cv-editor').clientWidth, now: line.ariaValueNow, saved: localStorage.getItem('framelab-cv-form-width') }; })()`);
+    const lineAt = await line();
+    await drag(lineAt, 120, 0);
+    const widened = await line();
+    assert.deepEqual([widened.form, widened.saved], [lineAt.form + 120, String(lineAt.form + 120)], "dragging the line makes the form wider, and is remembered");
+    assert.ok(Number(widened.now) > Number(lineAt.now), "screen readers hear the new share");
+    await s.evaluate(`document.querySelector('.cv-divider').focus()`); await s.key("ArrowLeft"); await sleep(100);
+    assert.equal((await line()).form, lineAt.form + 96, "the arrow keys move it too");
+    await s.key("End"); await sleep(100);
+    assert.equal((await line()).form, widened.editor - 240, "and the page always keeps some room");
+    const reset = await line();
+    for (const [type, clickCount] of [["mousePressed", 1], ["mouseReleased", 1], ["mousePressed", 2], ["mouseReleased", 2]]) await s.S("Input.dispatchMouseEvent", { type, x: reset.x, y: reset.y, button: "left", buttons: type === "mousePressed" ? 1 : 0, clickCount });
+    await sleep(200);
+    assert.deepEqual([(await line()).form, (await line()).saved], [lineAt.form, null], "a double click puts it back");
+    pass("A zoomed page is dragged any way with a mouse and zoomed with Ctrl and the wheel; the line beside the form moves with a mouse or keys");
+
+    // On a phone: pinch the page, scroll it any way, and swipe between the form and the page.
+    await s.S("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
+    await s.viewport(390, 844, true); await sleep(500);
+    const touch = (type, points) => s.S("Input.dispatchTouchEvent", { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) });
+    const swipe = async (from, to, y) => { await touch("touchStart", [[from, y]]); for (let part = 1; part <= 4; part++) await touch("touchMove", [[from + (to - from) * part / 4, y + part]]); await touch("touchEnd", []); await sleep(400); };
+    const pinch = async ({ x, y }, from, to) => {
+      await touch("touchStart", [[x - from, y], [x + from, y]]);
+      for (let part = 1; part <= 6; part++) { const apart = from + (to - from) * part / 6; await touch("touchMove", [[x - apart, y], [x + apart, y]]); await sleep(40); }
+      await touch("touchEnd", []); await sleep(600);
+    };
+    const showing = () => s.evaluate(`document.querySelector('.cv-editor').classList.contains('show-page')`);
+    assert.equal(await showing(), false);
+    await swipe(330, 60, (await centre(".cv-steps")).y);
+    assert.equal(await showing(), true, "swiping left shows the page");
+    assert.ok(await s.evaluate(`!!document.querySelector('.cv-zoom').offsetParent`), "with the page, a phone has the size buttons too");
+    await pinch(await centre(".cv-sheets"), 40, 120);
+    const fingers = await s.evaluate(`(() => { const box = document.querySelector('.cv-sheets'); return { size: document.querySelector('.cv-zoom select').value, wide: box.scrollWidth > box.clientWidth, page: document.documentElement.scrollWidth, scale: visualViewport.scale }; })()`);
+    assert.ok(Number(fingers.size) >= 100 && fingers.wide && fingers.page === 390 && fingers.scale === 1, `pinching zooms the page, not the editor: ${JSON.stringify(fingers)}`);
+    await s.evaluate(`document.querySelector('.cv-sheets').scrollTo(200, 400)`); await sleep(100);
+    await swipe(60, 330, (await centre(".cv-sheets")).y);
+    assert.equal(await showing(), true, "on a zoomed page, a swipe scrolls it instead of leaving");
+    await pinch(await centre(".cv-sheets"), 150, 20);
+    assert.equal(await size(), "fit", "pinching it small again goes back to Fit");
+    await swipe(60, 330, (await centre(".cv-sheets")).y);
+    assert.equal(await showing(), false, "swiping right goes back to the form");
+    await s.S("Emulation.setTouchEmulationEnabled", { enabled: false });
+    await s.viewport(1440, 900); await sleep(500);
+    pass("On a phone the page is pinched and scrolled any way, and a swipe moves between the form and the page");
 
     await s.click("#cv-tab-design"); await s.clickText("Burgundy"); await settled();
     assert.equal((await cv()).look.colors.primary, "#6d1f33");
