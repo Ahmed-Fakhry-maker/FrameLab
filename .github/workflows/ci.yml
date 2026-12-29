@@ -12,7 +12,7 @@ jobs:
   check:
     # The saved version 1 pictures use Georgia and Arial, which Windows includes.
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -25,3 +25,11 @@ jobs:
       - run: npm test
       - run: npm run test:browser
       - run: npm run test:acceptance
+      # Uses the Chrome that the runner already has.
+      - run: npm run test:ui
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-report
+          path: .taste-skill/ui-report
+          retention-days: 7
