@@ -1373,7 +1373,8 @@ function App() {
             maxLength={100}
             value={project.name}
             onChange={(e) => project.rename(e.target.value)}
-            style={{ width: Math.max(100, project.name.length * 7.5) }}
+            // In characters, so the name still fits where touch screens show it larger.
+            style={{ width: `max(100px, ${project.name.length + 1}ch)` }}
           />
           <button
             aria-label="Project menu"

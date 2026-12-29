@@ -2919,6 +2919,12 @@
     min-height: 44px;
   }
 }
+/* Safari on iPhones and iPads zooms the whole page into a field with text under 16 px. */
+@media (pointer: coarse) {
+  .project-title input {
+    font-size: 16px;
+  }
+}
 @media (max-height: 500px) and (min-width: 641px) {
   :root {
     --header-height: 56px;

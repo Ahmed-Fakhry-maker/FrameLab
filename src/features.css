@@ -1914,6 +1914,11 @@ html:has(.cv-editor) {
   width: 100%;
   height: auto;
 }
+/* A zoom draws the page again and swaps in a new canvas. A pinch or swipe that began on the old one
+   would lose the rest of its moves, so fingers and the pointer land on the span around it, which stays. */
+.drawing canvas {
+  pointer-events: none;
+}
 .cv-sheet.over {
   cursor: pointer;
 }
@@ -2084,6 +2089,10 @@ html:has(.cv-editor) {
     width: 6px;
     height: 44px;
     border-radius: 3px;
+  }
+  /* Safari on iPhones and iPads zooms the whole page into a field with text under 16 px. */
+  .cv-zoom select {
+    font-size: 16px;
   }
 }
 .cv-switch {

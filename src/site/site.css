@@ -32,7 +32,8 @@ body { margin: 0; background: var(--surface); color: var(--ink); font: 17px/1.6 
 h1, h2 { margin: 0 0 16px; line-height: 1.12; letter-spacing: -.025em; text-wrap: balance; }
 h1 { font-size: clamp(34px, 5vw, 52px); font-weight: 700; }
 h2 { font-size: clamp(25px, 3.2vw, 34px); font-weight: 680; }
-p { margin: 0 0 16px; }
+/* A line across a wide screen is hard to follow back to its start. 70ch keeps to about 95 letters. */
+p { max-width: 70ch; margin: 0 0 16px; }
 .lead { max-width: 64ch; font-size: 18px; }
 .note, .card p { color: var(--muted); font-size: 15px; }
 .note { min-height: 24px; margin-block: 18px 14px; }

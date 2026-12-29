@@ -136,9 +136,22 @@ npm test                  # Geometry, saved files, brand kits, templates, CV che
 npm run test:cvs          # Every CV design with short, long, and awkward CVs, in a browser
 npm run test:browser      # Editing, phones, touch, themes, and exports
 npm run test:acceptance   # The website, old projects, recovery, PDFs, CVs in English and Arabic, letters, imports, documents, spreadsheets, photo editing, templates, brand kits, and resizing
+npm run test:ui           # UI and UX with Playwright: accessibility, screen sizes, keyboard, touch, gestures, themes, Arabic, and loading
 ```
 
 Run part of the acceptance suite by naming sections, for example `node scripts/acceptance.mjs brand resize`.
+
+The UI and UX suite in `tests/ui` uses Playwright with the installed Chrome, so nothing else is downloaded. It opens the website and the CV editor as a computer (1440 × 900), a tablet (820 × 1180, touch), and a phone (Pixel 7), and checks:
+
+- accessibility with axe (WCAG 2.2 A and AA, and best practices) in both themes, in Arabic, and in each step of the CV editor;
+- that nothing reaches past the screen at eight widths from 320 to 1920 px, and that the editor shares the screen from 600 px;
+- keyboard use: the skip link, a visible focus mark on every stop that nothing covers, steps that work like tabs, and dialogs that keep and return focus;
+- touch: controls of at least 24 px or with room around them (WCAG 2.5.8), text of at least 12 px on the website and 10 px in the editor, and fields of at least 16 px so phones do not zoom in;
+- the divider, dragging a zoomed page, Ctrl and the wheel, pinching, and swiping between the form and the page;
+- mobile keyboards and autofill for contact fields, mistakes explained with their field, undo and redo, zoom, themes, and Arabic from right to left;
+- wider text spacing (WCAG 1.4.12), reduced motion, and layout shift and paint time while pages load.
+
+Run one file or one screen with `npx playwright test tests/ui/site.spec.ts --project=phone`. The report and screenshots go to `.taste-skill/ui-report`; open it with `npx playwright show-report .taste-skill/ui-report`. Set `TEST_URL` to check a deployed site, or `PW_CHANNEL=msedge` to use Edge.
 
 The smoke test launches an isolated headless Chromium profile and checks 16 responsive viewport sizes, touch gestures, panel focus, reduced motion, editing, undo/redo, grouping, artboard persistence, preview, project import/export, and actual PNG/SVG/PDF downloads. Both themes are checked at five sizes from 320px to 1440px, including their controls and drawers. Theme checks cover system preferences, persistence across reloads, unavailable storage, and preservation of artwork colors. It uses installed Chrome or Edge; set `CHROME_PATH` for another Chromium executable and `TEST_URL` for a server that is already running.
 

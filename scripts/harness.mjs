@@ -214,7 +214,9 @@ export async function launch({ downloads, flags = [] } = {}) {
       } catch { child.kill(); }
     }
     await sleep(300);
-    try { fs.rmSync(profile, { recursive: true, force: true }); } catch { /* Chrome may still hold a handle. */ }
+    // Windows keeps the files locked for a moment after Chrome ends. Without retries, every run
+    // left its 10 to 90 MB profile behind, and 365 of them once filled the disk.
+    try { fs.rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); } catch { /* Chrome may still hold a handle. */ }
   };
   return { openPage, close, errors };
 }

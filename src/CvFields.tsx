@@ -1,6 +1,6 @@
 // The small parts of the CV form: rows that open and move, text fields, dates, links, and the photo.
 import { later, t } from "./i18n";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { ArrowDown, ArrowUp, ChevronRight, Copy, Eye, EyeOff, GripVertical, ImagePlus, Plus, Trash2, X } from "lucide-react";
 import { addAsset, assetUrl, loadAssets } from "./assets";
@@ -65,7 +65,7 @@ export function TextField({ label, value, onChange, field, type = "text", mode, 
 
 /** A year with an optional month. Only whole years are kept. */
 function DateField({ label, value, onChange }: { label: string; value?: CvDate; onChange: (value?: CvDate) => void }) {
-  const [draft, setDraft] = useState<string | null>(null), [left, setLeft] = useState(false);
+  const [draft, setDraft] = useState<string | null>(null), [left, setLeft] = useState(false), note = useId();
   const [year = "", month = ""] = value?.split("-") ?? [], typed = draft ?? year, wrong = !!draft && !/^\d{4}$/.test(draft);
   const give = (nextYear: string, nextMonth: string) => {
     if (!nextYear) onChange(undefined);
@@ -78,10 +78,11 @@ function DateField({ label, value, onChange }: { label: string; value?: CvDate; 
         <option value="">{t("Month")}</option>
         {months.map((name, index) => <option key={name} value={String(index + 1).padStart(2, "0")}>{t(name)}</option>)}
       </select>
-      <input type="text" inputMode="numeric" maxLength={4} placeholder={t("Year")} aria-label={t("{0} year", label)} aria-invalid={wrong && left} value={typed}
+      {/* A screen reader reads the mistake with the field, not only that it is wrong. */}
+      <input type="text" inputMode="numeric" maxLength={4} placeholder={t("Year")} aria-label={t("{0} year", label)} aria-invalid={wrong && left} aria-describedby={wrong && left ? note : undefined} value={typed}
         onFocus={() => setLeft(false)} onBlur={() => { setLeft(true); if (!wrong) setDraft(null); }}
         onChange={(event) => { const next = event.target.value.replace(/\D/g, ""); setDraft(next); give(next, month); }} />
-      {wrong && left && <span className="field-error">{t("Use four digits, such as 2021.")}</span>}
+      {wrong && left && <span id={note} className="field-error">{t("Use four digits, such as 2021.")}</span>}
     </div>
   );
 }
