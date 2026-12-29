@@ -141,10 +141,14 @@ export function useSwipe(root: RefObject<HTMLElement | null>, control: RefObject
 /** Where someone is among the pages: the page at the top third of the view, and whether the start of the first one shows. */
 export type PageAt = { index: number; start: boolean };
 const sheetsIn = (box: HTMLElement) => [...box.querySelectorAll<HTMLElement>(".cv-sheet")];
-/** Whether a page's top-left corner is in view, or above or left of it. */
+/** A page's lines start at its right edge when it is written right to left, such as in Arabic (CvEditor.tsx marks it). */
+const fromRight = (sheet: HTMLElement) => sheet.dataset.dir === "rtl";
+/** The right edge of what shows of the pages, inside any scrollbar. */
+const visibleRight = (box: HTMLElement, view: DOMRect) => view.left + box.clientLeft + box.clientWidth;
+/** Whether someone has scrolled past the corner where a page starts: its top, and its left edge, or its right edge right to left. */
 const before = (box: HTMLElement, sheet: HTMLElement) => {
   const view = box.getBoundingClientRect(), frame = sheet.getBoundingClientRect();
-  return frame.top < view.top - 2 || frame.left < view.left - 2;
+  return frame.top < view.top - 2 || (fromRight(sheet) ? frame.right > visibleRight(box, view) + 2 : frame.left < view.left - 2);
 };
 
 /** Follow which page is in view as the pages scroll, grow or are drawn again. */
@@ -172,14 +176,14 @@ export function usePageAt(view: RefObject<HTMLElement | null>, redo: unknown): P
   return at;
 }
 
-/** Bring the top-left corner of a page into view: back to the start of the page in view, then the one before it (-1), or on to the next (1). */
+/** Bring the corner where a page starts into view (top-left, or top-right right to left): back to the start of the page in view, then the one before it (-1), or on to the next (1). */
 export function turnPage(box: HTMLElement | null, at: PageAt, way: -1 | 1) {
   const sheets = box ? sheetsIn(box) : [];
   if (!box || !sheets.length) return;
   const index = Math.min(at.index, sheets.length - 1), to = way > 0 ? index + 1 : before(box, sheets[index]) ? index : index - 1, sheet = sheets[to];
   if (!sheet) return;
   const view = box.getBoundingClientRect(), frame = sheet.getBoundingClientRect(), still = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  box.scrollTo({ top: to === 0 ? 0 : box.scrollTop + frame.top - view.top - 16, left: box.scrollLeft + frame.left - view.left - 16, behavior: still ? "auto" : "smooth" });
+  box.scrollTo({ top: to === 0 ? 0 : box.scrollTop + frame.top - view.top - 16, left: box.scrollLeft + (fromRight(sheet) ? frame.right - visibleRight(box, view) + 16 : frame.left - view.left - 16), behavior: still ? "auto" : "smooth" });
 }
 
 const KEY = "framelab-cv-form-width";

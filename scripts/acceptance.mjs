@@ -2651,32 +2651,13 @@ const sections = {
     await s.evaluate(`document.querySelector('.cv-sheets').scrollTo(200, 400)`); await sleep(100);
     await swipe(60, 330, (await centre(".cv-sheets")).y);
     assert.equal(await showing(), true, "on a zoomed page, a swipe scrolls it instead of leaving");
-    // However far into a zoomed page, a tap goes back to the start of a page, or on to the next.
-    const tap = async (selector) => { const at = await centre(selector); await touch("touchStart", [[at.x, at.y]]); await touch("touchEnd", []); await sleep(900); };
-    const turn = () => s.evaluate(`(() => { const box = document.querySelector('.cv-sheets'), view = box.getBoundingClientRect(), [back, , on] = document.querySelector('.cv-turn').children;
-      return { label: document.querySelector('.cv-turn span').textContent, back: back.ariaDisabled, on: on.ariaDisabled, left: Math.round(box.scrollLeft), top: Math.round(box.scrollTop),
-        tops: [...box.querySelectorAll('.cv-sheet')].map((sheet) => Math.round(sheet.getBoundingClientRect().top - view.top)), tall: Math.min(back.offsetHeight, on.offsetHeight), page: document.documentElement.scrollWidth }; })()`);
-    const pagesNow = (await s.evaluate(`document.querySelectorAll('.cv-sheet').length`));
-    await s.evaluate(`document.querySelector('.cv-sheets').scrollTo(250, 600)`); await sleep(300);
-    const deep = await turn();
-    assert.deepEqual([deep.label, deep.back, deep.tall >= 44, deep.page], [`Page 1 of ${pagesNow}`, "false", true, 390], `deep in a zoomed page, the page buttons show and are large enough to tap: ${JSON.stringify(deep)}`);
-    await tap(".cv-turn > :first-child");
-    const home = await turn();
-    assert.deepEqual([home.left, home.top, home.back], [0, 0, "true"], "Previous goes back to the top-left corner of the first page");
-    if (pagesNow > 1) {
-      await tap(".cv-turn > :last-child");
-      const second = await turn();
-      assert.deepEqual([second.label, second.tops[1], second.left, second.back], [`Page 2 of ${pagesNow}`, 16, 0, "false"], "Next goes to the top of the next page");
-      await tap(".cv-turn > :first-child");
-      assert.deepEqual([(await turn()).top, (await turn()).label], [0, `Page 1 of ${pagesNow}`], "and Previous back again");
-    }
     await pinch(await centre(".cv-sheets"), 150, 20);
     assert.equal(await size(), "fit", "pinching it small again goes back to Fit");
     await swipe(60, 330, (await centre(".cv-sheets")).y);
     assert.equal(await showing(), false, "swiping right goes back to the form");
     await s.S("Emulation.setTouchEmulationEnabled", { enabled: false });
     await s.viewport(1440, 900); await sleep(500);
-    pass("On a phone the page is pinched and scrolled any way, buttons go to the start of each page, and a swipe moves between the form and the page");
+    pass("On a phone the page is pinched and scrolled any way, and a swipe moves between the form and the page");
 
     await s.click("#cv-tab-design"); await s.clickText("Burgundy"); await settled();
     assert.equal((await cv()).look.colors.primary, "#6d1f33");
@@ -2692,6 +2673,55 @@ const sections = {
     assert.equal(copy.type ?? "artboard", "artboard"); assert.ok(layersOf(copy).some((layer) => layer.text === "Sam Okafor"));
     assert.ok((await s.saved()).pages.some((page) => page.json === before), "the CV itself has not changed");
     pass("A CV can be copied to the design editor without changing it");
+
+    // However far into a zoomed page, a tap goes back to the start of a page, or on to the next. The senior example has two pages.
+    await s.goto(new URL("?new=cv&template=cv-senior&words=example", url).href);
+    await s.until(`document.querySelectorAll('.cv-sheets canvas').length > 1`, "the example's pages", 120);
+    await s.S("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
+    await s.viewport(390, 844, true); await sleep(500);
+    await s.click(".cv-switch"); await sleep(300);
+    await s.fill(".cv-zoom select", "200"); await sleep(600);
+    const pagesNow = await s.evaluate(`document.querySelectorAll('.cv-sheet').length`);
+    assert.ok(pagesNow >= 2, `the example has more than one page, so Next is tested: ${pagesNow}`);
+    const tap = async (selector) => { const at = await centre(selector); await touch("touchStart", [[at.x, at.y]]); await touch("touchEnd", []); await sleep(900); };
+    const turn = () => s.evaluate(`(() => { const box = document.querySelector('.cv-sheets'), view = box.getBoundingClientRect(), [back, , on] = document.querySelector('.cv-turn').children;
+      return { label: document.querySelector('.cv-turn span').textContent, back: back.ariaDisabled, on: on.ariaDisabled, left: Math.round(box.scrollLeft), top: Math.round(box.scrollTop),
+        tops: [...box.querySelectorAll('.cv-sheet')].map((sheet) => Math.round(sheet.getBoundingClientRect().top - view.top)), tall: Math.min(back.offsetHeight, on.offsetHeight), page: document.documentElement.scrollWidth }; })()`);
+    await s.evaluate(`document.querySelector('.cv-sheets').scrollTo(250, 600)`); await sleep(300);
+    const deep = await turn();
+    assert.deepEqual([deep.label, deep.back, deep.on, deep.tall >= 44, deep.page], [`Page 1 of ${pagesNow}`, "false", "false", true, 390], `deep in a zoomed page, the page buttons show and are large enough to tap: ${JSON.stringify(deep)}`);
+    await tap(".cv-turn > :last-child");
+    const second = await turn();
+    assert.deepEqual([second.label, second.tops[1], second.left, second.back], [`Page 2 of ${pagesNow}`, 16, 0, "false"], `Next goes to the top-left corner of the next page: ${JSON.stringify(second)}`);
+    await s.evaluate(`document.querySelector('.cv-sheets').scrollBy(300, 700)`); await sleep(300);
+    await tap(".cv-turn > :first-child");
+    const startAgain = await turn();
+    assert.deepEqual([startAgain.label, startAgain.tops[1], startAgain.left], [`Page 2 of ${pagesNow}`, 16, 0], `Previous inside a page goes back to its start: ${JSON.stringify(startAgain)}`);
+    await tap(".cv-turn > :first-child");
+    const home = await turn();
+    assert.deepEqual([home.label, home.left, home.top, home.back], [`Page 1 of ${pagesNow}`, 0, 0, "true"], `then to the top-left corner of the first page, where Previous stops: ${JSON.stringify(home)}`);
+    // Arabic lines start at the right, so an Arabic page starts at its top-right corner.
+    await s.goto(new URL("?new=cv&template=cv-sidebar&words=example&language=ar", url).href);
+    await s.until(`!!document.querySelector('.cv-sheets canvas')`, "the Arabic example's page", 120);
+    await s.click(".cv-switch"); await sleep(300);
+    await s.fill(".cv-zoom select", "200"); await sleep(600);
+    await s.evaluate(`document.querySelector('.cv-sheets').scrollTo(0, 600)`); await sleep(300);
+    const edges = () => s.evaluate(`(() => { const box = document.querySelector('.cv-sheets'), view = box.getBoundingClientRect(), sheet = box.querySelector('.cv-sheet').getBoundingClientRect();
+      return { dir: box.querySelector('.cv-sheet').dataset.dir, right: Math.round(box.clientLeft + box.clientWidth - (sheet.right - view.left)), top: Math.round(box.scrollTop), back: document.querySelector('.cv-turn').children[0].ariaDisabled }; })()`);
+    const leftSide = await edges();
+    assert.deepEqual([leftSide.dir, leftSide.back, leftSide.right < 0], ["rtl", "false", true], `at the left of an Arabic page, its start is out of view: ${JSON.stringify(leftSide)}`);
+    await tap(".cv-turn > :first-child");
+    const rightSide = await edges();
+    assert.deepEqual([rightSide.right, rightSide.top, rightSide.back], [16, 0, "true"], `Previous goes to the top-right corner of an Arabic page, where its lines start: ${JSON.stringify(rightSide)}`);
+    // A computer's scrollbar takes room at the right, so the page keeps the same space from what still shows.
+    await s.S("Emulation.setTouchEmulationEnabled", { enabled: false });
+    await s.viewport(1440, 900); await sleep(500);
+    await s.evaluate(`document.querySelector('.cv-sheets').scrollTo(0, 700)`); await sleep(300);
+    const bar = await s.evaluate(`(() => { const box = document.querySelector('.cv-sheets'); return box.offsetWidth - box.clientWidth - box.clientLeft; })()`);
+    await s.click(".cv-turn > :first-child"); await sleep(900);
+    const wide = await edges();
+    assert.deepEqual([wide.right, wide.top, wide.back], [16, 0, "true"], `on a computer too, beside a ${bar} px scrollbar: ${JSON.stringify(wide)}`);
+    pass("Previous and Next go to the start of each page, however far into a zoomed page, at the top-right in Arabic, on a phone and a computer");
     await s.end();
   },
 
