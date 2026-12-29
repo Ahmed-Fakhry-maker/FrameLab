@@ -1895,6 +1895,19 @@ html:has(.cv-editor) {
   align-items: center;
   gap: 2px;
 }
+.cv-turn {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-inline-start: 8px;
+  color: var(--ink);
+}
+.cv-turn span {
+  min-width: 72px;
+  text-align: center;
+  white-space: nowrap;
+}
+.cv-turn .icon-button[aria-disabled="true"],
 .cv-zoom .icon-button[aria-disabled="true"] {
   opacity: 0.4;
   cursor: default;
@@ -2477,8 +2490,21 @@ html:has(.cv-editor) {
   .cv-editor:not(.show-page) .cv-sheets,
   .cv-editor.show-page .cv-form,
   .cv-editor:not(.show-page) ~ .flat-status .cv-zoom,
+  .cv-editor:not(.show-page) ~ .flat-status .cv-turn,
   .cv-divider {
     display: none;
+  }
+  /* With the page, "Page 1 of 2" already says how many there are, and the bar has no room for both. */
+  .cv-editor.show-page ~ .flat-status .cv-count {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .cv-turn {
+    margin-inline-start: -8px;
   }
 }
 /* A phone turned sideways is too short for bars that stay put: they left the form 75 to 108 px
@@ -2552,7 +2578,9 @@ html:has(.cv-editor) {
   .cv-grip {
     width: 44px;
   }
-  .cv-form .icon-button {
+  .cv-form .icon-button,
+  .cv-turn .icon-button,
+  .cv-zoom .icon-button {
     min-width: 44px;
     min-height: 44px;
   }

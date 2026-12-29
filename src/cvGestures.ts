@@ -1,6 +1,6 @@
 // Mouse and touch ways around the CV editor: drag or pinch a page that is bigger than its view,
 // swipe between the form and the page on a phone, and remember where the line between them was dragged (CvDivider.tsx).
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import type { RefObject } from "react";
 
 /** A point in a view, from its top-left corner. */
@@ -136,6 +136,50 @@ export function useSwipe(root: RefObject<HTMLElement | null>, control: RefObject
       box.removeEventListener("touchcancel", touchMove);
     };
   }, [root, control]);
+}
+
+/** Where someone is among the pages: the page at the top third of the view, and whether the start of the first one shows. */
+export type PageAt = { index: number; start: boolean };
+const sheetsIn = (box: HTMLElement) => [...box.querySelectorAll<HTMLElement>(".cv-sheet")];
+/** Whether a page's top-left corner is in view, or above or left of it. */
+const before = (box: HTMLElement, sheet: HTMLElement) => {
+  const view = box.getBoundingClientRect(), frame = sheet.getBoundingClientRect();
+  return frame.top < view.top - 2 || frame.left < view.left - 2;
+};
+
+/** Follow which page is in view as the pages scroll, grow or are drawn again. */
+export function usePageAt(view: RefObject<HTMLElement | null>, redo: unknown): PageAt {
+  const [at, setAt] = useState<PageAt>({ index: 0, start: true });
+  useEffect(() => {
+    const box = view.current;
+    if (!box) return;
+    let frame = 0;
+    const read = () => {
+      frame = 0;
+      const sheets = sheetsIn(box), line = box.getBoundingClientRect().top + box.clientHeight / 3;
+      if (!sheets.length) return;
+      const found = sheets.findIndex((sheet) => sheet.getBoundingClientRect().bottom > line), index = found < 0 ? sheets.length - 1 : found;
+      const start = index === 0 && !before(box, sheets[0]);
+      setAt((was) => was.index === index && was.start === start ? was : { index, start });
+    };
+    const soon = () => { frame ||= requestAnimationFrame(read); };
+    soon();
+    box.addEventListener("scroll", soon, { passive: true });
+    const sizes = new ResizeObserver(soon);
+    sizes.observe(box);
+    return () => { cancelAnimationFrame(frame); box.removeEventListener("scroll", soon); sizes.disconnect(); };
+  }, [view, redo]);
+  return at;
+}
+
+/** Bring the top-left corner of a page into view: back to the start of the page in view, then the one before it (-1), or on to the next (1). */
+export function turnPage(box: HTMLElement | null, at: PageAt, way: -1 | 1) {
+  const sheets = box ? sheetsIn(box) : [];
+  if (!box || !sheets.length) return;
+  const index = Math.min(at.index, sheets.length - 1), to = way > 0 ? index + 1 : before(box, sheets[index]) ? index : index - 1, sheet = sheets[to];
+  if (!sheet) return;
+  const view = box.getBoundingClientRect(), frame = sheet.getBoundingClientRect(), still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  box.scrollTo({ top: to === 0 ? 0 : box.scrollTop + frame.top - view.top - 16, left: box.scrollLeft + frame.left - view.left - 16, behavior: still ? "auto" : "smooth" });
 }
 
 const KEY = "framelab-cv-form-width";

@@ -1,8 +1,8 @@
 // The CV editor: a form in three steps beside the pages it makes.
 import { later, setUiLanguage, t, uiLanguage, watchUiLanguage } from "./i18n";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { CSSProperties, KeyboardEvent, MouseEvent } from "react";
-import { Download, FileText, Languages, Minus, PencilLine, Plus, Redo2, Undo2 } from "lucide-react";
+import { ChevronDown, ChevronUp, Download, FileText, Languages, Minus, PencilLine, Plus, Redo2, Undo2 } from "lucide-react";
 import { readCv, writeCv } from "./cv";
 import type { Cv } from "./cv";
 import { CvDesignPanel } from "./CvDesignPanel";
@@ -10,7 +10,7 @@ import { CvForm } from "./CvForm";
 import type { Edit, Target } from "./CvForm";
 import { CvFinish } from "./CvFinish";
 import { FormDivider } from "./CvDivider";
-import { savedFormWidth, usePanZoom, useSwipe } from "./cvGestures";
+import { savedFormWidth, turnPage, usePageAt, usePanZoom, useSwipe } from "./cvGestures";
 import type { Anchor, ZoomControl } from "./cvGestures";
 import { CvLetters } from "./CvLetters";
 import type { FlatProps } from "./DocEditor";
@@ -172,6 +172,8 @@ export function CvEditor({ page, pages, pendingRef, onChange, onPage, onTravel, 
   }, [words, width, height, shownLetter, sharp]);
   /** The CV's own pages, unless a letter is still showing. */
   const sheets = drawn?.sheets ?? null, own = drawn && !drawn.letter ? drawn.sheets : null;
+  /** The page in view, found again whenever the pages are drawn, resized or shown. */
+  const layout = useMemo(() => ({ sheets, zoom, showPage }), [sheets, zoom, showPage]), at = usePageAt(view, layout);
 
   /** Back to the top of the step. On short screens the whole editor scrolls instead of the form, so bring the steps into view. */
   const toTop = () => {
@@ -232,7 +234,13 @@ export function CvEditor({ page, pages, pendingRef, onChange, onPage, onTravel, 
       </div>
     </div>
     <div className="flat-status" {...side}>
-      <span role="status">{count ? count === 1 ? t("1 page") : t("{0} pages", count) : ""}</span>
+      <span role="status" className="cv-count">{count ? count === 1 ? t("1 page") : t("{0} pages", count) : ""}</span>
+      {/* Straight to the start of a page, however far in a zoomed page someone has scrolled. */}
+      {count ? <div className="cv-turn" role="group" aria-label={t("Pages")}>
+        <TooltipButton className="icon-button" title={t("Previous page")} aria-disabled={at.start} onClick={() => { if (!at.start) turnPage(view.current, at, -1); }}><ChevronUp size={16} /></TooltipButton>
+        <span>{t("Page {0} of {1}", Math.min(at.index, count - 1) + 1, count)}</span>
+        <TooltipButton className="icon-button" title={t("Next page")} aria-disabled={at.index >= count - 1} onClick={() => { if (at.index < count - 1) turnPage(view.current, at, 1); }}><ChevronDown size={16} /></TooltipButton>
+      </div> : null}
       <span className="flat-space" />
       {/* Phones show these with the page, which can also be pinched. */}
       <div className="cv-zoom" role="group" aria-label={t("Page size")}>
