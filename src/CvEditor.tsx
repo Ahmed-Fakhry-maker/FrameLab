@@ -58,7 +58,7 @@ function Pages({ sheets, failed, width, height, zoom, rtl, onPick }: { sheets: S
   ));
 }
 
-export function CvEditor({ page, pages, pendingRef, onChange, onPage, onTravel, canUndo, canRedo, onCopy, onDelete, onExport, onCustomize, save, notify }: FlatProps & { onCustomize: () => void; save: (file: Blob, name: string) => void }) {
+export function CvEditor({ page, pendingRef, onChange, onPage, onTravel, canUndo, canRedo, onCopy, onDelete, onExport, onCustomize, save, notify }: FlatProps & { onCustomize: () => void; save: (file: Blob, name: string) => void }) {
   const { json, width, height } = page;
   const [cv, setCv] = useState<Cv>(() => readCv(json));
   const live = useRef(cv), saved = useRef(json), waiting = useRef<{ key: string; timer: ReturnType<typeof setTimeout> } | null>(null);
@@ -224,7 +224,7 @@ export function CvEditor({ page, pages, pendingRef, onChange, onPage, onTravel, 
           {step === "content" ? <CvForm cv={cv} edit={edit} target={target} notify={notify} />
             : step === "design" ? <CvDesignPanel cv={cv} paper={{ width, height }} count={own?.length ?? null} edit={edit} onPaper={(paper) => { flush(); onPage(paper); }} notify={notify} />
             : step === "letters" ? <CvLetters cv={cv} us={width === 816} open={letterId} onOpen={(id) => { setLetterId(id); toTop(); }} edit={edit} target={target} notify={notify} />
-            : <CvFinish cv={cv} page={page} sheets={own} advert={advert} onAdvert={setAdvert} onlyPage={pages.length < 2} onPage={onPage} onCopy={onCopy} onDelete={onDelete} onExport={onExport}
+            : <CvFinish cv={cv} page={page} sheets={own} advert={advert} onAdvert={setAdvert} onPage={onPage} onCopy={onCopy} onDelete={onDelete} onExport={onExport}
               onCustomize={onCustomize} onGo={({ field, design }) => { if (design) open("design"); else if (field) goTo(field); }} onLetter={(id) => { setLetterId(id); open("letters"); }}
               beforeExport={() => { flush(); return { ...page, json: saved.current }; }} save={save} notify={notify} />}
           {step !== "finish" && <button type="button" className="panel-export-button cv-next" onClick={() => open(steps[steps.findIndex(({ id }) => id === step) + 1].id)}>

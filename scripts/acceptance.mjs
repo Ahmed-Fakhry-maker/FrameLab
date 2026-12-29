@@ -1815,11 +1815,15 @@ const sections = {
     await follow(".hero .button", "/start/");
     await follow(".card:not([hidden]) a", "/editor/");
     await editorReady();
-    assert.deepEqual((await s.saved()).pages.map(({ type, name }) => [type, name]), [["cv", "My CV"]]);
+    // A template opens filled in, as its picture shows.
+    const [opened, ...more] = (await s.saved()).pages;
+    assert.deepEqual([opened.type, more.length], ["cv", 0]);
+    assert.match(opened.name, / example$/);
+    assert.ok(readCv(opened.json).person.name.length > 3, "the CV has the example's words");
     assert.equal(await s.evaluate("location.search"), "");
     await s.reload(); await editorReady();
     assert.equal((await s.saved()).pages.length, 1, "reloading does not add the CV again");
-    pass("A new visitor reaches an empty, editable CV in two clicks");
+    pass("A new visitor reaches a filled-in, editable CV in two clicks");
 
     await s.fill('[data-field="name"]', "Robin Test");
     await sleep(700);
@@ -1875,7 +1879,8 @@ const sections = {
     const paired = (await s.saved()).pages.at(-1);
     assert.equal(paired.type, "cv");
     assert.equal(readCv(paired.json).letters.length, 1, "the letter is part of the CV");
-    pass("The gallery filters by job, stage, and ATS, and a template opens with its matching letter");
+    assert.ok(readCv(paired.json).person.name.length > 3, "the template opens filled in, as its picture shows");
+    pass("The gallery filters by job, stage, and ATS, and a template opens filled in, with its matching letter");
 
     for (const kind of ["board", "doc", "sheet", "artboard"]) {
       const count = (await s.saved()).pages.length;
@@ -1945,6 +1950,16 @@ const sections = {
     await s.clickText("Undo", "document.querySelector('.cvs')");
     assert.deepEqual(await names(), ["For the cafe"]);
     await s.key("Escape");
+    // The editor's own Delete works on the only page too, and an empty CV takes its place.
+    await s.click("#cv-tab-finish");
+    await s.click('[aria-label="Delete CV"]');
+    const named = async (list) => { for (let tries = 0; tries < 40 && (await names()).join() !== list.join(); tries++) await sleep(250); assert.deepEqual(await names(), list); };
+    await named(["My CV"]);
+    assert.ok(!(await s.saved()).pages[0].json.includes("Holloway"));
+    assert.equal(await s.evaluate("document.querySelector('#cv-tab-content').ariaSelected"), "true", "the empty CV opens at its first step");
+    await s.click('[aria-label="Undo (Ctrl Z)"]');
+    await named(["For the cafe"]);
+    pass("Delete in the CV editor works on someone's only CV, and Undo brings it back");
     await s.viewport(390, 844, true);
     await s.menu("My CVs");
     assert.ok(await s.evaluate("document.querySelector('.modal').scrollWidth <= document.querySelector('.modal').clientWidth"), "fits a phone");

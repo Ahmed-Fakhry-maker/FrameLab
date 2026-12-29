@@ -428,7 +428,7 @@ export function SheetEditor({ page, pages, pendingRef, onChange, onPage, onTrave
           <label className="check-field"><input type="checkbox" checked={headed} disabled={table.top === table.bottom} onChange={(event) => commit({ ...sheet, header: event.target.checked })} />First row is headings</label>
           <p className="panel-note">Headings stay at the top when you sort.</p>
         </section>
-        <PageFields page={page} kind="Spreadsheet" onlyPage={pages.length < 2} onPage={onPage} onCopy={onCopy} onDelete={onDelete} onExport={onExport} />
+        <PageFields page={page} kind="Spreadsheet" onPage={onPage} onCopy={onCopy} onDelete={onDelete} onExport={onExport} />
       </aside>
     </div>
     <div className="flat-status">
